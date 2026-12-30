@@ -4,30 +4,19 @@ import 'package:flutter/material.dart';
 
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
-import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
-import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/utils/number_format_utils.dart';
 
 // The About page of a player profile, shared by Memorial and regular players:
-// the life story leads, with dates and results beside it.
+// the life story, with the dates beside it. Results are on Overview.
 
 class PlayerAboutLayout extends StatelessWidget {
-  const PlayerAboutLayout({
-    super.key,
-    required this.story,
-    this.facts,
-    this.record,
-  });
+  const PlayerAboutLayout({super.key, required this.story, this.facts});
 
   final Widget story;
 
   /// "At a glance". Left out when nothing is known.
   final Widget? facts;
-
-  /// "Chess record". Left out when there are no games.
-  final Widget? record;
 
   @override
   Widget build(BuildContext context) {
@@ -45,35 +34,21 @@ class PlayerAboutLayout extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 1400),
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final beside = [
-                  if (facts case final facts?) facts,
-                  if (record case final record?) record,
-                ];
-                if (constraints.maxWidth >= 900 && beside.isNotEmpty) {
+                final facts = this.facts;
+                if (constraints.maxWidth >= 900 && facts != null) {
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(flex: 62, child: story),
                       SizedBox(width: gap),
-                      Expanded(
-                        flex: 38,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: gap,
-                          children: beside,
-                        ),
-                      ),
+                      Expanded(flex: 38, child: facts),
                     ],
                   );
                 }
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: gap,
-                  children: [
-                    if (facts case final facts?) facts,
-                    story,
-                    if (record case final record?) record,
-                  ],
+                  children: [if (facts != null) facts, story],
                 );
               },
             ),
@@ -204,208 +179,6 @@ class PlayerAboutHeading extends StatelessWidget {
       fontWeight: FontWeight.w700,
     ),
   );
-}
-
-final _eco = RegExp(r'^[A-E]\d\d');
-
-/// The player's results in the ChessEver database.
-class PlayerAboutRecord extends StatelessWidget {
-  const PlayerAboutRecord({super.key, required this.analytics});
-
-  /// Null while the results load.
-  final PlayerAnalytics? analytics;
-
-  @override
-  Widget build(BuildContext context) {
-    final value = analytics;
-    if (value == null) {
-      return const PlayerAboutPanel(
-        title: 'Chess record',
-        child: SizedBox(
-          height: 72,
-          child: Center(
-            child: SizedBox.square(
-              dimension: 18,
-              child: DesktopSpinner(strokeWidth: 1.5),
-            ),
-          ),
-        ),
-      );
-    }
-
-    final stats = value.resultStats;
-    final sides = value.colorStats;
-    // Chess960 and incomplete games are counted under an unknown opening.
-    final topOpening =
-        value.openingStats
-            .where((opening) => _eco.hasMatch(opening.eco))
-            .firstOrNull;
-    return PlayerAboutPanel(
-      title: 'Chess record',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            spacing: 8,
-            children: [
-              for (final (label, count, color) in [
-                ('Won', stats.wins, context.chessColors.statusGreen),
-                ('Draw', stats.draws, context.chessColors.draw),
-                ('Lost', stats.losses, context.chessColors.error),
-              ])
-                Expanded(
-                  child: _RecordTile(
-                    label: label,
-                    count: count,
-                    total: stats.totalGames,
-                    color: color,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _RecordBar(
-            wins: stats.wins,
-            draws: stats.draws,
-            losses: stats.losses,
-            height: 8,
-          ),
-          const SizedBox(height: 8),
-          PlayerAboutFact(
-            label: 'Games',
-            value: formatCompactCount(stats.totalGames),
-          ),
-          if (sides.whiteGames > 0)
-            PlayerAboutFact(
-              label: 'Score as White',
-              value: '${(sides.whiteScore * 100).round()}%',
-              detail: '${formatCompactCount(sides.whiteGames)} games',
-            ),
-          if (sides.blackGames > 0)
-            PlayerAboutFact(
-              label: 'Score as Black',
-              value: '${(sides.blackScore * 100).round()}%',
-              detail: '${formatCompactCount(sides.blackGames)} games',
-            ),
-          if (value.avgOpponentRating > 0)
-            PlayerAboutFact(
-              label: 'Average opponent',
-              value: value.avgOpponentRating.toString(),
-              last: topOpening == null,
-            ),
-          if (topOpening != null)
-            PlayerAboutFact(
-              label: 'Most played opening',
-              value: topOpening.eco,
-              detail: topOpening.openingName,
-              last: true,
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The profile Overview's result tile, without its filter.
-class _RecordTile extends StatelessWidget {
-  const _RecordTile({
-    required this.label,
-    required this.count,
-    required this.total,
-    required this.color,
-  });
-
-  final String label;
-  final int count;
-  final int total;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final light = context.chessColors.isLight;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: light ? .06 : .12),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Column(
-          children: [
-            Text(
-              total == 0 ? '–' : '${(count / total * 100).toStringAsFixed(1)}%',
-              style: TextStyle(
-                color: color,
-                fontSize: 18,
-                height: 1,
-                fontWeight: FontWeight.w800,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text.rich(
-              TextSpan(
-                text: '$label  ',
-                style: TextStyle(
-                  color: context.chessColors.secondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-                children: [
-                  TextSpan(
-                    text: formatCompactCount(count),
-                    style: TextStyle(
-                      color: context.chessColors.foreground,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RecordBar extends StatelessWidget {
-  const _RecordBar({
-    required this.wins,
-    required this.draws,
-    required this.losses,
-    required this.height,
-  });
-
-  final int wins;
-  final int draws;
-  final int losses;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(999),
-      child: SizedBox(
-        height: height,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final (count, color) in [
-              (wins, context.chessColors.statusGreen),
-              (draws, const Color(0xFF6D7487)),
-              (losses, context.chessColors.error),
-            ])
-              if (count > 0)
-                Expanded(flex: count, child: ColoredBox(color: color)),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 /// One fact: its name on the left, its value on the right.
