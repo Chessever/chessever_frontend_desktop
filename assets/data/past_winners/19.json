@@ -1,5 +1,6 @@
 {"series":{
 "blitz":{"name":"World Blitz Championship","editions":[
+{"year":2026,"city":"Istanbul","winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"runnerUp":"Ediz Gürel","score":"2.5-0.5","end":"2026-12-30"},
 {"year":2025,"city":"Doha","winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"runnerUp":"Nodirbek Abdusattorov"},
 {"year":2024,"city":"New York","winners":[{"name":"Magnus Carlsen","fed":"NOR"},{"name":"Ian Nepomniachtchi","fed":"RUS"}]},
 {"year":2023,"city":"Samarkand","winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"runnerUp":"Daniil Dubov"},
@@ -198,6 +199,7 @@
 {"year":2006,"city":"Teplice","winners":[{"name":"Marek Vokac","fed":"CZE"}],"runnerUp":"Tomas Vanek","note":"Tomas Vanek had the same points, Marek Vokac won on tie-break"}
 ]},
 "wblitz":{"name":"Women's World Blitz Championship","editions":[
+{"year":2026,"city":"Istanbul","winners":[{"name":"Zhu Jiner","fed":"CHN"}],"runnerUp":"Bodhana Sivanandan","score":"3-1","end":"2026-12-30"},
 {"year":2025,"city":"Doha","winners":[{"name":"Bibisara Assaubayeva","fed":"KAZ"}],"runnerUp":"Anna Muzychuk"},
 {"year":2024,"city":"New York","winners":[{"name":"Ju Wenjun","fed":"CHN"}],"runnerUp":"Lei Tingjie"},
 {"year":2023,"city":"Samarkand","winners":[{"name":"Valentina Gunina","fed":"FID"}],"runnerUp":"Alexandra Kosteniuk"},
@@ -717,5 +719,6 @@
 "Zhao Jun":{"profile":"Zhao, Jun","title":"GM","fide":8602522},
 "Zhao Xue":{"profile":"Zhao, Xue","title":"GM","fide":8601283,"photo":"fide"},
 "Zhu Chen":{"profile":"Zhu, Chen","title":"GM","fide":8600546,"photo":"fide"},
+"Zhu Jiner":{"profile":"Zhu, Jiner","title":"GM","fide":8608059,"photo":"fide"},
 "Zoltan Varga":{"profile":"Varga, Zoltan","title":"GM","fide":700509,"photo":"fide"}
 }}
