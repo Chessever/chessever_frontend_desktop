@@ -114,6 +114,8 @@ class DesktopBoardWindowPayload {
           'savedSeed': session.savedSourceSeedPgn,
           'detachedSeed': pgn.trim(),
           'cutBroadcastGameId': session.cutBroadcastGameId,
+          'ownsClipboardPgn': session.ownsClipboardPgn,
+          'ownsScratchTree': session.ownsScratchTree,
         },
         'attachedOrigin': _librarySaveOriginToJson(attachedOrigin),
       },
@@ -150,6 +152,8 @@ class DesktopBoardWindowPayload {
             savedSourceSeedPgn: data['savedSeed'] as String?,
             detachedSeedPgn: data['detachedSeed'] as String?,
             cutBroadcastGameId: data['cutBroadcastGameId'] as String?,
+            ownsClipboardPgn: data['ownsClipboardPgn'] == true,
+            ownsScratchTree: data['ownsScratchTree'] == true,
           ),
         );
     final origin = _librarySaveOriginFromJson(metadata['attachedOrigin']);

@@ -28,6 +28,7 @@ import 'package:chessever/desktop/services/local_source_deletion.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/local_library_registry.dart';
 import 'package:chessever/desktop/state/my_databases_focus.dart';
+import 'package:chessever/desktop/services/board_opening_metadata.dart';
 import 'package:chessever/desktop/widgets/event_info_popover.dart';
 import 'package:chessever/desktop/widgets/library/library_save_section.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -941,7 +942,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
             id: '',
             userId: userId,
             folderId: folderId,
-            title: _titleFor(game),
+            title: savedGameTitle(game),
             chessGame: game,
             analysisState: const {},
             variationComments: const {},
@@ -1182,7 +1183,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                 id: '',
                 userId: userId,
                 folderId: selectedFolders.single.id,
-                title: _titleFor(effectiveGames.single),
+                title: savedGameTitle(effectiveGames.single),
                 chessGame: effectiveGames.single,
                 analysisState: const {},
                 variationComments: const {},
@@ -1357,14 +1358,6 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
     }
     if (parts.isEmpty) return 'Saving…';
     return parts.join(' · ');
-  }
-
-  String _titleFor(ChessGame game) {
-    final white = (game.metadata['White']?.toString().trim() ?? '');
-    final black = (game.metadata['Black']?.toString().trim() ?? '');
-    final w = white.isEmpty ? 'White' : white;
-    final b = black.isEmpty ? 'Black' : black;
-    return '$w vs $b';
   }
 
   void _showToast(String message, {bool error = false}) {

@@ -606,18 +606,17 @@ class BoardTabGameArgs {
 /// What may leave the board, resolved once for the pane: the args' own
 /// verdicts, or — when the tab has no args at all (a pane restored without
 /// its opener's verdicts) — nothing leaves. A missing verdict must never
-/// read as permission (CONTRACT §12). A positively identified clipboard
-/// draft has its own verdict only when no source args are bound.
+/// read as permission (CONTRACT §12). A tree known to be the reader's own
+/// ([ownsTree]: played on an empty board, or pasted) has its own verdict only
+/// when no source args are bound.
 ({bool offersCopy, bool offersSave, CollectionCopyLevel copyLevel})
-boardPaneEgress(BoardTabGameArgs? args, {bool ownsClipboardPgn = false}) =>
+boardPaneEgress(BoardTabGameArgs? args, {bool ownsTree = false}) =>
     args == null
         ? (
-          offersCopy: ownsClipboardPgn,
-          offersSave: ownsClipboardPgn,
+          offersCopy: ownsTree,
+          offersSave: ownsTree,
           copyLevel:
-              ownsClipboardPgn
-                  ? CollectionCopyLevel.full
-                  : CollectionCopyLevel.none,
+              ownsTree ? CollectionCopyLevel.full : CollectionCopyLevel.none,
         )
         : (
           offersCopy: args.offersGameCopy,

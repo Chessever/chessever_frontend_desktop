@@ -15,6 +15,7 @@ import 'package:chessever/desktop/auth/web_prep_source_access.dart';
 import 'package:chessever/desktop/widgets/web_prep_source_access_gate.dart';
 import '../services/converted_database_names.dart';
 import 'package:chessever/desktop/state/library_destination.dart';
+import 'package:chessever/desktop/services/board_opening_metadata.dart';
 import 'package:chessever/desktop/services/shared_books.dart';
 import 'package:chessever/desktop/services/library_book_publication.dart';
 import 'package:chessever/desktop/services/desktop_env.dart';
@@ -14983,9 +14984,12 @@ class _DatabaseSavedGameRowState extends State<_DatabaseSavedGameRow>
     final saved = _displayGameDate(
       _formatSavedDate(a.updatedAt).replaceAll('-', '.'),
     );
+    final named = [whiteName, blackName].any((name) => !{'', '?'}.contains(name));
     final eventLine =
         round.isNotEmpty && round != '?'
             ? (event.isEmpty ? 'Round $round' : '$event · R$round')
+            : event.isEmpty && !named
+            ? savedGameTitle(a.chessGame)
             : event;
 
     Widget cell(_GamesTableColumn column) {

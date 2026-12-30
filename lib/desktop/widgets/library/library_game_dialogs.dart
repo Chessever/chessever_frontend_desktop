@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/services/board_opening_metadata.dart';
 import 'package:chessever/desktop/state/cloud_library_refresh.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
@@ -160,30 +161,34 @@ Future<void> _saveGameDetails(
         analysisId: row.id,
         title: libraryTitleAfterEdit(
           title: row.title,
-          before: row.chessGame.metadata,
-          after: edited.metadata,
+          before: row.chessGame,
+          after: edited,
         ),
         game: edited,
       );
   if (context.mounted) notifyCloudLibraryChanged(ref);
 }
 
-/// A title made of the players' names follows them; one the reader gave the
-/// game stays.
+/// A title made from the details follows them; one the reader gave the game
+/// stays.
 @visibleForTesting
 String libraryTitleAfterEdit({
   required String title,
-  required Map<String, dynamic> before,
-  required Map<String, dynamic> after,
+  required ChessGame before,
+  required ChessGame after,
 }) {
-  String named(Map<String, dynamic> tags) {
+  String named(ChessGame game) {
     String name(String key) {
-      final value = tags[key]?.toString().trim() ?? '';
+      final value = game.metadata[key]?.toString().trim() ?? '';
       return value.isEmpty ? key : value;
     }
 
     return '${name('White')} vs ${name('Black')}';
   }
 
-  return title.trim() == named(before) ? named(after) : title;
+  final current = title.trim();
+  // Pasted and imported games are titled with their tags as written.
+  return current == savedGameTitle(before) || current == named(before)
+      ? savedGameTitle(after)
+      : title;
 }

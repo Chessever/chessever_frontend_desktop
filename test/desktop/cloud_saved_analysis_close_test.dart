@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:dartchess/dartchess.dart' show NormalMove;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:forui/forui.dart' show FButton;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
@@ -525,6 +527,27 @@ void main() {
       },
     );
 
+    testWidgets('moves played on an empty board can be saved', (tester) async {
+      final board = await _pumpBoard(tester, live: false, empty: true);
+      expect(board.offersSave(), isFalse, reason: 'nothing to save yet');
+      tester
+          .widget<DesktopChessBoard>(find.byType(DesktopChessBoard))
+          .onMove(NormalMove.fromUci('e2e4'));
+      await board.settle();
+      expect(board.liveSession().game.mainline.single.san, 'e4');
+      expect(board.offersSave(), isTrue);
+
+      final own = board.retained();
+      await board.remountFrom(own);
+      expect(board.offersSave(), isTrue, reason: 'back from another tab');
+
+      // A tree that came back without its opener's verdict stays closed.
+      await board.remountFrom(_copySession(own));
+      expect(board.liveSession().game.mainline, isNotEmpty);
+      expect(board.offersSave(), isFalse);
+      await board.dispose();
+    });
+
     for (final anchor in <List<int>>[const [], const [0], const [2]]) {
       testWidgets('Explorer Insert game preserves the Board cursor at $anchor', (
         tester,
@@ -858,6 +881,17 @@ class _MountedBoard {
       .read(userMoveNagsProvider.notifier)
       .toggleNag(_boardTabId, ply, nag);
 
+  bool offersSave() =>
+      tester
+          .widget<FButton>(
+            find.descendant(
+              of: find.byKey(const ValueKey('board-save')),
+              matching: find.byType(FButton),
+            ),
+          )
+          .onPress !=
+      null;
+
   bool closeWarns() =>
       boardTabHasUnsavedAnalysis(tabId: _boardTabId, read: container.read);
 
@@ -895,6 +929,7 @@ class _MountedBoard {
 Future<_MountedBoard> _pumpBoard(
   WidgetTester tester, {
   required bool live,
+  bool empty = false,
 }) async {
   SharedPreferences.setMockInitialValues(const <String, Object>{});
   tester.view.devicePixelRatio = 1;
@@ -962,7 +997,7 @@ Future<_MountedBoard> _pumpBoard(
         currentBroadcastGames,
         desktopTabsProvider.overrideWith((ref) => _FixtureBoardTabs()),
         boardTabGameArgsByTabIdProvider.overrideWith(
-          (ref) => <String, BoardTabGameArgs>{_boardTabId: args},
+          (ref) => <String, BoardTabGameArgs>{if (!empty) _boardTabId: args},
         ),
         boardSettingsProviderNew.overrideWith(_QuietBoardSettings.new),
         engineSettingsProviderNew.overrideWith(_NoEngineSettings.new),
@@ -1010,7 +1045,7 @@ Future<_MountedBoard> _pumpBoard(
   );
   await board.settle();
   if (live) await board.feed(_row(_liveGameId, nextMove: false));
-  expect(board.liveSession().game.mainline, isNotEmpty);
+  expect(board.liveSession().game.mainline.isEmpty, empty);
   return board;
 }
 
