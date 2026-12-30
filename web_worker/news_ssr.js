@@ -1,7 +1,7 @@
 import { boundedJson } from './app_shell.js';
 
 const SITE = 'https://chessever.com';
-export const NEWS_STORY = /^\/(news|auxnews)\/(partners\/rookreview\/)?([1-9]\d{0,15})(?:\/[^/]+)?$/;
+export const NEWS_STORY = /^\/news\/(partners\/rookreview\/)?([1-9]\d{0,15})(?:\/[^/]+)?$/;
 const eventRoot = path => typeof path === 'string' && path !== '/events/chesscom' &&
   /^\/events\/[\w~-]{1,200}$/.test(path);
 
@@ -9,8 +9,8 @@ const eventRoot = path => typeof path === 'string' && path !== '/events/chesscom
 // A failed lookup must never hide a published story.
 export async function newsEvents(site, path) {
   const match = NEWS_STORY.exec(path);
-  if (!match || match[1] !== 'news' || match[2]) return [];
-  const response = await site.fetch(new Request(SITE + '/api/news/' + match[3] + '/events', {
+  if (!match || match[1]) return [];
+  const response = await site.fetch(new Request(SITE + '/api/news/' + match[2] + '/events', {
     headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(2000),
   }));
   if (!response.ok || !response.headers.get('Content-Type')?.startsWith('application/json')) {

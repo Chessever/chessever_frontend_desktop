@@ -390,7 +390,6 @@ class SettingsImportantLinks extends StatelessWidget {
         ('About', '/about'),
         ('FAQ', '/faq'),
         ('News', '/news'),
-        ('Auxiliary News', 'https://chessever.com/auxnews'),
         ('Rankings', '/rankings'),
         ('Events', '/events'),
         (SitePage.live.label, SitePage.live.path),
