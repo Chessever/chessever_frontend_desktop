@@ -1227,14 +1227,16 @@ final eventDirectoryPageProvider = FutureProvider.autoDispose
       return ref.watch(desktopEventsReaderProvider).directory(selection);
     });
 
-Future<EventDetails> _openingGamesDetails(
+Future<EventDetails> _openingSectionDetails(
   Ref ref,
   EventDetailsRequest request,
   EventDetails data,
   Completer<void> cancelled,
 ) async {
-  // Bare Games links can resolve to the first section even after
-  // play has moved on. Keep the rounds and coverage with their tour.
+  // Bare links can resolve to the first section even after play has moved
+  // on. Keep the rounds and coverage with their tour. Every tab opens the
+  // same section: Standings stayed on the first one, and Games showed that
+  // one's boards for some seconds before its own.
   try {
     final ids = data.tours.map((tour) => tour['id'] as String).toList();
     final sections = await ref
@@ -1257,7 +1259,7 @@ Future<EventDetails> _openingGamesDetails(
       final updated = await ref.read(desktopEventsReaderProvider).details((
         slug: request.slug,
         edition: data.edition ?? request.edition,
-        section: EventSection.games,
+        section: request.section ?? data.initialSection,
         tour: selected.id,
         round: null,
         coverage: null,
@@ -1293,7 +1295,7 @@ final eventDetailsProvider = FutureProvider.autoDispose
       try {
         // The stored picks load while the website answers.
         ref.read(sectionPicksProvider);
-        final data = await ref
+        var data = await ref
             .watch(desktopEventsReaderProvider)
             .details(request, cancelled: cancelled.future);
         if (!cancelled.isCompleted &&
@@ -1303,8 +1305,8 @@ final eventDetailsProvider = FutureProvider.autoDispose
             request.tour == null &&
             request.round == null &&
             request.coverage == null &&
-            (request.section ?? data.initialSection) == EventSection.games) {
-          return await _openingGamesDetails(ref, request, data, cancelled);
+            request.section != EventSection.news) {
+          data = await _openingSectionDetails(ref, request, data, cancelled);
         }
         // Reuse only the exact public information page. A manual refresh
         // still invalidates it. Never hold a live board, roster or standings.
