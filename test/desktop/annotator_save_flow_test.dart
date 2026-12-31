@@ -36,8 +36,23 @@ class FixtureDatabase implements AppDatabase {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class StoredLibrariesDatabase extends FixtureDatabase {
+  StoredLibrariesDatabase(this.libraries);
+
+  List<dynamic> libraries;
+
+  @override
+  Future<T?> getJson<T>(String key) async =>
+      key == 'desktop.local_libraries.v1' ? libraries as T : null;
+  @override
+  Future<void> setJson(String key, Object value) async {
+    if (key == 'desktop.local_libraries.v1') libraries = value as List<dynamic>;
+  }
+}
+
 Future<void> openSave(
   WidgetTester tester, {
+  AppDatabase? database,
   void Function(ChessGame)? onUpdate,
 }) async {
   SharedPreferences.setMockInitialValues({});
@@ -45,7 +60,7 @@ Future<void> openSave(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final db = FixtureDatabase();
+  final db = database ?? FixtureDatabase();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -61,6 +76,11 @@ Future<void> openSave(
         ),
       ],
       child: MaterialApp(
+        builder:
+            (context, child) => FTheme(
+              data: FThemes.zinc.dark,
+              child: FToaster(child: child!),
+            ),
         home: Scaffold(
           body: Consumer(
             builder:
@@ -175,6 +195,45 @@ void main() {
       expect(reopened.metadata['BlackTeam'], 'Black club');
       expect(reopened.mainline.first.clockTime, '0:00:59');
       expect(exportGameToPgn(reopened), contains('Original comment'));
+    },
+  );
+
+  testWidgets(
+    'the X on a local database only takes it off the list, with Undo',
+    semanticsEnabled: false,
+    (tester) async {
+      final directory = Directory.systemTemp.createTempSync('save-list-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final file = File('${directory.path}/repertoire.pgn')
+        ..writeAsStringSync(importedPgn);
+      final db = StoredLibrariesDatabase([
+        {'path': file.path, 'addedAt': '2026-12-30T00:00:00.000'},
+      ]);
+      await openSave(tester, database: db);
+      final row = find.text(file.path);
+      expect(row, findsOneWidget);
+
+      await tester.ensureVisible(row);
+      await tester.tap(find.byKey(ValueKey('save-list-remove-${file.path}')));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+
+      expect(row, findsNothing);
+      expect(file.readAsStringSync(), importedPgn);
+      // Still in the Library, and still off this list after a restart.
+      final stored = LocalLibraryEntry.fromJson(
+        (db.libraries.single as Map).cast<String, dynamic>(),
+      );
+      expect(stored.path, file.path);
+      expect(stored.hiddenFromSaveList, isTrue);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      expect(row, findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
     },
   );
 

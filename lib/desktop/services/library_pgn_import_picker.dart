@@ -1,18 +1,14 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/services/cbh_conversion_service.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
+import 'package:chessever/desktop/services/desktop_open_dialog.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/desktop/services/web_file_intake.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/widgets/web_cbh_missing_files_dialog.dart';
-import 'package:chessever/utils/host_platform.dart';
-
-const _windowsImport = MethodChannel('chessever.desktop/library_import');
 
 // The toolbar and command palette can both request the same modal picker.
 // Guard the interval before the native window has disabled its parent, too.
@@ -51,14 +47,7 @@ Future<List<String>?> pickLibraryPgnDatabasePathsWithRecovery(
 Future<List<String>?> pickPgnPathsForCloud() async {
   const title = 'Import PGN files';
   if (kIsWeb) return pickWebChessFilesIntoAppStorage(dialogTitle: title);
-  final files = await FilePicker.pickFiles(
-    dialogTitle: title,
-    type: FileType.custom,
-    allowedExtensions: const ['pgn'],
-    windowsOptions: const WindowsOptions(lockParentWindow: true),
-    linuxOptions: const LinuxOptions(lockParentWindow: true),
-  );
-  final paths = libraryPgnImportPathsFromResult(files);
+  final paths = await pickDesktopFiles(title: title, extensions: const ['pgn']);
   return paths.isEmpty ? null : paths;
 }
 
@@ -76,27 +65,7 @@ Future<List<String>?> pickLibraryPgnDatabasePaths() async {
       requireCompleteCbh: true,
     );
   }
-  if (hostIsWindows) {
-    // A modal dialog on a worker can stall when Windows sends focus messages
-    // between it and the Flutter window. Let the owning thread show it instead.
-    try {
-      final paths = await _windowsImport.invokeListMethod<String>(
-        'pickFiles',
-        extensions.map((ext) => '*.$ext').join(';'),
-      );
-      return paths == null || paths.isEmpty ? null : paths;
-    } on MissingPluginException {
-      // A host without the desktop runner can still use the package picker.
-    }
-  }
-  final files = await FilePicker.pickFiles(
-    dialogTitle: title,
-    type: FileType.custom,
-    allowedExtensions: extensions,
-    windowsOptions: const WindowsOptions(lockParentWindow: true),
-    linuxOptions: const LinuxOptions(lockParentWindow: true),
-  );
-  final paths = libraryPgnImportPathsFromResult(files);
+  final paths = await pickDesktopFiles(title: title, extensions: extensions);
   return paths.isEmpty ? null : paths;
 }
 
@@ -142,15 +111,6 @@ Future<String?> pickAndOpenLibraryPgnDatabase(
     if (context.mounted) onError?.call(localChessOpenErrorMessage(error));
     return null;
   }
-}
-
-@visibleForTesting
-List<String> libraryPgnImportPathsFromResult(Iterable<PlatformFile> files) {
-  return files
-      .map((file) => file.path)
-      .whereType<String>()
-      .where((path) => path.trim().isNotEmpty)
-      .toList(growable: false);
 }
 
 @visibleForTesting
