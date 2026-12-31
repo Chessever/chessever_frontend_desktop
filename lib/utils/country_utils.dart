@@ -14,7 +14,6 @@ class CountryUtils {
       'United Kingdom':
           'England', // FIDE uses England, Scotland, Wales separately
       'South Korea': 'Korea',
-      'North Korea': 'Korea',
       'Czech Republic': 'Czech Republic', // Database uses 'Czech Republic'
       'Czechia': 'Czech Republic',
       'Iran, Islamic Republic Of': 'Iran',
@@ -59,8 +58,8 @@ class CountryUtils {
       'México': ['Mexico'],
 
       // Czech - database uses both 'Czechia' (8) and 'Czech Republic' (3)
-      'Czech Republic': ['Czechia', 'Czech'],
-      'Czechia': ['Czech Republic', 'Czech'],
+      'Czech Republic': ['Czechia', 'Czech', 'Chequia'],
+      'Czechia': ['Czech Republic', 'Czech', 'Chequia'],
 
       // Peru - database sometimes uses 'Perú' with accent
       'Peru': ['Perú'],
@@ -74,10 +73,16 @@ class CountryUtils {
       'Venezuela': ['Venezuela (Bolivarian Republic of)'],
       'Venezuela (Bolivarian Republic of)': ['Venezuela'],
 
-      // Korea - handle both Koreas
+      // Korea - a bare 'Korea' is the South in the database
       'South Korea': ['Korea'],
-      'North Korea': ['Korea'],
       'Korea': ['South Korea'],
+
+      // Local spellings the database uses
+      'Brazil': ['Brasil'],
+      'Croatia': ['Hrvatska'],
+      'Italy': ['Italia'],
+      'Slovenia': ['Slovenija'],
+      'Spain': ['España'],
     };
 
     final result = <String>{primary};
