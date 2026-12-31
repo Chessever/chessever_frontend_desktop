@@ -621,6 +621,57 @@ class _RoundSlugInfo {
 /// Semantic treatment for a player's current aggregate match result.
 enum MatchPlayerResultTone { neutral, leading, trailing }
 
+/// When the first of [games] started. A game with a time of its own says more
+/// than the start of its round.
+DateTime? firstGameStart(Iterable<GamesTourModel> games) =>
+    _earliest(games.map(_gameStart)) ??
+    _earliest(games.map((game) => game.roundStartsAt));
+
+DateTime? _earliest(Iterable<DateTime?> times) => times.nonNulls.fold(
+  null,
+  (first, time) => first == null || time.isBefore(first) ? time : first,
+);
+
+/// A game's own time in the feed is when its board was put online, which can
+/// be the evening before. The round's start is the truth then, unless the
+/// game was played before that.
+DateTime? _gameStart(GamesTourModel game) {
+  final online = _pairingStartsAt(game);
+  final round = game.roundStartsAt?.toUtc();
+  if (online == null || round == null) return online;
+  final playedBefore = game.lastMoveTime?.isBefore(round) ?? false;
+  return !playedBefore && round.difference(online) > const Duration(hours: 1)
+      ? round
+      : online;
+}
+
+DateTime? _pairingStartsAt(GamesTourModel game) {
+  final date = game.dateStart;
+  final rawTime = game.timeStart?.trim();
+  if (date == null || rawTime == null || rawTime.isEmpty) return null;
+
+  final datePart =
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+  final parsed = DateTime.tryParse('${datePart}T$rawTime');
+  if (parsed == null) return null;
+  final hasExplicitZone =
+      rawTime.endsWith('Z') ||
+      RegExp(r'[+-]\d{2}(?::?\d{2})?$').hasMatch(rawTime);
+  if (hasExplicitZone) return parsed.toUtc();
+  return DateTime.utc(
+    date.year,
+    date.month,
+    date.day,
+    parsed.hour,
+    parsed.minute,
+    parsed.second,
+    parsed.millisecond,
+    parsed.microsecond,
+  );
+}
+
 /// Model representing a match header with player information and score
 class MatchHeaderModel {
   final String matchKey;
@@ -647,52 +698,7 @@ class MatchHeaderModel {
 
   String get player2 => player2Card.name;
 
-  DateTime? get startsAt {
-    DateTime? earliestPairingStart;
-    DateTime? earliestRoundStart;
-    for (final game in games) {
-      final pairingStart = _pairingStartsAt(game);
-      if (pairingStart != null &&
-          (earliestPairingStart == null ||
-              pairingStart.isBefore(earliestPairingStart))) {
-        earliestPairingStart = pairingStart;
-      }
-      final roundStart = game.roundStartsAt;
-      if (roundStart != null &&
-          (earliestRoundStart == null ||
-              roundStart.isBefore(earliestRoundStart))) {
-        earliestRoundStart = roundStart;
-      }
-    }
-    return earliestPairingStart ?? earliestRoundStart;
-  }
-
-  static DateTime? _pairingStartsAt(GamesTourModel game) {
-    final date = game.dateStart;
-    final rawTime = game.timeStart?.trim();
-    if (date == null || rawTime == null || rawTime.isEmpty) return null;
-
-    final datePart =
-        '${date.year.toString().padLeft(4, '0')}-'
-        '${date.month.toString().padLeft(2, '0')}-'
-        '${date.day.toString().padLeft(2, '0')}';
-    final parsed = DateTime.tryParse('${datePart}T$rawTime');
-    if (parsed == null) return null;
-    final hasExplicitZone =
-        rawTime.endsWith('Z') ||
-        RegExp(r'[+-]\d{2}(?::?\d{2})?$').hasMatch(rawTime);
-    if (hasExplicitZone) return parsed.toUtc();
-    return DateTime.utc(
-      date.year,
-      date.month,
-      date.day,
-      parsed.hour,
-      parsed.minute,
-      parsed.second,
-      parsed.millisecond,
-      parsed.microsecond,
-    );
-  }
+  DateTime? get startsAt => firstGameStart(games);
 
   bool get hasReportedScore =>
       games.any((game) => game.effectiveGameStatus.isFinished);
