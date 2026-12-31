@@ -200,10 +200,13 @@ String aboutInitials(PlayerCard player) {
 }
 
 /// The whole portrait instead of the square the site's avatars cut out of its
-/// middle: hair and shoulders included, and sharp when drawn large.
-String _wholePhoto(String url) => url.replaceFirst(
+/// middle: hair and shoulders included, sharp when drawn large, and a fourth
+/// of the bytes where it stands small.
+String _wholePhoto(String url, {required bool small}) => url.replaceFirst(
   'width=300&height=300&resize=cover',
-  'width=480&height=600&resize=contain',
+  small
+      ? 'width=240&height=300&resize=contain'
+      : 'width=480&height=600&resize=contain',
 );
 
 /// The color a player stands on: the one of their shirt, brighter on a light
@@ -306,20 +309,33 @@ class EventPhoto extends ConsumerWidget {
     if (url == null || url.isEmpty) {
       child = initials;
     } else {
-      final pixels =
-          ((side ?? 240) * MediaQuery.devicePixelRatioOf(context)).ceil();
-      final shown = whole ? _wholePhoto(url) : fidePhotoRendition(url, pixels)!;
-      child = CachedNetworkImage(
+      final ratio = MediaQuery.devicePixelRatioOf(context);
+      Widget photo(String shown, int pixels) => CachedNetworkImage(
         imageUrl: shown,
         fit: BoxFit.cover,
         alignment: whole ? alignment : Alignment.topCenter,
-        memCacheWidth: whole ? 480 : fidePhotoRenditionStep(pixels),
+        memCacheWidth: pixels,
         imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
         fadeInDuration: const Duration(milliseconds: 120),
         fadeOutDuration: Duration.zero,
         placeholder: (_, _) => initials,
         errorWidget: (_, _, _) => initials,
       );
+      if (whole) {
+        child = LayoutBuilder(
+          builder: (context, box) {
+            final small =
+                math.max(box.maxWidth, box.maxHeight * .8) * ratio <= 260;
+            return photo(_wholePhoto(url, small: small), small ? 240 : 480);
+          },
+        );
+      } else {
+        // The same face stands in two sizes on one page: one download does.
+        final step = fidePhotoRenditionStep(
+          math.max(((side ?? 240) * ratio).ceil(), ratio > 1 ? 96 : 0),
+        );
+        child = photo(fidePhotoRendition(url, step)!, step);
+      }
     }
     child = ColoredBox(
       color: clear ? Colors.transparent : ground,

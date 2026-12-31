@@ -57,7 +57,7 @@ class _EventHowItWorksState extends ConsumerState<EventHowItWorks> {
     final clock =
         rules.where((rule) => rule.topic == RuleTopic.clock).firstOrNull;
     final (clockTitle, clockText) = _clockWords(plan.clock, clock?.text ?? '');
-    final cells = [
+    final all = [
       for (final stage in around)
         _Cell(
           title: stage.name,
@@ -80,9 +80,7 @@ class _EventHowItWorksState extends ConsumerState<EventHowItWorks> {
           if (stage.text.isNotEmpty) (stage.name, stage.text),
       for (final rule in rules) (rule.title, rule.text),
     ];
-    final more =
-        written.isNotEmpty && points.isNotEmpty ||
-        stages.length > around.length;
+    final hasRules = written.isNotEmpty && points.isNotEmpty;
 
     return LayoutBuilder(
       builder: (context, box) {
@@ -90,11 +88,22 @@ class _EventHowItWorksState extends ConsumerState<EventHowItWorks> {
         final wide = box.maxWidth >= 1080;
         final columns =
             wide
-                ? cells.length
+                ? all.length
                 : math.max(
                   1,
-                  math.min(cells.length, (box.maxWidth / 196).floor()),
+                  math.min(all.length, (box.maxWidth / 196).floor()),
                 );
+        // One under the other they would push the event itself off a phone's
+        // screen: there the stage on now and the clock stand, the rest opens.
+        final folds = columns == 1 && all.length > 2;
+        final cells =
+            folds && !_open
+                ? [
+                  for (final (i, cell) in all.indexed)
+                    if (i == at - from || i == all.length - 1) cell,
+                ]
+                : all;
+        final more = hasRules || stages.length > around.length || folds;
         final heading = Text(
           'How it works',
           style: aboutText(
@@ -172,7 +181,7 @@ class _EventHowItWorksState extends ConsumerState<EventHowItWorks> {
                 ),
               ),
             if (cells.isNotEmpty) strip,
-            if (_open && more) ...[
+            if (_open && (hasRules || stages.length > around.length)) ...[
               const SizedBox(height: 2),
               _Rules(points, width: box.maxWidth),
             ],

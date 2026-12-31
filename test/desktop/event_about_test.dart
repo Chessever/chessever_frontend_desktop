@@ -87,7 +87,7 @@ void main() {
     final games = [
       _game(1, 1, 2, GameStatus.draw),
       _game(1, 3, 4, GameStatus.whiteWins),
-      _game(2, 3, 1, GameStatus.ongoing),
+      _game(2, 3, 1, GameStatus.whiteWins),
       _game(2, 2, 4, GameStatus.ongoing),
     ];
     final standings = [

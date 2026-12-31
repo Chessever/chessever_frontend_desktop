@@ -350,7 +350,14 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
         const SizedBox(height: 14),
         if (card != null && sided)
           ConstrainedBox(
-            constraints: BoxConstraints(minHeight: widget.steady ? 286 : 0),
+            constraints: BoxConstraints(
+              minHeight:
+                  widget.steady
+                      ? compact
+                          ? 262
+                          : 286
+                      : 0,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

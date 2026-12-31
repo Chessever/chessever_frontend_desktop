@@ -1722,7 +1722,16 @@ class _EventPage extends HookConsumerWidget {
       final shown = data.tour;
       if (shown == null ||
           target.coverage != null ||
-          (target.section ?? data.initialSection) != EventSection.about) {
+          (target.section ?? data.initialSection) != EventSection.about ||
+          // Nothing is drawn of teams: the page stands as before, at once.
+          data.entries.any(
+            (entry) =>
+                entry['title'] == 'Format' &&
+                RegExp(
+                  r'\bteams?\b',
+                  caseSensitive: false,
+                ).hasMatch('${entry['description'] ?? ''}'),
+          )) {
         return null;
       }
       return (otherwise) => _EventPicture(

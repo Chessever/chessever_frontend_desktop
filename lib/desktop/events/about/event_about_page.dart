@@ -165,6 +165,28 @@ class _PictureState extends ConsumerState<_Picture> {
   /// Everyone: the player whose game stands beside the crowd.
   String? _man;
 
+  /// The pointer crosses many players on its way to one, and each pair in the
+  /// panel is a board and two photos: only where it rests is shown.
+  Timer? _pointer;
+
+  void _rested(VoidCallback then) {
+    _pointer?.cancel();
+    _pointer = Timer(const Duration(milliseconds: 90), () {
+      if (mounted) setState(then);
+    });
+  }
+
+  void _pick(String a, String b) {
+    _pointer?.cancel();
+    setState(() => _pair = (a, b));
+  }
+
+  @override
+  void dispose() {
+    _pointer?.cancel();
+    super.dispose();
+  }
+
   EventAbout get _data => widget.data;
 
   EventRace? get _race => _data.race;
@@ -218,12 +240,15 @@ class _PictureState extends ConsumerState<_Picture> {
     _meeting = null;
   });
 
-  void _go(int at) => setState(() {
-    _at = at >= _last ? null : at;
-    // Another round has other games.
-    _pair = null;
-    _hot = null;
-  });
+  void _go(int at) {
+    _pointer?.cancel();
+    setState(() {
+      _at = at >= _last ? null : at;
+      // Another round has other games.
+      _pair = null;
+      _hot = null;
+    });
+  }
 
   // ---------------------------------------------------------------------
   // What a click opens.
@@ -558,9 +583,7 @@ class _PictureState extends ConsumerState<_Picture> {
             rows: others.take(most).toList(),
             selected: null,
             onPick:
-                (row) => setState(
-                  () => _pair = (eventPlayerKey(row.a), eventPlayerKey(row.b)),
-                ),
+                (row) => _pick(eventPlayerKey(row.a), eventPlayerKey(row.b)),
           ),
           if (others.length > most)
             if (_story != null
@@ -694,8 +717,8 @@ class _PictureState extends ConsumerState<_Picture> {
 
   void _pointAt(String key) {
     final pair = _pairOf(key);
-    if (pair == null || pair == _pair) return;
-    setState(() => _pair = pair);
+    if (pair == null) return;
+    _rested(() => _pair = pair);
   }
 
   Widget _raceView(EventClock clock, double width) {
@@ -705,9 +728,7 @@ class _PictureState extends ConsumerState<_Picture> {
         about: _data,
         at: _now,
         onPlayer: _seePlayer,
-        onPair: (a, b) {
-          if (_pair != (a, b)) setState(() => _pair = (a, b));
-        },
+        onPair: (a, b) => _rested(() => _pair = (a, b)),
       );
     } else if (_race case final race?) {
       picture = EventRaceView(
@@ -739,10 +760,7 @@ class _PictureState extends ConsumerState<_Picture> {
                 })
                 .firstOrNull
                 ?.gameId,
-        onPick:
-            (row) => setState(
-              () => _pair = (eventPlayerKey(row.a), eventPlayerKey(row.b)),
-            ),
+        onPick: (row) => _pick(eventPlayerKey(row.a), eventPlayerKey(row.b)),
       );
       return _beside(width, picture, _panel(clock, pair, rows: 7));
     }
@@ -755,8 +773,8 @@ class _PictureState extends ConsumerState<_Picture> {
       return EventTree(
         about: _data,
         selected: pair,
-        onPick: (a, b) => setState(() => _pair = (a, b)),
-        onPoint: (pair) => setState(() => _hot = pair),
+        onPick: _pick,
+        onPoint: (pair) => _rested(() => _hot = pair),
         panel: _panel(clock, pair, rows: 6),
         panelWidth: width >= 1240 ? 424 : 372,
       );
@@ -773,8 +791,8 @@ class _PictureState extends ConsumerState<_Picture> {
               about: _data,
               at: _now,
               selected: pair,
-              onPick: (a, b) => setState(() => _pair = (a, b)),
-              onPoint: (pair) => setState(() => _hot = pair),
+              onPick: _pick,
+              onPoint: (pair) => _rested(() => _hot = pair),
               onPlayer: _seePlayer,
             ),
             const SizedBox(height: 6),
