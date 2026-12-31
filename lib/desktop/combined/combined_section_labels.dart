@@ -11,11 +11,11 @@ List<String> combinedSwitcherLabels(List<String> names, {String? groupName}) {
       final rest =
           title
               .substring(family.length)
-              .replaceFirst(RegExp(r'^[\s|:\-–—]+'), '')
+              .replaceFirst(RegExp(r'^[\s|:,\-–—]+'), '')
               .trim();
       if (rest.isNotEmpty) return rest.replaceAll(RegExp(r'\s+'), ' ');
     }
-    for (final separator in [' | ', ' |', '| ', ':', ' - ']) {
+    for (final separator in [' | ', ' |', '| ', '|', ':', ' - ']) {
       final index = title.indexOf(separator);
       if (index > 0) {
         final rest = title.substring(index + separator.length).trim();
