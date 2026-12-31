@@ -45,6 +45,8 @@ Never copy these four, which share a name with the phone's but have diverged; po
 
 `lib/utils/report_progress_pace.dart` holds the same numbers and curve as the phone's `lib/screens/chessboard/game_review/game_report_progress.dart`; change both together.
 
+The performance card tells the same story in both apps: `performance_event.dart` and `performance_story.dart` in `lib/screens/standings/performance/` follow the phone's files of the same names, and `lib/desktop/performance/performance_picture.dart` its share pictures (`docs/agents/performance-card.md`). Port a change of wording, places or colors both ways.
+
 ## On-demand docs (read before working in the area)
 
 - chessever.com repo ownership, parity, deploy: `docs/agents/web.md`
@@ -56,5 +58,6 @@ Never copy these four, which share a name with the phone's but have diverged; po
 - Prep profiles, Repertoire, Smart Events sync: `docs/agents/cloud-sync.md`
 - Rating changes, event names, consultation pairs: `docs/agents/broadcast-rules.md`
 - Knockouts, match play, round order: `docs/agents/knockouts.md`
+- A player's run through one event: `docs/agents/performance-card.md`
 - Paid collections: `docs/agents/paid-collections.md`
 - Past winners in an event's About: `docs/agents/past-winners.md`
