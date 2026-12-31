@@ -2139,6 +2139,18 @@ void main() {
     expect(pins, ['one']);
     expect(selected, ['two']);
     await move(const Offset(760, 560));
+    await move(tester.getCenter(icon));
+    await move(tester.getCenter(keyed('two')));
+    await move(tester.getCenter(keyed('preview-two')));
+    expect(keyed('playing-two'), findsOneWidget);
+    final watch = tester.getCenter(keyed('watch-preview-two'));
+    await move(watch);
+    await mouse.down(watch);
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(selected, ['two', 'two']);
+    expect(keyed('preview-two'), findsNothing);
+    await move(const Offset(760, 560));
   });
 
   // Scrolling the games used to fold a playing stream away with the header.
