@@ -437,6 +437,7 @@ String _half(double v) =>
       return (white: scoring.loss, black: scoring.blackWin);
     case GameStatus.draw:
       return (white: scoring.draw, black: scoring.draw);
+    case GameStatus.bothLost:
     case GameStatus.ongoing:
     case GameStatus.unknown:
       return (white: 0, black: 0);

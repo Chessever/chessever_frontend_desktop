@@ -4017,6 +4017,7 @@ class _GameStatusIndicator extends StatelessWidget {
       case GameStatus.whiteWins:
       case GameStatus.blackWins:
       case GameStatus.draw:
+      case GameStatus.bothLost:
         return kWhiteColor70;
       case GameStatus.unknown:
         return kWhiteColor70;
@@ -4728,6 +4729,8 @@ class _GameItemSimple extends StatelessWidget {
         return '0–1';
       case GameStatus.draw:
         return '½–½';
+      case GameStatus.bothLost:
+        return '0–0';
       case GameStatus.ongoing:
         return '';
       case GameStatus.unknown:
@@ -5135,6 +5138,8 @@ class _GameItemState extends State<_GameItem> {
         return '0–1';
       case GameStatus.draw:
         return '½–½';
+      case GameStatus.bothLost:
+        return '0–0';
       case GameStatus.ongoing:
         return '';
       case GameStatus.unknown:

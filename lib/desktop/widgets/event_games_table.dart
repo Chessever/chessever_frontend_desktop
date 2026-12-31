@@ -7264,6 +7264,7 @@ String? _eventGamePlayerResult(GameStatus status, {required bool isWhite}) {
     GameStatus.whiteWins => isWhite ? '1' : '0',
     GameStatus.blackWins => isWhite ? '0' : '1',
     GameStatus.draw => '½',
+    GameStatus.bothLost => '0',
     _ => null,
   };
 }
@@ -7699,6 +7700,7 @@ String _resultForSummary(GameStatus status) => switch (status) {
   GameStatus.whiteWins => '1-0',
   GameStatus.blackWins => '0-1',
   GameStatus.draw => '½-½',
+  GameStatus.bothLost => '0-0',
   _ => '',
 };
 

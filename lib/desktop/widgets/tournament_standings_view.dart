@@ -468,6 +468,7 @@ String _resultForPlayer(GameStatus status, bool playedWhite) {
     GameStatus.whiteWins => playedWhite ? '1' : '0',
     GameStatus.blackWins => playedWhite ? '0' : '1',
     GameStatus.draw => '½',
+    GameStatus.bothLost => '0',
     GameStatus.ongoing || GameStatus.unknown => '•',
   };
 }

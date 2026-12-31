@@ -453,7 +453,8 @@ class GamesTourModel {
         whiteClockSeconds: whiteClockSecondsToUse,
         blackClockSeconds: blackClockSecondsToUse,
         gameStatus: GameStatus.fromString(game.status),
-        isDoubleForfeit: game.status?.trim() == '0-0',
+        isDoubleForfeit:
+            GameStatus.fromString(game.status) == GameStatus.bothLost,
         roundId: game.roundId, // Include roundId in model
         roundSlug: game.roundSlug, // Include roundSlug for display
         tourId: game.tourId, // Include tourId in model
@@ -902,6 +903,9 @@ enum GameStatus {
   whiteWins,
   blackWins,
   draw,
+
+  /// 0-0: over, and nobody scored.
+  bothLost,
   unknown;
 
   static GameStatus fromString(String? status) {
@@ -909,7 +913,8 @@ enum GameStatus {
       return GameStatus.unknown;
     }
 
-    final normalizedStatus = status.trim();
+    // Broadcasts mark a forfeit as "0f": "1-0f", "0f-0f".
+    final normalizedStatus = status.trim().replaceAll('0f', '0');
     final upper = normalizedStatus.toUpperCase();
 
     switch (normalizedStatus) {
@@ -922,6 +927,8 @@ enum GameStatus {
       case '1/2':
       case '0.5-0.5':
         return GameStatus.draw;
+      case '0-0':
+        return GameStatus.bothLost;
       case '*':
       case 'ongoing':
       case 'live':
@@ -953,6 +960,8 @@ enum GameStatus {
         return '0-1';
       case GameStatus.draw:
         return '½-½';
+      case GameStatus.bothLost:
+        return '0-0';
       case GameStatus.ongoing:
         return '*';
       case GameStatus.unknown:

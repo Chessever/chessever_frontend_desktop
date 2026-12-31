@@ -1407,6 +1407,8 @@ class _ShareCard extends ConsumerWidget {
         );
       case GameStatus.draw:
         return Text('½', style: scoreStyle, textAlign: TextAlign.center);
+      case GameStatus.bothLost:
+        return Text('0', style: scoreStyle, textAlign: TextAlign.center);
       case GameStatus.ongoing:
       case GameStatus.unknown:
         return SizedBox.shrink();

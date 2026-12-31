@@ -1236,6 +1236,7 @@ String _roundLabel(TournamentGameSummary game) {
     GameStatus.whiteWins => playerIsWhite ? '1' : '0',
     GameStatus.blackWins => playerIsWhite ? '0' : '1',
     GameStatus.draw => '½',
+    GameStatus.bothLost => '0',
     GameStatus.ongoing => '•',
     GameStatus.unknown => '–',
   };

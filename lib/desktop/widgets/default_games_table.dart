@@ -1028,6 +1028,8 @@ String defaultGameResultText(GameStatus status) {
       return '0-1';
     case GameStatus.draw:
       return '½-½';
+    case GameStatus.bothLost:
+      return '0-0';
     case GameStatus.ongoing:
       return '';
     case GameStatus.unknown:

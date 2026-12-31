@@ -1554,7 +1554,8 @@ GamesTourModel gameWithUnplayedCheckRow(
   final pgn = row.pgn ?? '';
   return game.copyWith(
     gameStatus: GameStatus.fromString(row.status),
-    isDoubleForfeit: row.status?.trim() == '0-0',
+    isDoubleForfeit:
+        GameStatus.fromString(row.status) == GameStatus.bothLost,
     fen: fen,
     clearFen: fen.isEmpty,
     lastMove: lastMove,

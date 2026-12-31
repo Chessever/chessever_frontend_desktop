@@ -2399,6 +2399,8 @@ class PlayerProfileGamesState {
         return 'black win wins 0-1 b';
       case GameStatus.draw:
         return 'draw drawn 1/2-1/2 d';
+      case GameStatus.bothLost:
+        return 'forfeit 0-0';
       case GameStatus.ongoing:
         return 'ongoing live inprogress *';
       case GameStatus.unknown:

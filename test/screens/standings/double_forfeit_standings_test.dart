@@ -1,6 +1,9 @@
+import 'package:chessever/desktop/widgets/desktop_game_points.dart';
+import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/standings/team_standings_builder.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 GamesTourModel board({bool forfeit = true, int number = 1}) => GamesTourModel(
@@ -50,6 +53,16 @@ void main() {
       });
       final model = GamesTourModel.fromGame(source);
       expect(model.isDoubleForfeit, isTrue);
+      // Over: it stood in a finished round as a game without a result, and
+      // kept the next round from the top of the list.
+      expect(model.gameStatus.isFinished, isTrue);
+      expect(isEventBoardGameVisible(model), isTrue);
+      final card = GameCardData.fromGamesTourModel(model);
+      for (final isWhite in [true, false]) {
+        expect(desktopGamePointsLabel(card.status, isWhite: isWhite), '0');
+      }
+      expect(GameStatus.fromString('0f-0f'), GameStatus.bothLost);
+      expect(GameStatus.fromString('1-0f'), GameStatus.whiteWins);
       expect(
         model.copyWith(gameStatus: GameStatus.whiteWins).isDoubleForfeit,
         isFalse,
