@@ -756,7 +756,13 @@ class TournamentStandingsView extends HookConsumerWidget {
                     ),
                   )
                   : snapshot.standings;
-          if (players.isEmpty) return const _Empty();
+          if (players.isEmpty) {
+            return switch (whyStandingsEmpty(officialRosterByTourId.values)) {
+              EmptyStandings.loading => const _StandingsLoading(),
+              EmptyStandings.failed => const _StandingsFailed(),
+              EmptyStandings.none => const _Empty(),
+            };
+          }
           if (phoneQuery case final text?) {
             final filter = EventRailSearch(text);
             final matches =
@@ -932,33 +938,8 @@ class TournamentStandingsView extends HookConsumerWidget {
             },
           );
         },
-        loading:
-            () => Center(
-              child: SizedBox(
-                width: 18,
-                height: 18,
-                child: DesktopSpinner(
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation(
-                    context.chessColors.accent,
-                  ),
-                ),
-              ),
-            ),
-        error:
-            (e, _) => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Text(
-                  'Could not load standings: $e',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: context.chessColors.error,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-            ),
+        loading: () => const _StandingsLoading(),
+        error: (_, _) => const _StandingsFailed(),
       ),
     );
   }
@@ -1105,30 +1086,8 @@ class _CompactTournamentStandings extends StatelessWidget {
           ),
         );
       },
-      loading:
-          () => Center(
-            child: SizedBox(
-              width: 18,
-              height: 18,
-              child: DesktopSpinner(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
-              ),
-            ),
-          ),
-      error:
-          (_, __) => Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text(
-                'Could not load standings.',
-                style: TextStyle(
-                  color: context.chessColors.error,
-                  fontSize: 12,
-                ),
-              ),
-            ),
-          ),
+      loading: () => const _StandingsLoading(),
+      error: (_, _) => const _StandingsFailed(),
     );
   }
 }
@@ -1333,6 +1292,50 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
       ),
     );
   }
+}
+
+enum EmptyStandings { loading, failed, none }
+
+/// Why a table has no rows. Only a roster that was read can say that there are
+/// no standings yet; on a slow line the page said so with 68 players in it.
+@visibleForTesting
+EmptyStandings whyStandingsEmpty(Iterable<AsyncValue<Object?>> rosters) {
+  final unread = rosters.where((roster) => !roster.hasValue);
+  if (unread.any((roster) => roster.isLoading)) return EmptyStandings.loading;
+  return unread.isEmpty ? EmptyStandings.none : EmptyStandings.failed;
+}
+
+class _StandingsLoading extends StatelessWidget {
+  const _StandingsLoading();
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: SizedBox(
+      width: 18,
+      height: 18,
+      child: DesktopSpinner(
+        strokeWidth: 2,
+        valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
+      ),
+    ),
+  );
+}
+
+/// The read is repeated by itself (see [tournamentRosterStandingsProvider]).
+class _StandingsFailed extends StatelessWidget {
+  const _StandingsFailed();
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(32),
+      child: Text(
+        'Could not load standings. Trying again…',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: context.chessColors.error, fontSize: 12),
+      ),
+    ),
+  );
 }
 
 class _Empty extends StatelessWidget {

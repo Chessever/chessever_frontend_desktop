@@ -166,6 +166,18 @@ void main() {
     },
   );
 
+  test('an unread roster never reads as no standings', () {
+    const read = AsyncValue<Object?>.data([]);
+    final failed = AsyncValue<Object?>.error('offline', StackTrace.empty);
+    expect(
+      whyStandingsEmpty([const AsyncValue<Object?>.loading()]),
+      EmptyStandings.loading,
+    );
+    expect(whyStandingsEmpty([read, failed]), EmptyStandings.failed);
+    expect(whyStandingsEmpty([read]), EmptyStandings.none);
+    expect(whyStandingsEmpty(const []), EmptyStandings.none);
+  });
+
   test('Brazil Round 5 conflicting pairings never synthesize round columns', () {
     final cards = [
       _card('Jardim, Frederico Rodrigues', 22798404, 2306),
