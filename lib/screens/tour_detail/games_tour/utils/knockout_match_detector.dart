@@ -639,7 +639,7 @@ DateTime? _gameStart(GamesTourModel game) {
   final online = _pairingStartsAt(game);
   final round = game.roundStartsAt?.toUtc();
   if (online == null || round == null) return online;
-  final playedBefore = game.lastMoveTime?.isBefore(round) ?? false;
+  final playedBefore = game.knownLastMoveTime?.isBefore(round) ?? false;
   return !playedBefore && round.difference(online) > const Duration(hours: 1)
       ? round
       : online;

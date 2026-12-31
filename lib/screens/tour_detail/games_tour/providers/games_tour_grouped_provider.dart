@@ -628,7 +628,7 @@ List<GamesAppBarModel> roundsAsPlayed(
             (
               dateStart: game.dateStart,
               timeStart: game.timeStart,
-              lastMoveTime: game.lastMoveTime,
+              lastMoveTime: game.knownLastMoveTime,
             ),
         ]),
       ),

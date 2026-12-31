@@ -1380,12 +1380,12 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
       final stages = roundStages(
         result,
         slug: _roundSlug,
-        playedAt: (game) => game.lastMoveTime ?? game.roundStartsAt,
+        playedAt: (game) => game.playedAt,
       );
       result.sort((a, b) {
         for (final order in [
           stages[_roundSlug(a)]!.compareTo(stages[_roundSlug(b)]!),
-          (a.lastMoveTime ?? epoch).compareTo(b.lastMoveTime ?? epoch),
+          (a.playedAt ?? epoch).compareTo(b.playedAt ?? epoch),
           (a.boardNr ?? 9999).compareTo(b.boardNr ?? 9999),
         ]) {
           if (order != 0) return order;
@@ -1394,7 +1394,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
       });
     } else {
       result.sort(
-        (a, b) => (b.lastMoveTime ?? epoch).compareTo(a.lastMoveTime ?? epoch),
+        (a, b) => (b.playedAt ?? epoch).compareTo(a.playedAt ?? epoch),
       );
     }
     return result;

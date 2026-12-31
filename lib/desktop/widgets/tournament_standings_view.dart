@@ -96,15 +96,15 @@ TournamentStandingsRoundTable buildTournamentStandingsRoundTable({
   final stageOf = roundStages(
     uniqueGames.values,
     slug: _standingsRoundSlug,
-    playedAt: (game) => game.lastMoveTime ?? game.roundStartsAt,
+    playedAt: (game) => game.playedAt,
   );
   final stages = <String, RoundStage>{};
   // Two games of one stage stand in the order they were played.
   final orderedGames =
       uniqueGames.values.toList()..sort((a, b) {
         final never = DateTime.utc(9999);
-        final order = (a.lastMoveTime ?? never).compareTo(
-          b.lastMoveTime ?? never,
+        final order = (a.playedAt ?? never).compareTo(
+          b.playedAt ?? never,
         );
         return order != 0 ? order : a.gameId.compareTo(b.gameId);
       });

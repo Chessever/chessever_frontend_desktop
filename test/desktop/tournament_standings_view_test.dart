@@ -183,7 +183,13 @@ void main() {
     final games = [
       played('semifinals-game-1', 'Semifinalist'),
       played('semifinals-game-2', 'Semifinalist'),
-      played('tiebreak-1', 'Semifinalist'),
+      // The feed gave this one no time: it has its day there, and the start of
+      // its round says when it was.
+      played('tiebreak-1', 'Semifinalist').copyWith(
+        roundStartsAt: DateTime.utc(2026, 12, 30, 15, 2),
+        lastMoveTime: DateTime(2026, 12, 30),
+        gameDay: DateTime(2026, 12, 30),
+      ),
       played('finals-game-1', 'Finalist'),
     ];
     for (final knockout in [true, false]) {

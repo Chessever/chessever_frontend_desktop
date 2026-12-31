@@ -238,6 +238,13 @@ class GamesTourModel {
   /// only used as a last-resort fallback.
   DateTime? get bucketDate => gameDay ?? lastMoveTime ?? dateStart;
 
+  /// [lastMoveTime] when it is one: see [timeNotDay].
+  DateTime? get knownLastMoveTime =>
+      timeNotDay(lastMoveTime, gameDay: gameDay, dateStart: dateStart);
+
+  /// When it was played, to put games in that order.
+  DateTime? get playedAt => knownLastMoveTime ?? roundStartsAt ?? lastMoveTime;
+
   GamesTourModel copyWith({
     String? gameId,
     GameSource? source,
@@ -896,6 +903,15 @@ class PlayerCard {
       // equal, and every plain card keeps the hash it always had.
     );
   }
+}
+
+/// The last move's [time], or null when it only names a day. A finished game
+/// the feed gave no time has its day there, which is before every game of
+/// that day.
+DateTime? timeNotDay(DateTime? time, {DateTime? gameDay, DateTime? dateStart}) {
+  if (time == null || time == gameDay || time == dateStart) return null;
+  final midnight = DateTime.utc(time.year, time.month, time.day);
+  return time == midnight ? null : time;
 }
 
 enum GameStatus {

@@ -529,7 +529,15 @@ Comparator<Object> _byRound(Iterable<TournamentGameSummary> games) {
   final stages = roundStages(
     games,
     slug: (game) => game.roundSlug.trim(),
-    playedAt: (game) => game.lastMoveTime ?? game.roundStartsAt,
+    playedAt:
+        (game) =>
+            timeNotDay(
+              game.lastMoveTime,
+              gameDay: game.gameDay,
+              dateStart: game.startsAt,
+            ) ??
+            game.roundStartsAt ??
+            game.lastMoveTime,
   );
   RoundStage? stageOf(Object row) {
     if (row is! TournamentGameSummary || row.roundSlug.trim().isEmpty) {

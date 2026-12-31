@@ -415,6 +415,12 @@ void main() {
         ]),
         evening,
       );
+      // No time of its own, only its day.
+      final day = DateTime(2026, 12, 28);
+      expect(
+        firstGameStart([game(evening, round, day).copyWith(gameDay: day)]),
+        round,
+      );
     });
   });
 }

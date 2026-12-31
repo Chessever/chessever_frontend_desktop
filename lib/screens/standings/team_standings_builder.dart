@@ -349,7 +349,7 @@ List<TeamMatch> buildTeamMatches({
     playedAt:
         (match) =>
             match.boardGames
-                .map((board) => board.game.lastMoveTime)
+                .map((board) => board.game.playedAt)
                 .whereType<DateTime>()
                 .minOrNull,
   );
