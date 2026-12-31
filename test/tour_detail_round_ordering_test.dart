@@ -22,6 +22,55 @@ List<String> _ids(List<GamesAppBarModel> rounds) =>
     rounds.map((round) => round.id).toList(growable: false);
 
 void main() {
+  test('a round played ahead of its planned start goes by its games', () {
+    // Zamenhof Memorial 2026, Grupa B: Runda 8 was planned for New Year's Eve
+    // at 15:15, after Runda 9, and played the evening before.
+    final planned = DateTime.utc(2026, 12, 31, 15, 15);
+    RoundGameTime game(String time, DateTime? lastMove) => (
+      dateStart: DateTime(2026, 12, 30),
+      timeStart: time,
+      lastMoveTime: lastMove,
+    );
+    final evening = game('14:44:35', DateTime.utc(2026, 12, 30, 19, 17));
+
+    final start = roundStartFromGames(planned, [evening]);
+    expect(start, DateTime.utc(2026, 12, 30, 14, 44, 35));
+    final rounds = [
+      _round(
+        id: 'r8',
+        name: 'Runda 8',
+        startsAt: start,
+        status: RoundStatus.completed,
+      ),
+      _round(
+        id: 'r9',
+        name: 'Runda 9',
+        startsAt: DateTime.utc(2026, 12, 31, 8, 15),
+        status: RoundStatus.completed,
+      ),
+    ];
+    expect(
+      _ids(
+        sortRoundsForDisplay(
+          rounds,
+          resolveDate: (round) => round.startsAt,
+          now: DateTime.utc(2026, 12, 31, 16),
+        ),
+      ),
+      ['r9', 'r8'],
+    );
+
+    // One early game, a game without a time, or only its day: as planned.
+    for (final other in [
+      game('15:15:00', planned.add(const Duration(hours: 2))),
+      game('14:44:35', null),
+      game('14:44:35', DateTime.utc(2026, 12, 30)),
+    ]) {
+      expect(roundStartFromGames(planned, [evening, other]), planned);
+    }
+    expect(roundStartFromGames(planned, const []), planned);
+  });
+
   group('sortRoundsForDisplay', () {
     test('orders played newest first and upcoming soonest first', () {
       final now = DateTime(2026, 5, 27, 18);

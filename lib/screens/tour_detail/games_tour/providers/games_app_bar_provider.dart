@@ -1400,13 +1400,27 @@ class _GamesAppBarNotifier
     Map<String, int> counts, {
     Map<String, DateTime> matchPlayActivity = const <String, DateTime>{},
   }) {
+    final gamesByRound = groupBy(
+      ref.read(gamesTourProvider(tourId ?? '')).valueOrNull ?? const <Games>[],
+      (game) => game.roundId,
+    );
     return (model) {
       final meta = _roundSortMeta[model.id];
-      final base = roundEventDate(
-        model,
-        metaStartsAt: meta?.startsAt,
-        createdAt: meta?.createdAt,
-        hasGames: _hasGames(model.id, counts),
+      final base = roundStartFromGames(
+        roundEventDate(
+          model,
+          metaStartsAt: meta?.startsAt,
+          createdAt: meta?.createdAt,
+          hasGames: _hasGames(model.id, counts),
+        ),
+        [
+          for (final game in gamesByRound[model.id] ?? const <Games>[])
+            (
+              dateStart: game.dateStart,
+              timeStart: game.timeStart,
+              lastMoveTime: game.lastMoveTime,
+            ),
+        ],
       );
       final latest = matchPlayActivity[model.id];
       if (latest == null) return base;

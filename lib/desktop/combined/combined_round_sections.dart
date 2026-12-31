@@ -3,7 +3,7 @@ import 'package:chessever/desktop/combined/combined_category.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart'
-    show isEventBoardGameVisible;
+    show isEventBoardGameVisible, roundsAsPlayed;
 import 'package:chessever/screens/tour_detail/games_tour/providers/round_ordering.dart';
 import 'package:flutter/foundation.dart';
 
@@ -108,7 +108,7 @@ List<CombinedRoundSection> buildCombinedRoundSections({
     for (final entry in gamesByRoundId.entries) {
       final roundGames = _orderBoards(entry.value, pinnedGameIds);
       final known = roundsById[entry.key];
-      final model =
+      final planned =
           known != null
               // The status is read at [effectiveNow], not the wall clock, so
               // one call sees one moment.
@@ -126,6 +126,8 @@ List<CombinedRoundSection> buildCombinedRoundSections({
                 roundStatus: RoundStatus.ongoing,
                 sourceRoundIds: <String>[entry.key],
               );
+
+      final model = roundsAsPlayed([planned], roundGames).single;
 
       final hasActivity = roundGames.any(
         (game) => game.hasStarted || game.effectiveGameStatus.isFinished,
