@@ -471,6 +471,83 @@ void main() {
         expect(playersOnFire(event(rounds: 6, missing: {3})), isEmpty);
       });
 
+      test('on fire in a chess.com event', () {
+        // As they are added afterwards: only the first round has a start time.
+        // Every board is there, so round 3 was sat out.
+        final games = [
+          for (final game in event(rounds: 6, missing: {3}))
+            WatchGame(
+              id: 'chess.com:${game.id}',
+              roundId: game.roundId,
+              roundStart: game.roundId == 'round-1' ? game.roundStart : null,
+              white: game.white,
+              black: game.black,
+              whitePoints: game.whitePoints,
+              lastMoveAt: game.roundStart!.add(const Duration(minutes: 9)),
+            ),
+        ];
+        Set<String> flames(Map<int, int>? best) =>
+            playersOnFire(games.reversed, bestRatings: best).keys.toSet();
+        expect(flames(const {}), {'chess.com:r5', 'chess.com:r6'});
+        // Better than the old rating beside the name says.
+        expect(flames(const {1: 3200}), isEmpty);
+        expect(flames(null), isEmpty);
+      });
+
+      test(
+        'chess.com ratings are carried when the feed falls back to FIDE',
+        () {
+          // 3+0 Thursday, 24 December 2026: round 1 came with chess.com's
+          // ratings, the other rounds with FIDE's. Chess.com's own page had
+          // Tahmasebi at 3130 before round 2.
+          WatchGame game(
+            int round,
+            int mine,
+            int other,
+            int theirs,
+            double won,
+          ) => WatchGame(
+            id: 'chess.com:$round',
+            roundId: 'round-$round',
+            roundStart: start.add(Duration(minutes: round * 7)),
+            white: WatchSide(
+              name: 'Tahmasebi, Hamidreza',
+              fideId: 12537527,
+              rating: 2327,
+              onlineRating: mine,
+            ),
+            black: WatchSide(
+              name: 'P$other',
+              fideId: other,
+              rating: 2300,
+              onlineRating: theirs,
+            ),
+            whitePoints: won,
+          );
+          final online =
+              onlineRatingsOf([
+                game(3, 2327, 3, 2800, 1),
+                game(1, 3145, 1, 2657, 0),
+                game(2, 2327, 2, 2604, 0),
+              ])!;
+          const me = 'fide:12537527';
+          expect(online.ratingIn('chess.com:1', me), 3145);
+          expect(online.ratingIn('chess.com:2', me), 3130);
+          expect(online.changeIn('chess.com:1', me), -15);
+          expect(online.runOf(me)!.start, 3145);
+          // A round whose number fits is believed over the estimate.
+          final real =
+              onlineRatingsOf([
+                game(1, 3145, 1, 2657, 0),
+                game(2, 3128, 2, 2604, 1),
+              ])!;
+          expect(real.ratingIn('chess.com:2', me), 3128);
+          expect(real.changeIn('chess.com:1', me), -17);
+          // Other events have none.
+          expect(onlineRatingsOf(event(rounds: 4)), isNull);
+        },
+      );
+
       test('a won upset stays, and a loss takes the shield at once', () {
         Map<WatchFilter, Set<String>> matches(List<WatchGame> games) =>
             watchMatchesOfGames(
@@ -534,6 +611,7 @@ void main() {
             expect(rounds, {'a-round5', 'b-round2'});
             return {'b2': (status: '0-1', played: true)};
           },
+          readBestRatings: (_) async => const {},
           readShields:
               (pool, players) async =>
                   pool == 'standard' ? const {2: 14} : const {},

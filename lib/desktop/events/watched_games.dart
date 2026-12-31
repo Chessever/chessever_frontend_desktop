@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chessever/desktop/events/what_to_watch.dart';
 import 'package:chessever/desktop/events/what_to_watch_games.dart';
 import 'package:chessever/desktop/events/what_to_watch_provider.dart';
+import 'package:chessever/utils/online_ratings.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/screens/countrymen/provider/countrymen_combined_games_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -70,6 +71,7 @@ final countrymenWatchProvider = StateNotifierProvider.autoDispose
         },
         readRounds: repository.getRoundResults,
         readShields: readUnbeatenShields,
+        readBestRatings: readBestFideRatings,
       );
       ref
         ..listen(
@@ -94,6 +96,7 @@ WatchGame _watchGameOfCard(GamesTourModel game) {
     fideId: player.fideId ?? 0,
     rating: player.rating,
     federation: player.federation,
+    onlineRating: player.onlineRating,
   );
   return WatchGame(
     id: game.gameId,
@@ -107,6 +110,12 @@ WatchGame _watchGameOfCard(GamesTourModel game) {
   );
 }
 
+/// [onlineRatingsOf] for the games of an event as its lists hold them.
+EventOnlineRatings? onlineRatingsOfCards(Iterable<GamesTourModel> games) =>
+    games.any((game) => isChessComGame(game.gameId))
+        ? onlineRatingsOf([for (final game in games) _watchGameOfCard(game)])
+        : null;
+
 typedef _RoundResults = Map<String, ({String status, bool played})>;
 
 class WatchedGamesNotifier extends StateNotifier<WatchedGamesState> {
@@ -114,6 +123,7 @@ class WatchedGamesNotifier extends StateNotifier<WatchedGamesState> {
     required this.readEvents,
     required this.readRounds,
     required this.readShields,
+    required this.readBestRatings,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now,
        super(const WatchedGamesState());
@@ -123,6 +133,7 @@ class WatchedGamesNotifier extends StateNotifier<WatchedGamesState> {
   final Future<_RoundResults> Function(Iterable<String> roundIds) readRounds;
   final Future<Map<int, int>> Function(String pool, Set<int> players)
   readShields;
+  final Future<Map<int, int>> Function(Iterable<int> players) readBestRatings;
   final DateTime Function() _now;
 
   Timer? _timer;
@@ -137,6 +148,7 @@ class WatchedGamesNotifier extends StateNotifier<WatchedGamesState> {
   final Map<String, List<WatchGame>> _events = {};
   final Set<String> _asked = {};
   final Map<String, Map<int, int>> _shields = {};
+  final Map<int, int> _bestRatings = {};
   Map<String, EventMarks> _marks = const {};
 
   void setReader(WatchReader reader) {
@@ -199,7 +211,15 @@ class WatchedGamesNotifier extends StateNotifier<WatchedGamesState> {
         for (final MapEntry(key: pool, value: ids) in players.entries)
           if (ids.isNotEmpty) pool: await readShields(pool, ids),
       };
+      final onChessCom = {
+        for (final games in events.values) ...chessComPlayers(games),
+      };
+      final bestRatings =
+          onChessCom.isEmpty
+              ? const <int, int>{}
+              : await readBestRatings(onChessCom);
       if (!mounted) return;
+      _bestRatings.addAll(bestRatings);
       _events.addAll(events);
       for (final MapEntry(key: pool, value: found) in shields.entries) {
         _shields[pool] = {...?_shields[pool], ...found};
@@ -268,7 +288,7 @@ class WatchedGamesNotifier extends StateNotifier<WatchedGamesState> {
         if (_events[tourId] case final games?)
           tourId: EventMarks(
             pool: _pools[tourId]!,
-            onFire: playersOnFire(games),
+            onFire: playersOnFire(games, bestRatings: _bestRatings),
             unbeaten:
                 isCurrentEvent(games, now)
                     ? unbeatenPlayers(

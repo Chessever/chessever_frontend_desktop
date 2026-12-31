@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/events/what_to_watch_games.dart';
+import 'package:chessever/utils/online_ratings.dart';
 import 'package:flutter/widgets.dart';
 
 /// Why a player wears a flame or a shield, with the player's own numbers.
@@ -8,6 +9,7 @@ class PlayerForm {
     this.pointsAboveRating,
     this.unbeatenGames,
     required this.pool,
+    this.byBestRating = false,
   });
 
   /// How far the player performs above their rating in the event; null when
@@ -20,6 +22,10 @@ class PlayerForm {
   /// `standard`, `rapid` or `blitz`: the games [unbeatenGames] counts.
   final String pool;
 
+  /// [pointsAboveRating] is over the highest of their FIDE ratings, not over
+  /// the one beside the name.
+  final bool byBestRating;
+
   /// Null for a player without a mark. [onFire] and [unbeaten] are as
   /// `playersOnFire` and `unbeatenPlayers` give them.
   static PlayerForm? of({
@@ -29,6 +35,7 @@ class PlayerForm {
     required String gameId,
     int? fideId,
     required String name,
+    EventOnlineRatings? online,
   }) {
     final points = onFire[gameId]?[watchPlayerKey(fideId: fideId, name: name)];
     final games = unbeaten[fideId];
@@ -37,6 +44,7 @@ class PlayerForm {
       pointsAboveRating: points,
       unbeatenGames: games,
       pool: pool,
+      byBestRating: online == null && isChessComGame(gameId),
     );
   }
 
@@ -46,7 +54,8 @@ class PlayerForm {
 
   String get meaning => [
     if (pointsAboveRating case final points?)
-      'On fire: performing $points points above their rating in this event',
+      'On fire: performing $points points above their '
+          '${byBestRating ? 'best FIDE rating' : 'rating'} in this event',
     if (unbeatenGames case final games?)
       'Unbeaten: no loss in their last $games '
           '${pool == 'standard' ? 'classical' : pool} games, in all events',
@@ -62,6 +71,7 @@ class EventPlayerMarks extends InheritedWidget {
     required this.unbeaten,
     required this.pool,
     this.lowClock,
+    this.online,
     required super.child,
   });
 
@@ -75,10 +85,28 @@ class EventPlayerMarks extends InheritedWidget {
   /// Seconds at which a player is in time trouble, null to mark no clock.
   final int? lowClock;
 
+  /// The chess.com ratings of a chess.com event, on its own page.
+  final EventOnlineRatings? online;
+
   static EventPlayerMarks? _of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<EventPlayerMarks>();
 
   static int? lowClockOf(BuildContext context) => _of(context)?.lowClock;
+
+  /// The rating a card shows beside a name: [fide], or inside a chess.com
+  /// event the chess.com rating the player came into the game with.
+  static int ratingOf(
+    BuildContext context, {
+    required String gameId,
+    int? fideId,
+    required String name,
+    required int fide,
+  }) {
+    final online = _of(context)?.online;
+    if (online == null) return fide;
+    final key = watchPlayerKey(fideId: fideId, name: name);
+    return online.ratingIn(gameId, key) ?? 0;
+  }
 
   /// Null for a player without a mark. A card knows that its own game is
   /// [lost] before the results of the event are read again.
@@ -98,6 +126,7 @@ class EventPlayerMarks extends InheritedWidget {
       gameId: gameId,
       fideId: fideId,
       name: name,
+      online: marks.online,
     );
   }
 
@@ -106,5 +135,6 @@ class EventPlayerMarks extends InheritedWidget {
       !identical(onFire, oldWidget.onFire) ||
       !identical(unbeaten, oldWidget.unbeaten) ||
       pool != oldWidget.pool ||
+      !identical(online, oldWidget.online) ||
       lowClock != oldWidget.lowClock;
 }

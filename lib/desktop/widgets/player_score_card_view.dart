@@ -7,7 +7,12 @@ import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/services/player_score_card_results.dart';
 import 'package:chessever/desktop/widgets/official_player_result_row.dart';
+import 'package:chessever/desktop/events/what_to_watch_games.dart'
+    show isChessComGame, watchPlayerKey;
+import 'package:chessever/desktop/events/what_to_watch_provider.dart'
+    show eventOnlineRatingsProvider;
 import 'package:chessever/services/official_round_results.dart';
+import 'package:chessever/utils/online_ratings.dart';
 import 'package:chessever/screens/tour_detail/official_round_results_provider.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
@@ -938,7 +943,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         ...ref.watch(officialRoundResultsProvider(id)).valueOrNull ??
             const <OfficialRoundResults>[],
     ];
-    final results = buildPlayerScoreCardResults(
+    var results = buildPlayerScoreCardResults(
       playerName: player.name,
       playerFideId: player.fideId,
       games: filtered,
@@ -951,27 +956,49 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     // Only a card with no game at all has to ask its section instead.
     final onlyOfficialRows =
         results.isNotEmpty && results.every((row) => row.game == null);
+    // A chess.com event is shown in chess.com ratings, as on its other pages.
+    final onlineTourId =
+        hasEventContext && pair == null
+            ? results
+                .map((row) => row.game)
+                .nonNulls
+                .where((game) => isChessComGame(game.gameId))
+                .firstOrNull
+                ?.tourId
+            : null;
+    final online =
+        onlineTourId == null
+            ? null
+            : ref.watch(eventOnlineRatingsProvider(onlineTourId));
+    final onlineKey = watchPlayerKey(fideId: player.fideId, name: player.name);
+    final onlineRun = online?.runOf(onlineKey);
+    if (online != null && onlineRun != null) {
+      results = withOnlineRatings(results, online);
+    }
     final ratingPools = scoreCardRatingPools(
       results,
       fallbackPool:
           onlyOfficialRows ? _sectionRatingPool(selectedBroadcast) : 'standard',
     );
-    final metrics = calculateScorecardMetrics(
-      playerRating: player.score.toDouble(),
-      kFactor: null,
-      games: scoreCardMetricGames(
-        results,
-        pools: ratingPools,
-        playerRating: player.score.toDouble(),
-        kFactorFor:
-            (pool, rating) => scoreCardKFactor(
-              pool: pool,
-              publishedK: ratings?.getK(pool),
-              rating: rating,
-              title: player.title,
-            ),
-      ),
-    );
+    final metrics =
+        online != null && onlineRun != null
+            ? onlineScoreCardMetrics(results, online, onlineKey)
+            : calculateScorecardMetrics(
+              playerRating: player.score.toDouble(),
+              kFactor: null,
+              games: scoreCardMetricGames(
+                results,
+                pools: ratingPools,
+                playerRating: player.score.toDouble(),
+                kFactorFor:
+                    (pool, rating) => scoreCardKFactor(
+                      pool: pool,
+                      publishedK: ratings?.getK(pool),
+                      rating: rating,
+                      title: player.title,
+                    ),
+              ),
+            );
     final ratingPoolsInUse =
         hasEventContext ? ratingPools.toSet() : const <String>{};
     List<GamesTourModel> boardRailGamesFor(GamesTourModel selectedGame) {
@@ -993,6 +1020,8 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
       metrics: metrics,
       ratings: ratings,
       ratingPoolsInUse: ratingPoolsInUse,
+      online: onlineRun == null ? null : online,
+      onlineRun: onlineRun,
       onOpenProfile: () => _openProfile(player),
       eventTitle: boardContextTitle,
       consultationPair: pair,
@@ -1828,7 +1857,13 @@ class _ScoreCardSummary extends StatelessWidget {
     required this.onOpenProfile,
     this.consultationPair,
     this.onOpenMemberProfile,
+    this.online,
+    this.onlineRun,
   });
+
+  /// In a chess.com event: its chess.com ratings, and the player's own.
+  final EventOnlineRatings? online;
+  final OnlineRatingRun? onlineRun;
 
   /// The card's side is a consultation pair: the photo is the first
   /// member's, with the second beside it, and each member with a FIDE id
@@ -1919,17 +1954,31 @@ class _ScoreCardSummary extends StatelessWidget {
           ),
           const SizedBox(height: 20),
         ],
-        Row(
-          children: [
-            Expanded(child: _ratingTile('standard', PngAsset.classicalIcon)),
-            const SizedBox(width: 6),
-            Expanded(child: _ratingTile('rapid', PngAsset.rapidIcon)),
-            const SizedBox(width: 6),
-            Expanded(child: _ratingTile('blitz', PngAsset.blitzIcon)),
-          ],
-        ),
+        if (onlineRun case final run?)
+          _RatingTile(
+            label: 'Chess.com',
+            asset: PngAsset.blitzIcon,
+            value: run.start,
+            now: run.now,
+            loading: false,
+            onTap: _openSideProfile,
+          )
+        else
+          Row(
+            children: [
+              Expanded(child: _ratingTile('standard', PngAsset.classicalIcon)),
+              const SizedBox(width: 6),
+              Expanded(child: _ratingTile('rapid', PngAsset.rapidIcon)),
+              const SizedBox(width: 6),
+              Expanded(child: _ratingTile('blitz', PngAsset.blitzIcon)),
+            ],
+          ),
         SizedBox(height: compact ? 8 : 14),
-        _PerformanceCard(perf: perf, hasEventContext: hasEventContext),
+        _PerformanceCard(
+          perf: perf,
+          hasEventContext: hasEventContext,
+          changeLabel: onlineRun == null ? 'Est. Elo Δ' : 'Rating Δ',
+        ),
         if (pair == null) ...[
           const SizedBox(height: 10),
           DesktopHeaderActionButton(
@@ -2009,7 +2058,7 @@ class _ScoreCardSummary extends StatelessWidget {
           eventScore: perf?.score,
           eventTotalGames: perf?.games,
           ratingDiff: perf?.ratingDiff,
-          rating: player.score > 0 ? player.score : null,
+          rating: onlineRun?.start ?? (player.score > 0 ? player.score : null),
           rows: [for (final result in results) _shareRow(result)],
         );
       },
@@ -2027,7 +2076,10 @@ class _ScoreCardSummary extends StatelessWidget {
       countryCode: opponent?.federation ?? official?.opponentFed ?? '',
       title: opponent?.title ?? official?.opponentTitle,
       name: opponent?.name ?? official?.opponentName ?? '',
-      rating: opponent?.rating ?? official?.opponentRating?.toInt() ?? 0,
+      rating:
+          online != null
+              ? result.opponent.rating
+              : opponent?.rating ?? official?.opponentRating?.toInt() ?? 0,
       ratingChange: null,
       result:
           points == null
@@ -2205,11 +2257,15 @@ class _RatingTile extends StatefulWidget {
     required this.onTap,
     this.inUse = false,
     this.sharesEvent = false,
+    this.now,
   });
 
   final String label;
   final String asset;
   final int? value;
+
+  /// Where the rating stands by now, when it moved from [value].
+  final int? now;
   final bool loading;
   final VoidCallback onTap;
 
@@ -2337,7 +2393,11 @@ class _RatingTileState extends State<_RatingTile> {
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      widget.loading ? '–' : (widget.value?.toString() ?? '–'),
+                      widget.loading
+                          ? '–'
+                          : widget.now == null || widget.now == widget.value
+                          ? (widget.value?.toString() ?? '–')
+                          : '${widget.value} → ${widget.now}',
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 16,
@@ -2396,10 +2456,15 @@ class _PlainTooltip extends StatelessWidget {
 }
 
 class _PerformanceCard extends StatelessWidget {
-  const _PerformanceCard({required this.perf, required this.hasEventContext});
+  const _PerformanceCard({
+    required this.perf,
+    required this.hasEventContext,
+    required this.changeLabel,
+  });
 
   final _PerformanceData? perf;
   final bool hasEventContext;
+  final String changeLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -2444,7 +2509,7 @@ class _PerformanceCard extends StatelessWidget {
             color: context.chessColors.foreground,
           ),
           _PerfStat(
-            label: 'Est. Elo Δ',
+            label: changeLabel,
             value:
                 perf?.ratingDiff == null
                     ? '–'

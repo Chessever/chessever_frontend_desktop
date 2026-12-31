@@ -7,6 +7,15 @@ class PlayerStandingModel {
   final String name;
   final int score;
   final int scoreChange;
+
+  /// The player's chess.com rating at the start of a chess.com event and what
+  /// the event changed, shown there instead of [score] and [scoreChange].
+  /// Those stay FIDE's: a profile opened from the row reads them.
+  final int? onlineRating;
+  final int? onlineRatingChange;
+  int get shownRating => onlineRating ?? score;
+  int get shownRatingChange =>
+      onlineRating == null ? scoreChange : onlineRatingChange ?? 0;
   final String? matchScore;
   final int? fideId;
   final String? gamebasePlayerId;
@@ -43,6 +52,8 @@ class PlayerStandingModel {
     this.tiebreaks = const [],
     this.startNumber,
     this.club,
+    this.onlineRating,
+    this.onlineRatingChange,
   });
 
   factory PlayerStandingModel.fromPlayer(TournamentPlayer player) {
@@ -95,6 +106,8 @@ class PlayerStandingModel {
     List<PublishedTiebreak>? tiebreaks,
     int? startNumber,
     String? club,
+    int? onlineRating,
+    int? onlineRatingChange,
   }) {
     return PlayerStandingModel(
       countryCode: countryCode ?? this.countryCode,
@@ -113,6 +126,8 @@ class PlayerStandingModel {
       tiebreaks: tiebreaks ?? this.tiebreaks,
       startNumber: startNumber ?? this.startNumber,
       club: club ?? this.club,
+      onlineRating: onlineRating ?? this.onlineRating,
+      onlineRatingChange: onlineRatingChange ?? this.onlineRatingChange,
     );
   }
 
@@ -176,6 +191,8 @@ class PlayerStandingModel {
         other.overallRank == overallRank &&
         other.startNumber == startNumber &&
         other.club == club &&
+        other.onlineRating == onlineRating &&
+        other.onlineRatingChange == onlineRatingChange &&
         PublishedTiebreak.same(other.tiebreaks, tiebreaks);
   }
 
@@ -196,6 +213,8 @@ class PlayerStandingModel {
       overallRank,
       startNumber,
       club,
+      onlineRating,
+      onlineRatingChange,
       Object.hashAll(tiebreaks),
     );
   }

@@ -124,8 +124,8 @@ TournamentStandingsRoundTable buildTournamentStandingsRoundTable({
       final opponentStanding = standingIndex.find(opponentCard);
       final opponentRank = standingIndex.rankFor(opponentCard);
       final opponentRating =
-          (opponentStanding?.score ?? 0) > 0
-              ? opponentStanding!.score
+          (opponentStanding?.shownRating ?? 0) > 0
+              ? opponentStanding!.shownRating
               : (opponentCard.rating > 0 ? opponentCard.rating : null);
       final playerKey = _primaryStandingKey(standing.fideId, standing.name);
       final playerStages = cellsByPlayerAndStage.putIfAbsent(
@@ -203,8 +203,8 @@ TournamentStandingsRoundTable buildTournamentStandingsRoundTable({
           opponentName: opponent?.name ?? result.opponentName,
           opponentRank: opponent?.overallRank ?? result.opponentRank,
           opponentRating:
-              (opponent?.score ?? 0) > 0
-                  ? opponent!.score
+              (opponent?.shownRating ?? 0) > 0
+                  ? opponent!.shownRating
                   : result.opponentRating?.toInt(),
           opponentTitle: opponent?.title ?? result.opponentTitle,
           opponentFed: opponent?.countryCode ?? result.opponentFed,
@@ -1061,7 +1061,7 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
   Widget build(BuildContext context) {
     final player = widget.player;
     final playerKey = _standingWidgetKey(player);
-    final rating = player.score > 0 ? player.score.toString() : '';
+    final rating = player.shownRating > 0 ? '${player.shownRating}' : '';
     final points = _standingsPoints(player.matchScore);
     final active = _hovered || _focused;
     final pair = widget.consultationPair;
@@ -1481,7 +1481,7 @@ class _StandingsPlayerRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final points = _standingsPoints(player.matchScore);
-    final rating = player.score > 0 ? player.score.toString() : '';
+    final rating = player.shownRating > 0 ? '${player.shownRating}' : '';
     final playerKey = _standingWidgetKey(player);
     final publishedValues = {
       for (final value in player.tiebreaks)

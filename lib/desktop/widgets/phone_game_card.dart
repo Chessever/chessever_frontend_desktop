@@ -257,7 +257,7 @@ class _PhonePairing extends StatelessWidget {
     final title = desktopTableDisplayValue(
       white ? data.whiteTitle : data.blackTitle,
     );
-    final rating = _ratingFor(data, isWhite: white);
+    final rating = _ratingFor(context, data, isWhite: white);
     final federation = white ? data.whiteFederation : data.blackFederation;
     final fideId = white ? data.whiteFideId : data.blackFideId;
     return Expanded(

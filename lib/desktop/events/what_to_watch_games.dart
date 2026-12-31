@@ -1,6 +1,9 @@
+import 'dart:math' show max;
+
 import 'package:chessever/desktop/events/what_to_watch.dart';
 import 'package:chessever/services/official_round_results.dart';
 import 'package:chessever/utils/country_utils.dart';
+import 'package:chessever/utils/online_ratings.dart';
 
 /// One player of a [WatchGame].
 class WatchSide {
@@ -9,11 +12,15 @@ class WatchSide {
     this.fideId = 0,
     this.rating = 0,
     this.federation = '',
+    this.onlineRating,
   });
 
   final String name;
   final int fideId;
   final int rating;
+
+  /// The chess.com rating the game came with.
+  final int? onlineRating;
   final String federation;
 
   /// Names the player across the rounds of one event.
@@ -112,22 +119,70 @@ class WatchReader {
   final String country;
 }
 
-/// The rounds of [games] in the order they are played, or nothing when a
-/// round has no start time to place it by.
+/// The rounds of [games] in the order they are played.
+///
+/// An event added after it was played may have start times for some rounds
+/// only: such a round is placed by its first last move. One that nobody has
+/// played yet comes last. Nothing when a played round has neither.
 List<List<WatchGame>> _roundsInOrder(Iterable<WatchGame> games) {
   final rounds = <String, List<WatchGame>>{};
   final starts = <String, DateTime>{};
+  final moves = <String, DateTime>{};
   for (final game in games) {
     (rounds[game.roundId] ??= []).add(game);
     if (game.roundStart case final start?) starts[game.roundId] = start;
+    if (game.lastMoveAt case final move?
+        when moves[game.roundId]?.isAfter(move) ?? true) {
+      moves[game.roundId] = move;
+    }
   }
-  if (starts.length != rounds.length) return const [];
+  final notPlayed = <List<WatchGame>>[];
+  for (final id in [
+    for (final id in rounds.keys)
+      if (!starts.containsKey(id)) id,
+  ]) {
+    if (moves[id] case final move?) {
+      starts[id] = move;
+    } else if (rounds[id]!.every((game) => game.whitePoints == null)) {
+      notPlayed.add(rounds.remove(id)!);
+    } else {
+      return const [];
+    }
+  }
   final ids =
       rounds.keys.toList()..sort((a, b) => starts[a]!.compareTo(starts[b]!));
-  return [for (final id in ids) rounds[id]!];
+  return [for (final id in ids) rounds[id]!, ...notPlayed];
 }
 
 const _onFireGames = 4;
+
+/// The chess.com ratings of a chess.com event; null without them, and for any
+/// other event.
+EventOnlineRatings? onlineRatingsOf(Iterable<WatchGame> games) =>
+    isChessComEvent(games)
+        ? eventOnlineRatings([
+          for (final game in games)
+            OnlineRatingGame(
+              id: game.id,
+              roundId: game.roundId,
+              order: game.roundStart ?? game.lastMoveAt,
+              white: game.white.key,
+              black: game.black.key,
+              whiteOnline: game.white.onlineRating,
+              blackOnline: game.black.onlineRating,
+              whitePoints: game.whitePoints,
+              played: game.played,
+            ),
+        ])
+        : null;
+
+/// Whether a game was read from chess.com itself.
+bool isChessComGame(String gameId) => gameId.startsWith('chess.com:');
+
+/// Whether an event is chess.com's own: every board of it is here, and its
+/// flames are measured by [playersOnFire]'s best ratings.
+bool isChessComEvent(Iterable<WatchGame> games) =>
+    games.isNotEmpty && games.every((game) => isChessComGame(game.id));
 
 /// The players far above their rating in the event, as it stood in each round:
 /// the round's own result counts as soon as there is one. Game id to the keys
@@ -136,8 +191,30 @@ const _onFireGames = 4;
 /// A performance needs every game. A broadcast of the top boards loses the
 /// games a player had lower down, so a player counts only with a game in every
 /// round so far. Where nearly everybody has that, all boards were broadcast,
-/// and one game missing is a bye.
-Map<String, Map<String, int>> playersOnFire(Iterable<WatchGame> games) {
+/// and one game missing is a bye. A chess.com event always has all boards, and
+/// people join late, sit out rounds and leave: there no missing game counts.
+///
+/// Those players often have an old blitz rating, far below what they are: the
+/// same boy is 1842 in blitz and 2400 in classical. So a chess.com event is
+/// measured by its chess.com ratings, each player's as they came into it.
+/// Events from before those were kept take the highest of everybody's FIDE
+/// ratings, [bestRatings] by FIDE id. Null while they are not read: then
+/// nobody there is on fire.
+Map<String, Map<String, int>> playersOnFire(
+  Iterable<WatchGame> games, {
+  Map<int, int>? bestRatings,
+}) {
+  final isChessCom = isChessComEvent(games);
+  final online = onlineRatingsOf(games);
+  if (isChessCom && online == null && bestRatings == null) return const {};
+  int ratingOf(WatchSide side) =>
+      online != null
+          ? online.runOf(side.key)?.start ?? 0
+          : isChessCom
+          ? max(side.rating, bestRatings![side.fideId] ?? 0)
+          : side.rating;
+  int ratingAt(WatchGame game, WatchSide side) =>
+      online == null ? ratingOf(side) : online.ratingIn(game.id, side.key) ?? 0;
   final rounds = _roundsInOrder(games);
   if (rounds.length < _onFireGames) return const {};
 
@@ -151,7 +228,12 @@ Map<String, Map<String, int>> playersOnFire(Iterable<WatchGame> games) {
   }
   final everyRound =
       appearances.values.where((count) => count >= rounds.length).length;
-  final missingAllowed = everyRound >= appearances.length * 0.9 ? 1 : 0;
+  final missingAllowed =
+      isChessCom
+          ? rounds.length
+          : everyRound >= appearances.length * 0.9
+          ? 1
+          : 0;
 
   final seen = <String, int>{};
   final results = <String, List<ScorecardMetricGame>>{};
@@ -163,15 +245,16 @@ Map<String, Map<String, int>> playersOnFire(Iterable<WatchGame> games) {
         seen[key] = (seen[key] ?? 0) + 1;
         final list = results[key] ??= [];
         final points = game.pointsOf(side);
+        final rating = ratingOf(side);
         if (points != null && game.played) {
           list.add(
             ScorecardMetricGame(
               points: points,
-              opponentRating: game.opponentOf(side).rating.toDouble(),
+              opponentRating: ratingAt(game, game.opponentOf(side)).toDouble(),
             ),
           );
         }
-        if (side.rating <= 0 ||
+        if (rating <= 0 ||
             list.length < _onFireGames ||
             seen[key]! < index + 1 - missingAllowed) {
           continue;
@@ -191,8 +274,8 @@ Map<String, Map<String, int>> playersOnFire(Iterable<WatchGame> games) {
             ).performanceRating;
         if (score * 2 >= rated.length &&
             performance != null &&
-            performance - side.rating >= onFireMargin) {
-          (onFire[game.id] ??= {})[key] = (performance - side.rating).round();
+            performance - rating >= onFireMargin) {
+          (onFire[game.id] ??= {})[key] = (performance - rating).round();
         }
       }
     }
@@ -241,6 +324,9 @@ Map<WatchFilter, Set<String>> watchMatchesOfGames(
   required Map<int, int> unbeaten,
 }) {
   final country = reader.country.toUpperCase();
+  final online = onlineRatingsOf(games);
+  int ratingOf(WatchGame game, WatchSide side) =>
+      online == null ? side.rating : online.ratingIn(game.id, side.key) ?? 0;
   final home = <String, bool>{};
   bool isCountryman(WatchSide side) =>
       country.isNotEmpty &&
@@ -259,11 +345,11 @@ Map<WatchFilter, Set<String>> watchMatchesOfGames(
     WatchFilter.countrymen: where((_, side) => isCountryman(side)),
     WatchFilter.onFire: onFire.keys.toSet(),
     WatchFilter.upsets: where((game, side) {
-      final opponent = game.opponentOf(side);
+      final rating = ratingOf(game, side);
       return game.played &&
           game.pointsOf(side) == 1 &&
-          side.rating > 0 &&
-          opponent.rating - side.rating >= upsetRatingGap;
+          rating > 0 &&
+          ratingOf(game, game.opponentOf(side)) - rating >= upsetRatingGap;
     }),
     WatchFilter.unbeaten: where((_, side) => unbeaten.containsKey(side.fideId)),
   };

@@ -180,8 +180,12 @@ import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
 import 'package:chessever/desktop/events/event_player_marks.dart'
     show PlayerForm;
+import 'package:chessever/desktop/events/what_to_watch_games.dart'
+    show isChessComGame, watchPlayerKey;
 import 'package:chessever/desktop/events/what_to_watch_provider.dart'
-    show openGameFormsProvider;
+    show eventOnlineRatingsProvider, openGameFormsProvider;
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart'
+    show gamesTourProvider;
 import 'package:chessever/desktop/widgets/player_form_marks.dart';
 import 'package:chessever/desktop/widgets/player_hover_preview.dart';
 import 'package:chessever/desktop/widgets/player_score_card_view.dart'
@@ -14237,6 +14241,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
             : pair.members.first.initials;
     final form = _resolveForm(ref);
     final eventStanding = _resolveEventStanding(ref);
+    final rating = _shownRating(ref);
     final matchScore = _resolveMatchScore(eventStanding);
     final eventKey = boardArgs?.eventGamesKey;
     final hydratedEventGames =
@@ -14360,7 +14365,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
             federation: federation,
             title: resolvedTitle,
             rating: rating,
-            ratingChange: eventStanding?.scoreChange,
+            ratingChange: eventStanding?.shownRatingChange,
             pointsText: matchScore,
             fideId: fideId,
             photoUrl: photoUrl,
@@ -15001,6 +15006,29 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
             )
             .valueOrNull;
     return isWhite ? forms?.white : forms?.black;
+  }
+
+  /// The rating beside the name: chess.com's for a game opened from its
+  /// chess.com event, as that event's page shows it, else [rating].
+  int _shownRating(WidgetRef ref) {
+    final game = sourceGame;
+    if (game == null ||
+        viewSource != ChessboardView.tour ||
+        !isChessComGame(game.gameId)) {
+      return rating;
+    }
+    final card = isWhite ? game.whitePlayer : game.blackPlayer;
+    // Only from an event already read: a board asks for no event's games.
+    final online =
+        ref.exists(gamesTourProvider(game.tourId))
+            ? ref.watch(eventOnlineRatingsProvider(game.tourId))
+            : null;
+    return online?.ratingIn(
+          game.gameId,
+          watchPlayerKey(fideId: card.fideId, name: card.name),
+        ) ??
+        card.onlineRating ??
+        rating;
   }
 
   PlayerStandingModel? _resolveEventStanding(WidgetRef ref) {
