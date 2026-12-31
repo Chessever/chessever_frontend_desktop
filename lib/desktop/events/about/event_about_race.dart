@@ -63,11 +63,17 @@ class EventRaceView extends ConsumerWidget {
     final leaders = race.leaders(at).length;
     final single = most > 0 && (leaders == 1 || decided || last && about.after);
     final live = last && race.progress.playing;
-    final base = small ? 33.0 : 36.0;
-    final big = small ? 92.0 : 112.0;
 
     return LayoutBuilder(
       builder: (context, box) {
+        // A finger needs a higher lane than the pointer.
+        final base =
+            box.maxWidth < 560
+                ? 42.0
+                : small
+                ? 34.0
+                : 38.0;
+        final big = small ? 96.0 : 112.0;
         final wide = box.maxWidth - 52;
         final room = live ? (box.maxWidth < 620 ? .72 : .84) : .93;
         var top = 0.0;
@@ -77,6 +83,10 @@ class EventRaceView extends ConsumerWidget {
           final first = i == 0 && single;
           final height = first ? big : base;
           final points = race.pointsAt(racer, at);
+          // The one in front wears their shirt, or the two who share it: the
+          // others run on one quiet ground.
+          final leads =
+              first || !decided && most > 0 && leaders <= 2 && points == most;
           final open = live ? racer.liveIn(race.progress.reached) : null;
           rows.add(
             AnimatedPositioned(
@@ -106,6 +116,7 @@ class EventRaceView extends ConsumerWidget {
                   wide * room * (.22 + .78 * points / math.max(most, 1)),
                 ),
                 first: first,
+                leads: leads,
                 line: first && wide >= 400 ? _lineOf(racer, open, decided) : '',
                 against:
                     !first && open != null
@@ -208,6 +219,13 @@ class EventCutLine extends StatelessWidget {
   }
 }
 
+/// The ground of a lane that does not lead: a step off the page, so that its
+/// length still reads.
+Color quietLane(BuildContext context) =>
+    context.chessColors.isLight
+        ? const Color(0xFFE4E5EA)
+        : const Color(0xFF2B2B31);
+
 class _Bar extends ConsumerWidget {
   const _Bar({
     required this.racer,
@@ -216,6 +234,7 @@ class _Bar extends ConsumerWidget {
     required this.points,
     required this.width,
     required this.first,
+    required this.leads,
     required this.tight,
     required this.line,
     required this.against,
@@ -230,6 +249,9 @@ class _Bar extends ConsumerWidget {
   final double width;
   final bool first;
 
+  /// In front, in the color of the shirt.
+  final bool leads;
+
   /// A phone's width.
   final bool tight;
   final String line;
@@ -240,8 +262,11 @@ class _Bar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.chessColors;
-    final ground = watchPlayerGround(context, ref, racer.card);
-    final dark = Color.lerp(ground, colors.background, .3)!;
+    final ground =
+        leads
+            ? watchPlayerGround(context, ref, racer.card)
+            : quietLane(context);
+    final dark = leads ? Color.lerp(ground, colors.background, .3)! : ground;
     final photo =
         first
             ? tight
@@ -290,6 +315,7 @@ class _Bar extends ConsumerWidget {
                         child: EventPhoto(
                           racer.card,
                           whole: first,
+                          crowd: !leads,
                           size: null,
                           clear: true,
                         ),
@@ -982,7 +1008,7 @@ class _RowLine extends StatelessWidget {
               children: [
                 Expanded(child: name(row.a, row.aLost, TextAlign.end)),
                 SizedBox(
-                  width: 66,
+                  width: 82,
                   child: Text(
                     row.result,
                     textAlign: TextAlign.center,

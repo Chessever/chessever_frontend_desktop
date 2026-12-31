@@ -243,12 +243,13 @@ class EventPhoto extends ConsumerWidget {
     this.alignment = const Alignment(0, -.76),
   });
 
-  /// A square of one size with round corners, for lists.
+  /// A square of one size with round corners, for lists. A list has a dozen
+  /// of them or more, so they are loaded like a [crowd].
   const EventPhoto.face(
     this.player, {
     super.key,
     required double this.size,
-    this.crowd = false,
+    this.crowd = true,
     this.gone = false,
   }) : whole = false,
        clear = false,

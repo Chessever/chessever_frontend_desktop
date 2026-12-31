@@ -27,7 +27,11 @@ extension EventKnockoutPairs on EventAbout {
       for (var i = 0; i < story.stages[stage].length; i++)
         (
           a: _card(story.holder(stage, i * 2)),
-          b: _card(story.holder(stage, i * 2 + 1)),
+          b:
+              // Who came through without a match met nobody.
+              stage < story.levels && story.stages[stage][i].free != null
+                  ? null
+                  : _card(story.holder(stage, i * 2 + 1)),
           duel: story.stages[stage][i].duel,
         ),
     ];

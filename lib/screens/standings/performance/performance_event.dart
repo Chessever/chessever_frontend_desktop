@@ -112,22 +112,31 @@ class PerformanceEvent {
 
   PerformanceEntry? get leader => table.firstOrNull;
 
+  /// Found by [entryOf] once, however many games ask.
+  static final _indexes =
+      Expando<
+        ({
+          Map<String, PerformanceEntry> byKey,
+          Map<String, PerformanceEntry?> byName,
+        })
+      >();
+
   PerformanceEntry? entryOf(String name, int? fideId) {
-    final id = (fideId ?? 0) > 0 ? 'f$fideId' : null;
-    if (id != null) {
-      for (final entry in table) {
-        if (entry.key == id) return entry;
-      }
-    }
-    final plain = performancePlainName(name);
-    PerformanceEntry? found;
-    for (final entry in table) {
-      if (performancePlainName(entry.name) != plain) continue;
-      // Two people of the same name: the ID has to decide.
-      if (found != null) return null;
-      found = entry;
-    }
-    return found;
+    if (table.isEmpty) return null;
+    final index =
+        _indexes[this] ??= () {
+          final byKey = <String, PerformanceEntry>{};
+          final byName = <String, PerformanceEntry?>{};
+          for (final entry in table) {
+            byKey.putIfAbsent(entry.key, () => entry);
+            final plain = performancePlainName(entry.name);
+            // Two people of the same name: the ID has to decide.
+            byName[plain] = byName.containsKey(plain) ? null : entry;
+          }
+          return (byKey: byKey, byName: byName);
+        }();
+    return ((fideId ?? 0) > 0 ? index.byKey['f$fideId'] : null) ??
+        index.byName[performancePlainName(name)];
   }
 
   /// How many rounds the event has, from its own words or its rounds.
@@ -183,13 +192,19 @@ class PerformanceEvent {
   }) {
     final ids = _Identities(standings, games);
     final sums = <String, _Sums>{};
+    // A list of players without a single point beside finished games is no
+    // table: everybody would be level on nothing, "Shares the lead".
+    final isScored =
+        games.every((game) => !game.gameStatus.isFinished) ||
+        standings.any((p) => (performanceScore(p.matchScore).$1 ?? 0) > 0);
     for (final (index, player) in standings.indexed) {
-      final (points, played) = performanceScore(player.matchScore);
+      final (points, played) =
+          isScored ? performanceScore(player.matchScore) : (null, null);
       sums.putIfAbsent(
         ids.of(player.name, player.fideId),
         () => _Sums(
           player: player,
-          place: player.overallRank ?? index + 1,
+          place: (isScored ? player.overallRank : null) ?? index + 1,
           official: points,
           officialPlayed: played,
         ),
@@ -278,7 +293,8 @@ class PerformanceEvent {
         published > seen.length * 1.3 &&
         published > sums.length * lastStarted * .5 * 1.3;
     // A roster without places is a list of names in any order.
-    final isPlaced = standings.every((p) => (p.overallRank ?? 0) > 0);
+    final isPlaced =
+        isScored && standings.every((p) => (p.overallRank ?? 0) > 0);
     // A table made from the top boards alone ranks nobody: being first in it
     // is not winning the event.
     final isRanking =
@@ -609,6 +625,11 @@ String? performanceDecidedIn(String section, Iterable<String> sections) {
   return null;
 }
 
+final _womenSection = RegExp(
+  r'\b(women|girls?|female)\b',
+  caseSensitive: false,
+);
+
 /// Whether [stage] settles the title [section] only leads to: "… | Blitz |
 /// Open Knockout" after "… | Blitz | Open", or "… | Playoffs" after
 /// "… | Group A". The women's knockout says nothing about the open section.
@@ -624,6 +645,10 @@ bool isDecidingStageOf(String stage, String section) {
   );
   String last(String name) => name.split('|').last;
   if (!late.hasMatch(last(stage)) || late.hasMatch(last(section))) return false;
+  // The women's playoffs settle nothing for the open groups beside them.
+  if (_womenSection.hasMatch(stage) != _womenSection.hasMatch(section)) {
+    return false;
+  }
   return stage.toLowerCase().startsWith(section.toLowerCase()) ||
       early.hasMatch(section);
 }

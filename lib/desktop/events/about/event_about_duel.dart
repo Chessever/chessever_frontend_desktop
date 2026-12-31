@@ -48,6 +48,7 @@ class EventDuelPanel extends ConsumerStatefulWidget {
     required this.actions,
     required this.clock,
     this.rows = 5,
+    this.steady = false,
   });
 
   final EventAbout about;
@@ -60,6 +61,10 @@ class EventDuelPanel extends ConsumerStatefulWidget {
 
   /// Games on the list before it is opened.
   final int rows;
+
+  /// Something stands under the panel: it keeps its height while the earlier
+  /// games arrive.
+  final bool steady;
 
   @override
   ConsumerState<EventDuelPanel> createState() => _EventDuelPanelState();
@@ -80,7 +85,15 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
   @override
   void initState() {
     super.initState();
-    _asked = _pair;
+    // Whoever only passes through the page asks the archive for nothing.
+    _askAfter(const Duration(milliseconds: 900));
+  }
+
+  void _askAfter(Duration wait) {
+    _rest?.cancel();
+    _rest = Timer(wait, () {
+      if (mounted) setState(() => _asked = _pair);
+    });
   }
 
   @override
@@ -88,10 +101,7 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
     super.didUpdateWidget(old);
     if (_pair == (old.a, old.b)) return;
     _all = false;
-    _rest?.cancel();
-    _rest = Timer(const Duration(milliseconds: 170), () {
-      if (mounted) setState(() => _asked = _pair);
-    });
+    _askAfter(const Duration(milliseconds: 220));
   }
 
   @override
@@ -145,7 +155,7 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
         ),
         const SizedBox(height: 4),
         Text(
-          'No opponent is known yet.',
+          widget.about.before ? 'No opponent is known yet.' : 'No game here.',
           style: aboutText(context, color: context.chessColors.metadata),
         ),
       ],
@@ -168,15 +178,15 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
         key == null || !asked && !ref.exists(pairGamesProvider(key))
             ? null
             : ref.watch(pairGamesProvider(key));
-    final all = [
-      ...duel.gamesHere,
-      ...gamesBefore(
-        games: known?.valueOrNull ?? const [],
-        a: duel.a,
-        here: [...duel.rounds, ...duel.playoff],
-        from: widget.about.tour.dates.firstOrNull,
-      ),
-    ];
+    final before = gamesBefore(
+      games: known?.valueOrNull ?? const [],
+      a: duel.a,
+      here: [...duel.rounds, ...duel.playoff],
+      from: widget.about.tour.dates.firstOrNull,
+      to: widget.about.tour.dates.lastOrNull,
+      event: widget.about.tour.name,
+    );
+    final all = [...duel.gamesHere, ...before.games];
     final earlier =
         key == null
             ? _Earlier.unknown
@@ -274,6 +284,7 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
       duel,
       all,
       earlier,
+      metSince: before.metSince,
       again: key == null ? null : () => ref.invalidate(pairGamesProvider(key)),
       wide: board == null,
       tight: board != null && compact,
@@ -338,9 +349,16 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
         ),
         const SizedBox(height: 14),
         if (card != null && sided)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [card, const SizedBox(width: 14), Expanded(child: list)],
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: widget.steady ? 286 : 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                card,
+                const SizedBox(width: 14),
+                Expanded(child: list),
+              ],
+            ),
           )
         else ...[
           if (card != null) ...[
@@ -363,6 +381,7 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
     EventDuel duel,
     List<PairGame> all,
     _Earlier earlier, {
+    required bool metSince,
     required VoidCallback? again,
     required bool wide,
     required bool tight,
@@ -386,7 +405,11 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
               child: Text(
                 // Without the earlier games the score is of this event alone.
                 earlier == _Earlier.read || earlier == _Earlier.waiting
-                    ? 'All games'
+                    // The page tells the event as it was: what the two played
+                    // after it is on Head to Head.
+                    ? metSince
+                        ? 'Up to here'
+                        : 'All games'
                     : all.isEmpty
                     ? 'Earlier games'
                     : 'In this event',
@@ -418,7 +441,11 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
           Row(
             children: [
               Expanded(child: _under(context, names.short(duel.a))),
-              if (tally.draws > 0 && !tight) _under(context, 'draws'),
+              if (tally.draws > 0 && !tight)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: _under(context, 'draws'),
+                ),
               Expanded(
                 child: _under(context, names.short(duel.b), TextAlign.end),
               ),
@@ -428,7 +455,7 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
           for (final game in shown)
             _GameRow(
               game,
-              wide: wide,
+              oneLine: wide || widget.steady,
               onTap:
                   () =>
                       game.here
@@ -537,10 +564,10 @@ class _Tally extends StatelessWidget {
 }
 
 class _GameRow extends StatelessWidget {
-  const _GameRow(this.game, {required this.wide, required this.onTap});
+  const _GameRow(this.game, {required this.oneLine, required this.onTap});
 
   final PairGame game;
-  final bool wide;
+  final bool oneLine;
   final VoidCallback onTap;
 
   static final _month = DateFormat('MMM y', 'en_US');
@@ -587,7 +614,7 @@ class _GameRow extends StatelessWidget {
                       children: [
                         Text(
                           name,
-                          maxLines: wide ? 1 : 2,
+                          maxLines: oneLine ? 1 : 2,
                           overflow: TextOverflow.ellipsis,
                           style: aboutText(context, size: 13, height: 1.3),
                         ),

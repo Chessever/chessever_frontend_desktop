@@ -72,8 +72,11 @@ class EventAboutPicture extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final read = ref.watch(eventAboutProvider(about));
     final data = read.valueOrNull;
-    if (data == null) {
-      if (read.isLoading && !read.hasValue) {
+    // Read beside the event, so the page never opens on one view and then
+    // jumps to the one the reader chose.
+    final choice = ref.watch(eventAboutViewProvider);
+    if (data == null || choice.isLoading && !choice.hasValue) {
+      if (data != null || read.isLoading && !read.hasValue) {
         return const EventAboutPicturePending();
       }
       return switch (otherwise) {
@@ -87,6 +90,7 @@ class EventAboutPicture extends ConsumerWidget {
     return OnScreenTours(
       consumerId: 'about:$tabId',
       tourIds: data.tours,
+      onScreen: data.follows(DateTime.now()),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -459,15 +463,20 @@ class _PictureState extends ConsumerState<_Picture> {
     return found == null ? null : (key, eventPlayerKey(found.opponent));
   }
 
-  Widget _panel(EventClock clock, (String, String)? pair, {int rows = 5}) =>
-      EventDuelPanel(
-        about: _data,
-        a: pair?.$1,
-        b: pair?.$2,
-        actions: _actions,
-        clock: clock,
-        rows: rows,
-      );
+  Widget _panel(
+    EventClock clock,
+    (String, String)? pair, {
+    int rows = 5,
+    bool steady = false,
+  }) => EventDuelPanel(
+    about: _data,
+    a: pair?.$1,
+    b: pair?.$2,
+    actions: _actions,
+    clock: clock,
+    rows: rows,
+    steady: steady,
+  );
 
   /// The round beside the race: its name, one game with the head to head, and
   /// the others to choose from.
@@ -541,7 +550,7 @@ class _PictureState extends ConsumerState<_Picture> {
           ],
         ),
         const SizedBox(height: 10),
-        _panel(clock, pair, rows: rows.length > 4 ? 4 : 5),
+        _panel(clock, pair, rows: 4, steady: others.isNotEmpty),
         if (others.isNotEmpty) ...[
           const SizedBox(height: 8),
           EventRows(

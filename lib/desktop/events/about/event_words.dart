@@ -425,13 +425,15 @@ String _named(
             ? _scoreOf(live.single, nameOf)
             : live.isEmpty
             ? '${story.left(stage)} players are left.'
-            : '${capital(countText(live.length))} matches are still going.',
+            : live.any((duel) => duel.match.isLive)
+            ? '${capital(countText(live.length))} matches are still going.'
+            : '${capital(countText(live.length))} matches are not decided yet.',
       );
     }
     if (stage == 0) {
       return (
         '${1 << story.levels} players, one winner',
-        'Point at a player to see who they meet.',
+        'Choose a player to see who they meet.',
       );
     }
   }

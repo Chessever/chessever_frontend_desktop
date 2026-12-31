@@ -332,7 +332,8 @@ class _Balanced extends StatelessWidget {
 /// Why the game is worth opening, else simply how it ended.
 String performanceSays(PerformanceGame game) {
   if (game.isPlaying) return 'Playing now';
-  if (game.pick != null) return game.pick!.long;
+  // Said of this game alone, as under the phone's boards.
+  if (game.wordsFrom != null) return game.words!;
   return '${switch (game.score) {
     1 => 'Beat',
     0 => 'Lost to',

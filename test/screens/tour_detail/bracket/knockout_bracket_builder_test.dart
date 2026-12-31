@@ -582,14 +582,18 @@ void main() {
     });
 
     test('names the winner once the other player cannot catch up', () {
-      KnockoutBracket after(List<String> results, {required int today}) {
+      KnockoutBracket after(
+        List<String> results, {
+        required int today,
+        int listed = 4,
+      }) {
         final tour = _tour('final', 'Blitz Knockout', day: 1, endDay: 9);
         return buildKnockoutBracket(
           selectedTour: tour,
           siblingTours: [tour],
           roundsByTourId: {
             'final': [
-              for (var i = 1; i <= 4; i++)
+              for (var i = 1; i <= listed; i++)
                 _round('g$i', 'final', 'Finals | Game $i', 'game-$i', day: i),
             ],
           },
@@ -616,6 +620,8 @@ void main() {
       expect(winner(after(['1-0', '0-1', '1/2-1/2'], today: 3)), 'Alpha');
       expect(winner(after(['1-0', '1/2-1/2'], today: 2)), isNull);
       expect(winner(after(['1-0', '1-0'], today: 2)), isNull);
+      // Three games listed so far can be three of four.
+      expect(winner(after(['1-0', '0-1'], today: 2, listed: 3)), isNull);
     });
 
     test('scopes live state to the active round in a single-tour bracket', () {

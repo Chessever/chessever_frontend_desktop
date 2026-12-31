@@ -88,6 +88,17 @@ final performanceEventProvider = Provider.autoDispose.family<
           ]
           : tours;
 
+  if (tourSaysTeams(first.tour)) {
+    return AsyncData(
+      PerformanceEvent(
+        kind: PerformanceEventKind.teams,
+        name: first.tour.name,
+        format: first.tour.info.format,
+        finished: _isLongOver(tours, DateTime.now()),
+      ),
+    );
+  }
+
   final rounds = <String, List<Round>>{};
   final games = <String, List<Games>>{};
   for (final model in related) {
@@ -157,6 +168,16 @@ final performanceEventProvider = Provider.autoDispose.family<
   }
 });
 
+/// Whether [tour] says itself that teams play it. Their event has no places
+/// of players and no picture, so its thousands of games need not be read.
+/// A flag alone does not say it: games between teammates can clear that.
+bool tourSaysTeams(Tour tour) =>
+    RegExp(
+      r'\bteams?\b',
+      caseSensitive: false,
+    ).hasMatch(tour.info.format ?? '') &&
+    tour.info.teamTable != false;
+
 /// Whether [tour] is played by teams, or as a knockout of players: by its own
 /// words, its rounds and its games.
 ({bool team, bool knockout}) eventKindOf({
@@ -181,7 +202,7 @@ final performanceEventProvider = Provider.autoDispose.family<
   final saysKnockout =
       formatSupportsKnockout(format) ||
       RegExp(
-        r'knock\s*-?out|\bk\.?o\.?\b',
+        r'knock\s*-?out|elimination|\bk\.?o\.?\b',
         caseSensitive: false,
       ).hasMatch(format ?? '');
   return (
@@ -201,6 +222,18 @@ final performanceEventProvider = Provider.autoDispose.family<
           KnockoutMatchDetector.isKnockoutMatchFormat(games),
     ),
   );
+}
+
+/// The last day is over, by a wide margin: every game has its result.
+bool _isLongOver(List<TourModel> tours, DateTime now) {
+  final lastDay = tours
+      .expand((t) => t.tour.dates)
+      .fold<DateTime?>(
+        null,
+        (last, day) => last == null || day.isAfter(last) ? day : last,
+      );
+  return tours.every((t) => t.roundStatus == RoundStatus.completed) ||
+      lastDay != null && now.difference(lastDay).inHours > 36;
 }
 
 /// How the event is played, and what follows from it.
@@ -235,17 +268,9 @@ PerformanceEvent buildPerformanceEvent({
     for (final round in allRounds)
       if (round.startsAt?.isAfter(now) ?? false) round.startsAt!,
   ]..sort();
-  // The last day is over, by a wide margin: every game has its result.
-  final lastDay = tours
-      .expand((t) => t.tour.dates)
-      .fold<DateTime?>(
-        null,
-        (last, day) => last == null || day.isAfter(last) ? day : last,
-      );
   final completed =
       starts.isEmpty &&
-      (tours.every((t) => t.roundStatus == RoundStatus.completed) ||
-          (lastDay != null && now.difference(lastDay).inHours > 36)) &&
+      _isLongOver(tours, now) &&
       !models.any(
         (g) =>
             !g.gameStatus.isFinished &&

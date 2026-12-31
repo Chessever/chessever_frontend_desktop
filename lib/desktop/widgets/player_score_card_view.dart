@@ -77,7 +77,7 @@ import 'package:chessever/screens/chessboard/provider/chess_board_screen_provide
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever/screens/standings/performance/performance_event.dart'
-    show performanceScore;
+    show PerformanceEvent, performanceScore;
 import 'package:chessever/screens/standings/performance/performance_event_provider.dart';
 import 'package:chessever/screens/standings/performance/performance_story.dart';
 import 'package:chessever/screens/standings/performance/performance_words.dart'
@@ -1233,7 +1233,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
           pairName: _opponentPair(row)?.shortLabel,
         ),
     ];
-    final (:score, :scoreGames) = _eventScore(player, results);
+    final (:score, :scoreGames) = _eventScore(player, results, event);
     final story = PerformanceStory(
       player: player.name,
       playerTitle: player.title,
@@ -1467,6 +1467,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
   static ({double? score, int? scoreGames}) _eventScore(
     PlayerStandingModel player,
     List<PlayerScoreCardResult> results,
+    PerformanceEvent? event,
   ) {
     final done = [
       for (final row in results)
@@ -1477,6 +1478,12 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
       return (score: score, scoreGames: games);
     }
     if (done.isEmpty) return (score: null, scoreGames: null);
+    // Opened from a link or a board, the player comes without the table's
+    // score: three points for a win cannot be added up from the results.
+    if (score == null && (event?.hasOwnPoints ?? false)) {
+      final entry = event!.entryOf(player.name, player.fideId);
+      if (entry != null) return (score: entry.points, scoreGames: done.length);
+    }
     return (
       score: done.fold<double>(0, (sum, points) => sum + points),
       scoreGames: done.length,

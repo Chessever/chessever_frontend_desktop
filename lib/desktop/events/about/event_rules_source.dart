@@ -21,30 +21,36 @@ final eventRulesProvider = FutureProvider.autoDispose
     });
 
 class EventRulesRepository extends BaseRepository {
-  Future<String?> rulesOf({required String? event, required String tour}) =>
-      handleApiCall(() async {
-        Future<List<Map<String, dynamic>>> read(
-          String column,
-          String id,
-        ) async {
-          final rows = await supabase
-              .from('event_hubs')
-              .select('event_hub_content_blocks(block_type,payload)')
-              .eq(column, id)
-              .eq('status', 'published')
-              .limit(1);
-          return rows;
-        }
-
-        var rows =
-            event == null || event.isEmpty
-                ? const <Map<String, dynamic>>[]
-                : await read('group_broadcast_id', event);
-        if (rows.isEmpty) rows = await read('tour_id', tour);
-        return rows.isEmpty
-            ? null
-            : eventRulesFrom(rows.first['event_hub_content_blocks']);
-      });
+  Future<String?> rulesOf({
+    required String? event,
+    required String tour,
+  }) => handleApiCall(() async {
+    // Both ways a hub can name its event in one question, and of all its
+    // blocks only the two that are the rules.
+    final List<Map<String, dynamic>> rows = await supabase
+        .from('event_hubs')
+        .select(
+          'group_broadcast_id,'
+          'event_hub_content_blocks(block_type,payload)',
+        )
+        .or(
+          [
+            if (event != null && event.isNotEmpty)
+              'group_broadcast_id.eq."$event"',
+            'tour_id.eq."$tour"',
+          ].join(','),
+        )
+        .eq('status', 'published')
+        .inFilter('event_hub_content_blocks.block_type', const [
+          'formatSummary',
+          'formatDetail',
+        ])
+        .limit(4);
+    final hub =
+        rows.where((row) => row['group_broadcast_id'] == event).firstOrNull ??
+        rows.firstOrNull;
+    return hub == null ? null : eventRulesFrom(hub['event_hub_content_blocks']);
+  });
 }
 
 /// The format, in short and in full, as one text.

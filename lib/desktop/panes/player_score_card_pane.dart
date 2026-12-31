@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/widgets/on_screen_tours.dart';
 import 'package:chessever/desktop/widgets/player_score_card_view.dart';
+import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
+import 'package:chessever/screens/standings/performance/performance_event_provider.dart'
+    show performanceEventProvider;
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/standings/score_card_screen.dart'
     show
@@ -54,8 +58,31 @@ class PlayerScoreCardPane extends ConsumerWidget {
       _syncLegacyScoreCardContext(context, ref, tabContext);
     }
 
+    // The wide card reads its whole event for the places. Once that is over
+    // there is no news to ask for, however long the card stands open.
+    final eventKey = switch (tabContext?.tourId?.trim() ?? '') {
+      '' => ({
+              for (final game in tabContext?.gamesContext ?? const [])
+                if (game.tourId.trim().isNotEmpty) game.tourId.trim() as String,
+            }.toList()
+            ..sort())
+          .join(','),
+      final pinned => pinned,
+    };
+    final over =
+        eventKey.isNotEmpty &&
+        (tabContext?.hasEventContext ?? false) &&
+        tabContext?.profileDataSource != PlayerProfileDataSource.twic &&
+        !isCompactWebLayout(context) &&
+        ref.watch(
+          performanceEventProvider(
+            eventKey,
+          ).select((event) => event.valueOrNull?.finished ?? false),
+        );
+
     return OnScreenTours(
       consumerId: 'score-card:$tabId',
+      onScreen: !over,
       tourIds: [
         if (tabContext?.tourId case final tourId?) tourId,
         for (final game in tabContext?.gamesContext ?? const []) game.tourId,

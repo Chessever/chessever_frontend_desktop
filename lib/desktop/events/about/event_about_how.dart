@@ -219,7 +219,9 @@ class _EventHowItWorksState extends ConsumerState<EventHowItWorks> {
     final cut =
         whole != null
             ? whole.length
-            : first.contains(RegExp(r'\s\+\s|,\s'))
+            // "G:110 + 10 sec" has no words to be told in: it stays whole.
+            : first.contains(RegExp(r'\bmin')) &&
+                first.contains(RegExp(r'\s\+\s|,\s'))
             ? first.indexOf(RegExp(r'\s\+\s|,\s'))
             : first.length;
     var rest = first.substring(cut).replaceFirst(RegExp(r'^\s*[+,]\s*'), '');

@@ -109,6 +109,11 @@ class KnockoutStory {
 
     final last = [for (final match in stages.last.matches) KnockoutDuel(match)];
     if (!_isPowerOfTwo(last.length)) return null;
+    // "Finals" of several matches play for the places as well (3rd, 5th, 7th).
+    // Nobody goes on from them, and no tree tells which of them is the final.
+    if (last.length > 1 && _finals.hasMatch(stages.last.label.trim())) {
+      return null;
+    }
     final slots = <List<KnockoutSlot>>[
       [for (final duel in last) KnockoutSlot(duel: duel)],
     ];
@@ -254,6 +259,7 @@ class KnockoutStory {
 }
 
 final RegExp _plainRoundRe = RegExp(r'^round \d+$');
+final RegExp _finals = RegExp(r'^(grand )?finals?$', caseSensitive: false);
 
 /// A stage as one match of it is called: "Semifinal", "Final".
 String stageOfMatch(String label) => label.trim().replaceFirstMapped(

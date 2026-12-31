@@ -39,13 +39,29 @@ final pairGamesProvider = FutureProvider.autoDispose
       ref.onDispose(timer.cancel);
       return [
         for (final game in result.games)
-          if (versusCountsGame(
-            game,
-            verifiedResultIds: result.verifiedResultIds,
-          ))
+          // The games of the score on Head to Head, from either source: an
+          // archive card has no position until it is opened. Chess960 is a game
+          // of its own.
+          if (result.score.counted.contains(game.gameId) &&
+              _speedOf(game) != 'freestyle')
             game,
       ];
     });
+
+String _speedOf(GamesTourModel game) =>
+    game.source == GameSource.gamebase
+        ? versusArchiveFormat(
+          timeControl: game.timeControl,
+          isOnline: game.isOnline,
+          event: game.tourSlug,
+          canonicalEvent: game.tourSlug,
+        )
+        : versusBroadcastFormat(game);
+
+String _eventOf(GamesTourModel game) =>
+    shortEventName(game.eventName ?? gameEventTitle(game) ?? '')
+        .replaceFirst(RegExp(r'^(GCT: |FIDE )'), '')
+        .replaceFirst(RegExp(r'\s*-\s*Boards.*$'), '');
 
 DateTime? playedOn(GamesTourModel game) =>
     game.dateStart ?? game.gameDay ?? game.lastMoveTime;
@@ -74,35 +90,38 @@ class PairGame {
 
   /// The event an earlier game was played in.
   String get event {
-    final name = game.eventName ?? gameEventTitle(game) ?? '';
-    return shortEventName(name)
-        .replaceFirst(RegExp(r'^(GCT: |FIDE )'), '')
-        .replaceFirst(RegExp(r'\s*-\s*Boards.*$'), '');
+    final name = _eventOf(game);
+    // The archive files both championships of a year under one name.
+    return _worlds.hasMatch(name) && const {'rapid', 'blitz'}.contains(speed)
+        ? 'World ${speed == 'rapid' ? 'Rapid' : 'Blitz'}'
+        : name;
   }
 
+  static final _worlds = RegExp(
+    r'^World Rapid (&|and) Blitz( Chess)?( Championships?)?$',
+    caseSensitive: false,
+  );
+
   /// "classical", "rapid", "blitz".
-  String get speed => switch (game.source == GameSource.gamebase
-      ? versusArchiveFormat(
-        timeControl: game.timeControl,
-        isOnline: game.isOnline,
-        event: game.tourSlug,
-        canonicalEvent: game.tourSlug,
-      )
-      : versusBroadcastFormat(game)) {
+  String get speed => switch (_speedOf(game)) {
     'standard' => 'classical',
     final other => other,
   };
 }
 
-/// The games of [a] and [b] before this event, the last one first.
+/// The games of [a] and [b] before this event, the last one first, and
+/// whether they have met again since.
 ///
 /// [here] are the ones they play in it and [from] its first day. The archive
-/// can have a game of this event too, under another number and a day off.
-List<PairGame> gamesBefore({
+/// can have a game of this event too, under another number and some days off:
+/// it is known by its colors, its result and the name of the event, [event].
+({List<PairGame> games, bool metSince}) gamesBefore({
   required List<GamesTourModel> games,
   required PlayerCard a,
   required List<EventRound> here,
   required DateTime? from,
+  DateTime? to,
+  String event = '',
 }) {
   final ids = {for (final round in here) round.game.gameId};
   final start = [
@@ -110,13 +129,23 @@ List<PairGame> gamesBefore({
     for (final round in here)
       if (round.startsAt ?? playedOn(round.game) case final day?) _dayOf(day),
   ].fold<DateTime?>(null, (a, b) => a == null || b.isBefore(a) ? b : a);
+  final end = [
+    if (to != null) _dayOf(to),
+    for (final round in here)
+      if (round.startsAt ?? playedOn(round.game) case final day?) _dayOf(day),
+  ].fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
+  final own = shortEventName(event).replaceFirst(RegExp(r'^(GCT: |FIDE )'), '');
+  var metSince = false;
   final old = <(DateTime, PairGame)>[];
   for (final game in games) {
     if (ids.contains(game.gameId)) continue;
     final played = playedOn(game);
     if (played == null) continue;
     final day = _dayOf(played);
-    if (start != null && !day.isBefore(start)) continue;
+    if (start != null && !day.isBefore(start)) {
+      metSince |= end != null && day.difference(end).inDays > 1;
+      continue;
+    }
     final white = game.whitePlayer.fideId == a.fideId;
     final points = switch (game.gameStatus) {
       GameStatus.draw => .5,
@@ -125,15 +154,16 @@ List<PairGame> gamesBefore({
       _ => null,
     };
     if (points == null) continue;
+    final off = start?.difference(day).inDays;
     final twin =
-        start != null &&
-        start.difference(day).inDays <= 1 &&
+        off != null &&
+        (off <= 1 || off <= 10 && _eventOf(game) == own) &&
         here.any((round) => round.meWhite == white && round.points == points);
     if (twin) continue;
     old.add((day, PairGame(game: game, points: points)));
   }
   old.sort((x, y) => y.$1.compareTo(x.$1));
-  return [for (final (_, game) in old) game];
+  return (games: [for (final (_, game) in old) game], metSince: metSince);
 }
 
 /// Wins, draws and losses of the left player.

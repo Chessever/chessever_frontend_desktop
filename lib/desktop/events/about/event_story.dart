@@ -443,7 +443,7 @@ class EventRace {
         if (step == null) continue;
         (mine[step] ??= []).add(round);
         if (step > regular) continue;
-        final points = _pointsOf(round);
+        final points = eventRoundPoints(round);
         if (points == null) continue;
         gain[step] += points;
         if ((points * 2) % 1 != 0) wholePoints = false;
@@ -684,18 +684,6 @@ class EventRace {
     return result;
   }
 
-  static double? _pointsOf(EventRound round) {
-    final status = round.game.effectiveGameStatus;
-    if (!status.isFinished) return null;
-    final points = aggregateBroadcastResultPoints(
-      standardWhitePoints: standardResultValueForSide(status, isWhite: true)!,
-      standardBlackPoints: standardResultValueForSide(status, isWhite: false)!,
-      whiteCustomPoints: round.game.whitePlayer.customPoints,
-      blackCustomPoints: round.game.blackPlayer.customPoints,
-    );
-    return round.meWhite ? points.white : points.black;
-  }
-
   static EventPlayoff? _playoffOf(
     EventGames event,
     EventSteps steps,
@@ -721,6 +709,19 @@ class EventRace {
       over: !open || !progress.playing,
     );
   }
+}
+
+/// What a game gives in the event's own table; null until it is over.
+double? eventRoundPoints(EventRound round) {
+  final status = round.game.effectiveGameStatus;
+  if (!status.isFinished) return null;
+  final points = aggregateBroadcastResultPoints(
+    standardWhitePoints: standardResultValueForSide(status, isWhite: true)!,
+    standardBlackPoints: standardResultValueForSide(status, isWhite: false)!,
+    whiteCustomPoints: round.game.whitePlayer.customPoints,
+    blackCustomPoints: round.game.blackPlayer.customPoints,
+  );
+  return round.meWhite ? points.white : points.black;
 }
 
 /// The player of a table row, as the games name them.

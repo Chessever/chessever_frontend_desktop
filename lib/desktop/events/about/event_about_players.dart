@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:chessever/desktop/events/about/event_about_data.dart';
+import 'package:chessever/desktop/events/about/event_about_knockout.dart';
 import 'package:chessever/desktop/events/about/event_about_look.dart';
 import 'package:chessever/desktop/events/about/event_games.dart';
 import 'package:chessever/desktop/events/about/event_history.dart'
@@ -169,7 +170,12 @@ class _EventPlayersListState extends State<EventPlayersList> {
       final late = about.after || (about.knockout?.done ?? 0) > 0;
       bool waits(String key) => !met.contains(key) && late;
       add(
-        about.after ? 'The last one standing' : 'Still in',
+        !about.after
+            ? 'Still in'
+            // Matches for the places have more than one winner.
+            : about.champion == null
+            ? 'Won their last match'
+            : 'The last one standing',
         about.players.where((player) {
           final key = eventPlayerKey(player);
           return !out.containsKey(key) && !waits(key);

@@ -306,7 +306,7 @@ PlanStage? _roundsStage({
   String status = '',
 }) {
   final match = RegExp(
-    r'^\s*(\d+-player )?match\b',
+    r'^\s*(\d+-(player|game)s?\s+)?match\b',
     caseSensitive: false,
   ).hasMatch(format ?? '');
   if (rounds <= 0 && !match) return null;
@@ -315,6 +315,7 @@ PlanStage? _roundsStage({
     name: match ? _oneMatch : '$rounds round${rounds == 1 ? '' : 's'}',
     text: [
       if (match) 'Two players, one winner.',
+      if (match && rounds > 1) '$rounds games.',
       if (!match && count > 2) '$count players.',
       if (isRoundRobinFormat(format))
         meetsText(format)

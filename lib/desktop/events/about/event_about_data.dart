@@ -10,7 +10,7 @@ import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/standings/performance/performance_event.dart'
     show isDecidingStageOf;
 import 'package:chessever/screens/standings/performance/performance_event_provider.dart'
-    show eventKindOf;
+    show eventKindOf, tourSaysTeams;
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/tour_detail/bracket/models/knockout_bracket.dart';
 import 'package:chessever/screens/tour_detail/bracket/utils/knockout_bracket_builder.dart';
@@ -21,6 +21,9 @@ import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_pro
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+/// How long before a round its event is asked for news again.
+const kAboutFollowsBefore = Duration(hours: 1);
 
 /// One section of an event: its group broadcast and its tour.
 typedef EventAboutKey = ({String event, String tour});
@@ -80,6 +83,21 @@ class EventAbout {
 
   /// First place leads into a knockout, not to the title.
   final bool qualifies;
+
+  /// Whether results can come while the page stands open. A finished event, or
+  /// one that is days away, is read once and never asked for again.
+  bool follows(DateTime now) =>
+      live && (progress.playing || _playSoon(now) || startsAt == null) ||
+      before && _playSoon(now);
+
+  /// A round is about to begin, or should have by now: some begin late.
+  bool _playSoon(DateTime now) => [
+    if (startsAt case final at?) at,
+    for (final step in steps.timed) step.startsAt!,
+  ].any((at) {
+    final ahead = at.difference(now);
+    return ahead <= kAboutFollowsBefore && ahead > const Duration(hours: -4);
+  });
 
   bool get before => moment == EventMoment.before || moment == EventMoment.soon;
   bool get live => moment == EventMoment.live;
@@ -234,6 +252,8 @@ final eventAboutProvider = Provider.autoDispose
     });
 
 AsyncValue<EventAbout?> _read(Ref ref, Tour tour, List<Tour> sections) {
+  // Nothing is drawn of a team event: its games are not read for that.
+  if (tourSaysTeams(tour)) return const AsyncData(null);
   final own = ref.watch(_modelsProvider(tour.id));
   final ownRounds = ref.watch(_roundsProvider(tour.id));
   if (own == null || ownRounds.isLoading && !ownRounds.hasValue) {
@@ -299,11 +319,15 @@ AsyncValue<EventAbout?> _read(Ref ref, Tour tour, List<Tour> sections) {
     standings: standings,
     now: now,
   );
-  // Looked at again once the start has passed.
-  if (about != null && about.before) {
-    if (about.startsAt case final start?
-        when start.add(kEventStartGrace).isAfter(now)) {
-      ref.watch(momentPassedProvider(start.add(kEventStartGrace)));
+  // Looked at again when play is near, and once the start has passed.
+  if (about != null && !about.after) {
+    if (about.startsAt case final start?) {
+      for (final moment in [
+        start.subtract(kAboutFollowsBefore),
+        start.add(kEventStartGrace),
+      ]) {
+        if (moment.isAfter(now)) ref.watch(momentPassedProvider(moment));
+      }
     }
   }
   return AsyncData(about);
@@ -350,6 +374,44 @@ List<PlayerStandingModel> _withoutPlayoff(
             ? row.copyWith(matchScore: '$regular / ${steps.total}')
             : row;
       }(),
+  ];
+}
+
+/// The table of an event whose list of players has no points: added up from
+/// its games, as the Standings tab does. Without this everybody of a festival
+/// in its fifth round stood at 0.
+List<PlayerStandingModel> _addedUp(
+  List<PlayerStandingModel> rows,
+  EventGames games,
+  EventSteps steps,
+) {
+  final counted = [
+    for (final row in rows)
+      () {
+        var points = 0.0;
+        var played = 0;
+        for (final round in games.roundsOf(
+          eventPlayerKey(cardOfStanding(row)),
+        )) {
+          if ((steps.ofGame(round.game) ?? 0) > steps.total) continue;
+          final own = eventRoundPoints(round);
+          if (own == null) continue;
+          points += own;
+          played++;
+        }
+        return (row: row, points: points, played: played);
+      }(),
+  ];
+  counted.sort((a, b) {
+    final byPoints = b.points.compareTo(a.points);
+    return byPoints != 0 ? byPoints : b.row.score.compareTo(a.row.score);
+  });
+  return [
+    for (final (index, entry) in counted.indexed)
+      entry.row.copyWith(
+        matchScore: '${entry.points} / ${entry.played}',
+        overallRank: index + 1,
+      ),
   ];
 }
 
@@ -548,10 +610,18 @@ EventAbout? buildEventAbout({
         format: format,
       );
   if (!whole || standings.isEmpty) return someBoards();
+  final published = standings.any(
+    (row) =>
+        (double.tryParse((row.matchScore ?? '').split('/').first.trim()) ?? 0) >
+        0,
+  );
   return page(
     race: EventRace.of(
       event: games,
-      standings: _inTableOrder(_withoutPlayoff(standings, games, steps)),
+      standings:
+          published
+              ? _inTableOrder(_withoutPlayoff(standings, games, steps))
+              : _addedUp(standings, games, steps),
       steps: steps,
       progress: progress,
     ),
