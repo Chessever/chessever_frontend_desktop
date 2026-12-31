@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/events/about/event_about_page.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/events/event_past_winners.dart';
 import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
@@ -356,7 +357,7 @@ class _AboutContentState extends ConsumerState<_AboutContent> {
         }
         return false;
       },
-      child: SingleChildScrollView(
+      child: CollapsingHeaderScrollView(
         controller: _controller,
         physics: const DesktopScrollPhysics(),
         padding: PageGrid.sides(context, top: 24, bottom: 24),

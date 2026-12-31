@@ -828,6 +828,7 @@ class _StreamHover extends StatefulWidget {
     required this.stream,
     required this.label,
     required this.player,
+    required this.onSelect,
     required this.anchor,
     required this.child,
     this.onVisibility,
@@ -837,6 +838,7 @@ class _StreamHover extends StatefulWidget {
   final BroadcastVideoStream stream;
   final String label;
   final StreamPreviewBuilder? player;
+  final ValueChanged<BroadcastVideoStream> onSelect;
   final Alignment anchor;
   final Widget child;
   final ValueChanged<bool>? onVisibility;
@@ -975,6 +977,10 @@ class _StreamHoverState extends State<_StreamHover> {
                   stream: stream,
                   label: widget.label,
                   height: fits ? height : 135,
+                  onWatch: () {
+                    _hide();
+                    widget.onSelect(stream);
+                  },
                   player:
                       _onCard && fits
                           ? widget.player?.call(stream, _frameHover)
@@ -1017,10 +1023,12 @@ class _StreamPreview extends StatelessWidget {
     required this.stream,
     required this.label,
     required this.height,
+    required this.onWatch,
     required this.player,
   });
   final double height;
   final Widget? player;
+  final VoidCallback onWatch;
 
   final BroadcastVideoStream stream;
   final String label;
@@ -1078,15 +1086,63 @@ class _StreamPreview extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.only(top: 6),
-          child: Text(
-            label,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w600),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    if (title != null && title.isNotEmpty && title != label)
+                      Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: context.chessColors.accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: DesktopTappable(
+                  key: ValueKey('watch-preview-${stream.id}'),
+                  onPress: onWatch,
+                  borderRadius: BorderRadius.circular(6),
+                  hoverColor: context.chessColors.accent.withValues(
+                    alpha: 0.14,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.play_arrow_rounded,
+                          size: 18,
+                          color: context.chessColors.accent,
+                        ),
+                        const SizedBox(width: 4),
+                        const Text(
+                          'Watch this',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        if (title != null && title.isNotEmpty && title != label)
-          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
       ],
     );
   }
@@ -1314,6 +1370,7 @@ class _LanguageGroupButtonState extends State<_LanguageGroupButton>
                   stream: group.streams.first,
                   label: tooltip,
                   player: widget.previewBuilder,
+                  onSelect: widget.onSelect,
                   onVisibility: widget.onMenuVisibilityChanged,
                   anchor:
                       widget.openMenuBelow
@@ -1704,6 +1761,7 @@ class _GroupStreamMenuState extends State<_GroupStreamMenu> {
       stream: stream,
       label: name,
       player: widget.previewBuilder,
+      onSelect: widget.onSelect,
       anchor: Alignment.centerLeft,
       onCardHover: widget.onCardHover,
       child: GestureDetector(

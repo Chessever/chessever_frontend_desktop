@@ -9,6 +9,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/player_name_link.dart';
 import 'package:chessever/desktop/widgets/player_score_card_view.dart';
 import 'package:chessever/desktop/widgets/tournament_standings_view.dart';
@@ -34,6 +35,54 @@ final _mergedGamesSourcesStateProvider =
     );
 
 void main() {
+  testWidgets('standings scroll the event header away and back with the rows', (
+    tester,
+  ) async {
+    final header = CollapsingHeaderController();
+    addTearDown(header.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          playerTourStandingsSnapshotProvider.overrideWith(
+            () => _RowsStandingsNotifier([
+              for (var i = 1; i <= 40; i++)
+                _standing(name: 'Player $i', fideId: i, rating: 2200, rank: i),
+            ]),
+          ),
+          mergedTournamentGamesProvider.overrideWith((_) => const []),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: CollapsingHeaderLayout(
+              controller: header,
+              header: const SizedBox(height: 240),
+              collapsedBar: const SizedBox(height: 60),
+              body: TournamentStandingsView(
+                tabId: 'scroll-tab',
+                tournamentId: 'event-1',
+                photoResolver: (_) async => null,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final rows =
+        Scrollable.of(
+          tester.element(find.byType(CollapsingHeaderSpacer)),
+        ).position;
+    rows.jumpTo(40);
+    await tester.pumpAndSettle();
+    expect(header.collapsed, isFalse);
+    rows.jumpTo(240);
+    await tester.pumpAndSettle();
+    expect(header.collapsed, isTrue);
+    rows.jumpTo(40);
+    await tester.pumpAndSettle();
+    expect(header.collapsed, isFalse);
+  });
+
   test(
     'explicit knockout policy preserves named stages and official-only cells',
     () {

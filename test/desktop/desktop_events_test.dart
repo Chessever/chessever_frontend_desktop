@@ -18,7 +18,12 @@ import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/events/phone_catalog_header.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/events/phone_event_layout.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/compact_web_chrome.dart'
+    show phoneHasAccountProvider;
+import 'package:chessever/desktop/shell/phone_web_home.dart'
+    show PhoneWorkspaceColumn, PhoneWorkspaceDock;
 import 'support/phone_screenshots.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
@@ -48,6 +53,8 @@ import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart'
+    show SectionPicks, sectionPicksProvider;
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
@@ -273,7 +280,7 @@ void main() {
         expect(find.text('Event overview'), findsOneWidget);
         requests.last.complete(page(title: 'Updated event'));
         await tester.pumpAndSettle();
-        expect(find.text('Updated event'), findsOneWidget);
+        expect(find.text('Updated event').hitTestable(), findsOneWidget);
         expect(find.textContaining('out of date'), findsNothing);
         expect(container.read(desktopWebLocationProvider), path);
         container.invalidate(details);
@@ -921,6 +928,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
           desktopEventsReaderProvider.overrideWithValue(
             DesktopEventsReader(MockClient((_) => catalog.future)),
           ),
@@ -1131,6 +1139,7 @@ void main() {
     }
     final container = ProviderContainer(
       overrides: [
+        sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
         if (directory) favoriteEventsProvider.overrideWith(_Stars.new),
         desktopEventsReaderProvider.overrideWithValue(
           DesktopEventsReader(
@@ -1823,7 +1832,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     }
     expect(shimmer, findsNothing);
-    expect(find.text('About'), findsOneWidget);
+    expect(find.text('About').hitTestable(), findsOneWidget);
     expect(find.text('News'), findsNothing);
     expect(tester.element(gamesPane), same(mountedGames));
     expect(board.hitTestable(), findsOneWidget);
@@ -2139,7 +2148,119 @@ void main() {
     expect(pins, ['one']);
     expect(selected, ['two']);
     await move(const Offset(760, 560));
+    await move(tester.getCenter(icon));
+    await move(tester.getCenter(keyed('two')));
+    await move(tester.getCenter(keyed('preview-two')));
+    expect(keyed('playing-two'), findsOneWidget);
+    final watch = tester.getCenter(keyed('watch-preview-two'));
+    await move(watch);
+    await mouse.down(watch);
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(selected, ['two', 'two']);
+    expect(keyed('preview-two'), findsNothing);
+    await move(const Offset(760, 560));
   });
+
+  testWidgets(
+    'mobile event navigation returns on a quick swipe or at the top',
+    (tester) async {
+      const back = ValueKey('event-back');
+      final list = ScrollController();
+      addTearDown(list.dispose);
+      const tabs = DesktopTabsState(
+        tabs: [
+          DesktopTab(id: 'event', kind: TabKind.eventDetail, title: 'Event'),
+        ],
+        activeId: 'event',
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [phoneHasAccountProvider.overrideWithValue(false)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: PhoneWorkspaceColumn(
+                tabs: tabs,
+                compact: true,
+                keyboardVisible: false,
+                children: [
+                  Expanded(
+                    child: PhoneEventLayout(
+                      header: GestureDetector(
+                        key: back,
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {},
+                        child: const SizedBox(height: 90),
+                      ),
+                      body: ListView(
+                        controller: list,
+                        children: const [SizedBox(height: 4000)],
+                      ),
+                    ),
+                  ),
+                  PhoneWorkspaceDock(
+                    tabs: tabs,
+                    onSearch: () {},
+                    onEvents: () {},
+                    onProfile: () {},
+                    onBotvinnik: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final home = find.byKey(const ValueKey('phone-dock-Home')).hitTestable();
+      expect(home, findsOneWidget);
+      final button = find.byKey(back).hitTestable();
+      expect(button, findsOneWidget);
+      final touch = await tester.startGesture(
+        tester.getCenter(find.byType(ListView)),
+      );
+      Future<void> move(double dy, int ms) async {
+        await touch.moveBy(
+          Offset(0, dy),
+          timeStamp: Duration(milliseconds: ms),
+        );
+        await tester.pump();
+      }
+
+      await move(-30, 10);
+      await move(-350, 100);
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      expect(home, findsNothing);
+      await move(40, 600);
+      await move(40, 900);
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      // Home brings the dock back even on a slow reverse scroll.
+      expect(home, findsOneWidget);
+      await move(40, 930);
+      await move(40, 960);
+      await tester.pumpAndSettle();
+      expect(button, findsOneWidget);
+      await move(-120, 1200);
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      await touch.cancel();
+      list.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(button, findsOneWidget);
+      expect(home, findsOneWidget);
+
+      // Narrow browser windows can also receive wheel or trackpad input.
+      list.position.pointerScroll(300);
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      list.position.pointerScroll(-50);
+      await tester.pump(const Duration(milliseconds: 30));
+      list.position.pointerScroll(-70);
+      await tester.pumpAndSettle();
+      expect(button, findsOneWidget);
+    },
+  );
 
   // Scrolling the games used to fold a playing stream away with the header.
   testWidgets('a playing stream stays on screen while the games scroll', (
@@ -2196,6 +2317,23 @@ void main() {
         finder.hitTestable().evaluate().isNotEmpty;
 
     await show(playing: false);
+    await tester.pumpAndSettle();
+    final header =
+        CollapsingHeaderController.maybeOf(
+          tester.element(find.byType(CollapsingHeaderSpacer)),
+        )!;
+    // Passing the old fold threshold without a stream keeps the pickers
+    // available until the list has scrolled the whole header away.
+    list.jumpTo(40);
+    await tester.pumpAndSettle();
+    expect(header.collapsed, isFalse);
+    list.jumpTo(300);
+    await tester.pumpAndSettle();
+    expect(header.collapsed, isTrue);
+    list.jumpTo(40);
+    await tester.pumpAndSettle();
+    expect(header.collapsed, isFalse);
+    list.jumpTo(0);
     await show(playing: true);
     await tester.pumpAndSettle();
     expect(onScreen(find.text('Game 0')), isTrue);

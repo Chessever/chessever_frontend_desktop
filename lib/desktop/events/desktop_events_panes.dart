@@ -12,6 +12,7 @@ import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:chessever/desktop/events/phone_event_layout.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/utils/event_dates.dart';
@@ -2176,6 +2177,7 @@ class _EventPage extends HookConsumerWidget {
 
       final child = content();
       body = CollapsingHeaderLayout.wrap(
+        phone: phone,
         // A new section starts with its header open.
         resetKey: (normalized.section, normalized.coverage),
         header: buildHeader(
@@ -3188,6 +3190,7 @@ class _EventGames extends HookConsumerWidget {
           ),
     );
     return CollapsingHeaderLayout.wrap(
+      phone: isCompactWebLayout(context),
       header: buildHeader(null, null, null),
       body:
           isCompactWebLayout(context)
@@ -3357,9 +3360,8 @@ class _EventBoardPrizes extends HookWidget {
     }
     final boards = data['boards'] as List;
     final finalResult = data['final'] == true;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    return CollapsingHeaderToolbar(
+      controls: [
         Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -3385,22 +3387,20 @@ class _EventBoardPrizes extends HookWidget {
             ],
           ),
         ),
-        Expanded(
-          child: _EventEntries(
-            section: EventSection.results,
-            onRound: (_) {},
-            entries: [
-              for (final row in boards[selectedBoard.value] as List)
-                {
-                  'title': "${row['rank']}. ${row['name']}",
-                  'description':
-                      "${row['team']} · Rating ${row['rating']} · Performance ${row['performance']} · ${row['games']} games",
-                },
-              {'title': 'Chess-Results', 'href': data['sourceUrl']},
-            ],
-          ),
-        ),
       ],
+      body: _EventEntries(
+        section: EventSection.results,
+        onRound: (_) {},
+        entries: [
+          for (final row in boards[selectedBoard.value] as List)
+            {
+              'title': "${row['rank']}. ${row['name']}",
+              'description':
+                  "${row['team']} · Rating ${row['rating']} · Performance ${row['performance']} · ${row['games']} games",
+            },
+          {'title': 'Chess-Results', 'href': data['sourceUrl']},
+        ],
+      ),
     );
   }
 }
@@ -3635,7 +3635,7 @@ class _EventEntries extends ConsumerWidget {
                 .map((group) => group.key)
                 .where((key) => key != 'overview')
                 .firstOrNull;
-    return SingleChildScrollView(
+    return CollapsingHeaderScrollView(
       padding: PageGrid.sides(context, top: 18, bottom: 40),
       child: SizedBox(
         width: double.infinity,
@@ -3870,7 +3870,7 @@ class _EventEntries extends ConsumerWidget {
         ],
       if (edition case final label?) _eventText(context, label),
     ];
-    return SingleChildScrollView(
+    return CollapsingHeaderScrollView(
       padding: PageGrid.sides(context, top: 24, bottom: 40),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/events/phone_event_layout.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -9,7 +10,8 @@ import 'package:flutter/widgets.dart';
 /// Home's scroll-collapse, shared by every page with a large header above a
 /// scrolling body (Home v3, "the Discovery grid folds into the toolbar").
 ///
-/// What makes Home feel right, and what this keeps exactly:
+/// A list starting with [CollapsingHeaderSpacer] moves the header with its
+/// content, pixel for pixel. Other lists keep Home's original behavior:
 ///
 ///  * A threshold, not a scroll-linked tween. The header folds once the list
 ///    has moved [CollapsingHeaderPolicy.foldAfter] pixels and unfolds when it
@@ -192,9 +194,7 @@ class CollapsingHeaderAside {
 
   final Widget child;
 
-  /// Whether the page makes room for it. While open, a list that starts with
-  /// a [CollapsingHeaderSpacer] scrolls the header away with its own content
-  /// instead of folding it at once.
+  /// Whether the page makes room for it.
   final bool open;
 
   /// Its width on a page this wide.
@@ -257,6 +257,115 @@ class _RenderHeaderTail extends RenderProxyBox {
   }
 }
 
+/// The primary vertical scroll view of an event tab. Keep padding and list
+/// separators inside the content so they never affect the header's travel.
+class CollapsingHeaderScrollView extends CustomScrollView {
+  CollapsingHeaderScrollView({
+    super.key,
+    super.controller,
+    super.physics,
+    super.primary,
+    required EdgeInsetsGeometry padding,
+    required Widget child,
+  }) : super(
+         slivers: [
+           const CollapsingHeaderSpacer(),
+           SliverToBoxAdapter(child: Padding(padding: padding, child: child)),
+         ],
+       );
+
+  CollapsingHeaderScrollView.builder({
+    super.key,
+    super.physics,
+    super.primary,
+    required EdgeInsetsGeometry padding,
+    required int itemCount,
+    required IndexedWidgetBuilder itemBuilder,
+    IndexedWidgetBuilder? separatorBuilder,
+  }) : super(
+         slivers: [
+           const CollapsingHeaderSpacer(),
+           SliverPadding(
+             padding: padding,
+             sliver:
+                 separatorBuilder == null
+                     ? SliverList.builder(
+                       itemCount: itemCount,
+                       itemBuilder: itemBuilder,
+                     )
+                     : SliverList.separated(
+                       itemCount: itemCount,
+                       itemBuilder: itemBuilder,
+                       separatorBuilder: separatorBuilder,
+                     ),
+           ),
+         ],
+       );
+}
+
+/// A toolbar outside the vertical list has to follow the visible edge of the
+/// header. The list already reserves that space with its first sliver.
+class CollapsingHeaderToolbar extends StatelessWidget {
+  const CollapsingHeaderToolbar({
+    super.key,
+    required this.controls,
+    required this.body,
+  });
+
+  final List<Widget> controls;
+  final Widget body;
+
+  @override
+  Widget build(BuildContext context) {
+    if (controls.isEmpty) return body;
+    final room =
+        context
+            .dependOnInheritedWidgetOfExactType<_CollapsingHeaderScope>()
+            ?.room;
+    return CustomMultiChildLayout(
+      delegate: _ToolbarLayout(room),
+      children: [
+        LayoutId(id: 0, child: body),
+        LayoutId(
+          id: 1,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: controls,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ToolbarLayout extends MultiChildLayoutDelegate {
+  _ToolbarLayout(this.room) : super(relayout: room?.open);
+
+  final _HeaderRoom? room;
+
+  @override
+  void performLayout(Size size) {
+    final bar = layoutChild(1, BoxConstraints.tightFor(width: size.width));
+    layoutChild(
+      0,
+      BoxConstraints.tight(
+        Size(size.width, math.max(0, size.height - bar.height)),
+      ),
+    );
+    positionChild(0, Offset(0, bar.height));
+    final header = room;
+    final offset =
+        header != null && header.inLayout
+            ? header.extent * header.open.value
+            : 0.0;
+    positionChild(1, Offset(0, offset));
+  }
+
+  @override
+  bool shouldRelayout(_ToolbarLayout oldDelegate) => room != oldDelegate.room;
+}
+
 /// The first sliver of a list that scrolls its page's header away together
 /// with its own content. It is as tall as the header is above its folded bar,
 /// and takes no room on a page whose header folds the usual way.
@@ -294,7 +403,9 @@ class _CollapsingHeaderSpacerState extends State<CollapsingHeaderSpacer> {
 
 /// Carries the header's room from the page's layout to the list's.
 class _HeaderRoom {
-  _HeaderRoom(this.changed);
+  _HeaderRoom(this.changed, this.open);
+
+  final Animation<double> open;
 
   /// Told when the first list joins and when the last one leaves.
   final VoidCallback changed;
@@ -473,9 +584,18 @@ class CollapsingHeaderLayout extends StatefulWidget {
     required Widget? header,
     required Widget body,
     bool enabled = true,
+    bool phone = false,
     Object? resetKey,
     double minBodyHeight = 0,
   }) {
+    if (phone && enabled && header != null) {
+      return PhoneEventLayout(
+        key: key,
+        page: resetKey,
+        header: header,
+        body: body,
+      );
+    }
     if (header is CollapsibleHeader && enabled) {
       return CollapsingHeaderLayout(
         key: key,
@@ -563,7 +683,7 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
   final _bodyKey = GlobalKey();
 
   /// The list that scrolls the header away, while there is one.
-  late final _HeaderRoom _room = _HeaderRoom(_listChanged);
+  late final _HeaderRoom _room = _HeaderRoom(_listChanged, _open);
 
   /// How far such a list has left the header open, and whether the last phase
   /// was a peek, which closes over a short animation.
@@ -571,7 +691,7 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
   bool _peeked = false;
 
   /// The header leaves with the list's own content, pixel for pixel.
-  bool get _linked => (widget.aside?.open ?? false) && _room.hasList;
+  bool get _linked => _room.hasList;
 
   bool _wasLinked = false;
 
@@ -616,8 +736,9 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
   /// header, a field in the list) closes the peek, as a click there does.
   /// Focus merely leaving it (dropped, or parked on an ancestor) does not.
   void _headerFocusChanged() {
-    if (_headerFocus.hasFocus ||
-        _controller.phase != CollapsingHeaderPhase.peeking) {
+    if (_headerFocus.hasFocus) return;
+    if (_controller.phase != CollapsingHeaderPhase.peeking) {
+      if (_linked) _relink();
       return;
     }
     final focused = FocusManager.instance.primaryFocus?.context;
@@ -839,9 +960,9 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
     final room = _foldRoom;
     final pixels = metrics.pixels - metrics.minScrollExtent;
     final open = room <= 0 ? 1.0 : (1 - pixels / room).clamp(0.0, 1.0);
-    if (_controller.phase == CollapsingHeaderPhase.peeking) {
-      if (!scrolled || (pixels > 0 && _headerFocus.hasFocus)) return;
-    }
+    // Keep a focused search visible. Losing focus resumes tracking the list.
+    if (_headerFocus.hasFocus && pixels > 0) return;
+    if (_controller.phase == CollapsingHeaderPhase.peeking && !scrolled) return;
     _scrolledOpen = open;
     final phase =
         open <= 0
@@ -982,9 +1103,7 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
     // work, and finders and semantics see one copy of its tabs.
     // A list that scrolls the header away needs the bar's height beforehand.
     final barMounted =
-        (aside?.open ?? false) ||
-        phase != CollapsingHeaderPhase.expanded ||
-        _open.value < 1;
+        linked || phase != CollapsingHeaderPhase.expanded || _open.value < 1;
     final bar = barMounted ? widget.collapsedBar : null;
     Widget header = Focus(
       focusNode: _headerFocus,
@@ -1355,11 +1474,11 @@ class _RenderCollapsingHeader extends RenderBox
     _headerHeight = _header.size.height;
     final t = _t;
     final aside = _asideConfig;
-    final open = aside?.open ?? false;
+    final fillsViewport = (aside?.open ?? false) || _room.inLayout;
     if (_viewport case final viewport?) {
       size = Size(
         width,
-        !open && _docked && t >= 1
+        !fillsViewport && _docked && t >= 1
             ? math.max(viewport, _headerHeight + _minBodyHeight)
             : viewport,
       );
@@ -1368,7 +1487,7 @@ class _RenderCollapsingHeader extends RenderBox
     if (_barHeight > 0) _lastBarHeight = _barHeight;
     _shown =
         _barHeight + (math.max(_headerHeight, _barHeight) - _barHeight) * t;
-    final room = open ? math.max(0.0, _headerHeight - _barHeight) : 0.0;
+    final room = math.max(0.0, _headerHeight - _barHeight);
     if (room != _room.extent) {
       invokeLayoutCallback<BoxConstraints>((_) => _room.update(room));
     }
@@ -1390,9 +1509,9 @@ class _RenderCollapsingHeader extends RenderBox
       _body.layout(BoxConstraints.tight(Size(bodyWidth, _bodyHeight)));
     }
 
-    _linked = open && _room.inLayout;
+    _linked = _room.inLayout;
     layoutBody();
-    if (_linked != (open && _room.inLayout)) {
+    if (_linked != _room.inLayout) {
       // The layout itself brought the list, or took it away.
       _linked = !_linked;
       layoutBody();

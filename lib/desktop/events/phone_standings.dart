@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/phone_event_layout.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/events/phone_games.dart';
@@ -81,27 +82,24 @@ class PhoneStandings extends HookConsumerWidget {
               ),
             );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        header,
-        Expanded(
-          child: PhoneEventBody(
-            child:
-                detailed.value
-                    ? bodyBuilder(null)
-                    : PhoneEventListFrame(
-                      searchLabel: 'Search standings',
-                      searching: searching,
-                      onSearch: () {
-                        editing.value = true;
-                        focus.requestFocus();
-                      },
-                      child: bodyBuilder(query),
-                    ),
-          ),
-        ),
-      ],
+    return PhoneEventLayout(
+      pinned: searching,
+      page: detailed.value,
+      header: header,
+      body: PhoneEventBody(
+        child:
+            detailed.value
+                ? bodyBuilder(null)
+                : PhoneEventListFrame(
+                  searchLabel: 'Search standings',
+                  searching: searching,
+                  onSearch: () {
+                    editing.value = true;
+                    focus.requestFocus();
+                  },
+                  child: bodyBuilder(query),
+                ),
+      ),
     );
   }
 }

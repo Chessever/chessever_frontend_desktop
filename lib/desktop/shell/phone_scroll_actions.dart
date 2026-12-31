@@ -13,6 +13,10 @@ class PhoneScrollScope extends StatefulWidget {
 
   final bool enabled;
   final Object? page;
+
+  static bool hiddenOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PhoneVisibility>()?.hidden ??
+      false;
   final Widget child;
 
   @override
@@ -74,11 +78,7 @@ class PhoneFloatingActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hidden =
-        context
-            .dependOnInheritedWidgetOfExactType<_PhoneVisibility>()
-            ?.hidden ??
-        false;
+    final hidden = PhoneScrollScope.hiddenOf(context);
     final duration =
         MediaQuery.disableAnimationsOf(context)
             ? Duration.zero

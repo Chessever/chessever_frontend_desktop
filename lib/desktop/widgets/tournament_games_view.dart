@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/events/phone_event_layout.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/web/web_analytics.dart';
@@ -1870,9 +1871,11 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
       child: content,
     );
     return PhoneTournamentCards(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [header, Expanded(child: PhoneEventBody(child: frame))],
+      child: PhoneEventLayout(
+        page: widget.tournamentId,
+        pinned: _phoneSearch,
+        header: header,
+        body: PhoneEventBody(child: frame),
       ),
     );
   }

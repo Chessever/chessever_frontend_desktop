@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart' show FIcons;
 import 'package:intl/intl.dart';
 
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/events/event_players.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -46,6 +47,7 @@ class EventPlayersView extends StatelessWidget {
         );
         return CustomScrollView(
           slivers: [
+            const CollapsingHeaderSpacer(),
             SliverPadding(
               padding: EdgeInsets.fromLTRB(margin, phone ? 14 : 20, margin, 36),
               sliver: SliverMainAxisGroup(

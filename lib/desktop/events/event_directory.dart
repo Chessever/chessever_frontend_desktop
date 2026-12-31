@@ -14,10 +14,6 @@ class DesktopEventsPane extends HookConsumerWidget {
         defaultEventDirectory;
     final search = useTextEditingController(text: selection.query);
     final focus = useFocusNode();
-    // Drives the header fold below, so the floating search can bring a
-    // folded header back with its field focused.
-    final fold = useMemoized(CollapsingHeaderController.new);
-    useEffect(() => fold.dispose, [fold]);
     final searching = useState(selection.query.isNotEmpty);
     final storage = PageStorage.maybeOf(context);
     final liveKey = (tabId, 'currentByActivity');
@@ -197,12 +193,7 @@ class DesktopEventsPane extends HookConsumerWidget {
 
     void openSearch() {
       searching.value = true;
-      if (fold.phase == CollapsingHeaderPhase.expanded) {
-        focus.requestFocus();
-      } else {
-        // A folded header excludes focus: show it, then focus.
-        fold.reveal(focus: focus);
-      }
+      focus.requestFocus();
     }
 
     Widget results(EventDirectorySelection value, {bool preview = false}) {
@@ -300,8 +291,6 @@ class DesktopEventsPane extends HookConsumerWidget {
             )
             : results(selection);
     final list = compact ? PhoneEventBody(child: body) : body;
-    // The pinned strip of the phone's three lists. The full header and the
-    // bar it folds into each build their own.
     Widget phoneTitles() => Builder(
       builder: (context) {
         final motion = PhoneEventSwipe.maybeOf(context)!;
@@ -394,20 +383,6 @@ class DesktopEventsPane extends HookConsumerWidget {
           onChanged: selectMonth,
         ),
     ];
-    // Categories, periods and search fold into one line while the list
-    // scrolls, as Home's Discovery grid folds into its toolbar. A new list
-    // (another period, filter, month or search) opens with them shown.
-    Widget folding({
-      required Widget header,
-      required Widget bar,
-      required Widget body,
-    }) => CollapsingHeaderLayout(
-      controller: fold,
-      resetKey: selection,
-      header: header,
-      collapsedBar: bar,
-      body: body,
-    );
     final phone =
         compact
             ? PhoneEventSwipe(
@@ -428,7 +403,9 @@ class DesktopEventsPane extends HookConsumerWidget {
                     preview: (_) => results(leaderboard(), preview: true),
                   ),
               ],
-              child: folding(
+              child: PhoneEventLayout(
+                page: (selection, globe),
+                pinned: searchVisible || globe,
                 header: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -461,15 +438,6 @@ class DesktopEventsPane extends HookConsumerWidget {
                     ),
                   ],
                 ),
-                bar: CollapsedHeaderBar(
-                  title: 'Events',
-                  horizontalPadding: PageGrid.compactGutter,
-                  revealLabel: 'Show event filters',
-                  navigation: phoneTitles(),
-                  scrollNavigation: false,
-                  searchFocus: searchVisible ? focus : null,
-                  searchTooltip: searchHint,
-                ),
                 body: list,
               ),
             )
@@ -486,7 +454,6 @@ class DesktopEventsPane extends HookConsumerWidget {
             PageScaffold(
               // A wall of posters uses the room a big screen has.
               title: 'Events',
-              controller: fold,
               collapsible: true,
               resetKey: selection,
               padBody: false,
@@ -1179,6 +1146,7 @@ class _DirectoryResults extends HookConsumerWidget {
             physics: const DesktopScrollPhysics(),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
+              if (!preview) const CollapsingHeaderSpacer(),
               SliverPadding(
                 padding: EdgeInsets.symmetric(horizontal: inset),
                 sliver: SliverMainAxisGroup(
