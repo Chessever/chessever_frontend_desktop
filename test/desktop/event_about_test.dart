@@ -52,20 +52,21 @@ Map<String, dynamic> _archived(String id, String date, String result) => {
   'color': 'white',
 };
 
-class _Archive extends VersusResultNotifier {
-  @override
-  Future<VersusResult> build(VersusPair arg) async => VersusResult.archive(
-    versusArchiveGames([
-      _archived('a', '2025-03-01', 'W'),
-      _archived('b', '2025-04-01', 'D'),
-    ]),
-  );
-}
-
 void main() {
   test('games from the archive count although they carry no moves', () async {
     final container = ProviderContainer(
-      overrides: [versusResultProvider.overrideWith(_Archive.new)],
+      overrides: [
+        versusResultProvider.overrideWith(
+          (ref, pair) => VersusResult.archiveWith(
+            pair,
+            versusArchiveGames([
+              _archived('a', '2025-03-01', 'W'),
+              _archived('b', '2025-04-01', 'D'),
+            ]),
+            const [],
+          ),
+        ),
+      ],
     );
     addTearDown(container.dispose);
     const key = (a: 1, b: 2);

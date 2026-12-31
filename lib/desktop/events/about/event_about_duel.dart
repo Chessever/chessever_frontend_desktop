@@ -285,7 +285,7 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
       all,
       earlier,
       metSince: before.metSince,
-      again: key == null ? null : () => ref.invalidate(pairGamesProvider(key)),
+      again: key == null ? null : () => retryPairGames(ref, key),
       wide: board == null,
       tight: board != null && compact,
     );

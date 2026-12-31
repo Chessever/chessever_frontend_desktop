@@ -1072,6 +1072,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         results: results,
         metrics: metrics,
         ratings: ratings,
+        ratingsLoading: ratingsAsync.isLoading && !ratingsAsync.hasValue,
         ratingPools: ratingPools,
         broadcast: selectedBroadcast,
         isTwic: profileDataSource == PlayerProfileDataSource.twic,
@@ -1180,6 +1181,8 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
   // ---------------------------------------------------------------------
 
   /// [pending]: the side may still turn out to be a consultation pair.
+  /// [ratingsLoading]: the player's K is not read yet. With the usual one in
+  /// its place "+21" would first be said as "+42".
   Widget _buildPerformanceCard({
     required bool pending,
     required PlayerStandingModel player,
@@ -1187,6 +1190,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     required List<PlayerScoreCardResult> results,
     required ScorecardMetricResult metrics,
     required AllRatingsResult? ratings,
+    required bool ratingsLoading,
     required List<String> ratingPools,
     required GroupBroadcast? broadcast,
     required bool isTwic,
@@ -1228,8 +1232,12 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
           score: row.points,
           round: event?.roundNumbers[row.roundId] ?? row.roundNumber,
           ratingChange:
-              metrics.rawGameRatingChanges.elementAtOrNull(index) ??
-              metrics.gameRatingChanges.elementAtOrNull(index)?.toDouble(),
+              ratingsLoading
+                  ? null
+                  : metrics.rawGameRatingChanges.elementAtOrNull(index) ??
+                      metrics.gameRatingChanges
+                          .elementAtOrNull(index)
+                          ?.toDouble(),
           pairName: _opponentPair(row)?.shortLabel,
         ),
     ];
@@ -1256,7 +1264,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
       score: score,
       scoreGames: scoreGames,
       performance: metrics.performanceRating,
-      ratingDiff: metrics.ratingChange,
+      ratingDiff: ratingsLoading ? null : metrics.ratingChange,
       rating: player.score,
     );
 
@@ -1267,13 +1275,16 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         metrics.byPool.length > 1
             ? metrics.byPool
             : const <String, ScorecardPoolMetrics>{};
-    PerformanceHead change(int? diff) => (
-      value: diff == null ? '–' : (diff == 0 ? '±0' : performanceSigned(diff)),
+    PerformanceHead change(int? read) => (
+      value:
+          ratingsLoading || read == null
+              ? '–'
+              : (read == 0 ? '±0' : performanceSigned(read)),
       label: 'Rating',
       color:
-          diff == null || diff == 0
+          ratingsLoading || read == null || read == 0
               ? null
-              : diff > 0
+              : read > 0
               ? context.chessColors.positive
               : context.chessColors.danger,
     );

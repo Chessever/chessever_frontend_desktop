@@ -34,6 +34,8 @@ VersusPair _pairOf(PairKey key) => VersusPair(
 final pairGamesProvider = FutureProvider.autoDispose
     .family<List<GamesTourModel>, PairKey>((ref, key) async {
       final result = await ref.watch(versusResultProvider(_pairOf(key)).future);
+      // Half an answer would be told as the whole: "They have not met".
+      if (result.incomplete) throw StateError('Earlier games are incomplete');
       final link = ref.keepAlive();
       final timer = Timer(const Duration(minutes: 10), link.close);
       ref.onDispose(timer.cancel);
@@ -48,6 +50,12 @@ final pairGamesProvider = FutureProvider.autoDispose
       ];
     });
 
+/// Asks both sources again, not the answer that failed.
+void retryPairGames(WidgetRef ref, PairKey key) {
+  invalidateVersusResult(ref, _pairOf(key));
+  ref.invalidate(pairGamesProvider(key));
+}
+
 String _speedOf(GamesTourModel game) =>
     game.source == GameSource.gamebase
         ? versusArchiveFormat(
@@ -55,6 +63,7 @@ String _speedOf(GamesTourModel game) =>
           isOnline: game.isOnline,
           event: game.tourSlug,
           canonicalEvent: game.tourSlug,
+          eco: game.eco,
         )
         : versusBroadcastFormat(game);
 
@@ -86,7 +95,7 @@ class PairGame {
 
   /// When its round began, for a game of this event.
   final DateTime? startsAt;
-  DateTime? get day => startsAt ?? playedOn(game);
+  DateTime? get day => startsAt ?? versusPlayedOn(game) ?? playedOn(game);
 
   /// The event an earlier game was played in.
   String get event {
@@ -139,7 +148,8 @@ class PairGame {
   final old = <(DateTime, PairGame)>[];
   for (final game in games) {
     if (ids.contains(game.gameId)) continue;
-    final played = playedOn(game);
+    // Null for a replay of an old game as well.
+    final played = versusPlayedOn(game);
     if (played == null) continue;
     final day = _dayOf(played);
     if (start != null && !day.isBefore(start)) {
