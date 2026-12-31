@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:share_plus/share_plus.dart' show XFile;
 
+import 'package:chessever/desktop/services/desktop_open_dialog.dart';
 import 'package:chessever/desktop/services/library_pgn_import_picker.dart';
 
 final class _TestPlatformFile extends PlatformFile {
@@ -48,7 +49,7 @@ void main() {
         _TestPlatformFile(name: 'two.pgn', path: '/tmp/two.pgn'),
       ];
 
-      expect(libraryPgnImportPathsFromResult(files), <String>[
+      expect(pickedFilePaths(files), <String>[
         ' /tmp/one.pgn ',
         '/tmp/two.pgn',
       ]);
