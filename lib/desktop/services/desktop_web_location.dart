@@ -137,8 +137,7 @@ TabKind? desktopWebListKind(Uri uri) {
             path.startsWith('/app/reports/') =>
       TabKind.reports,
     '/repertoire' || '/app/repertoire' => TabKind.repertoire,
-    // Head to Head is hidden for now (see DesktopDiscoveryActions).
-    // '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
+    '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
     _ => null,
   };
 }

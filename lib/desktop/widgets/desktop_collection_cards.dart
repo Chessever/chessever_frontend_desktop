@@ -30,8 +30,7 @@ class DesktopDiscoveryActions {
     required this.onRepertoireTap,
     required this.onMyGamesTap,
     required this.onSmartCollectionTap,
-    // Head to Head is hidden for now; restore with its tile below.
-    // required this.onHeadToHeadTap,
+    required this.onHeadToHeadTap,
   });
 
   final VoidCallback onFavoritesTap;
@@ -57,12 +56,8 @@ class DesktopDiscoveryActions {
   final VoidCallback onMyGamesTap;
   final ValueChanged<PremiumGamesType> onSmartCollectionTap;
 
-  // Head to Head is hidden for now, as on the phone. The pane, its tab and
-  // its data layer stay in the tree; restore this, the `headToHead` tile and
-  // the `/app/head-to-head` routes together to bring it back.
-  // /// The score of two players or two countries (the phone's Discovery ›
-  // /// Head to Head).
-  // final VoidCallback onHeadToHeadTap;
+  /// The score of two players (the phone's Discovery › Head to Head).
+  final VoidCallback onHeadToHeadTap;
 }
 
 /// The monochrome pieces only ship on charcoal. Subtract their luminance
@@ -82,6 +77,7 @@ Widget _hubArt(
     'assets/pngs/hub_most_liked_icon.webp' ||
     'assets/pngs/hub_news_simple.webp' ||
     'assets/pngs/hub_reports_simple.webp' ||
+    'assets/pngs/hub_versus_simple.webp' ||
     'assets/pngs/hub_miniatures_icon.webp' => true,
     _ => false,
   };
@@ -116,10 +112,10 @@ const double kDiscoveryGridBottomGap = 10;
 /// proportions on the tile's right, cropped as the phone crops it.
 const double _kTileArtAspect = 174 / 108;
 
-/// From this width the eight tiles share one row, in the phone's own
-/// proportions, so Home opens on its events. Narrower, the grid is four by
-/// two, then two by four.
-const double _kOneRowFrom = 860;
+/// From this width the nine tiles share one row, in the phone's own
+/// proportions, so Home opens on its events. Narrower, Favorites takes two
+/// places and the grid is five by two, then two by five.
+const double _kOneRowFrom = 960;
 const double _kTwoColumnBelow = 640;
 
 /// How the grid lays its tiles out at [width].
@@ -130,7 +126,7 @@ const double _kTwoColumnBelow = 640;
       width >= _kOneRowFrom
           ? _kGridEntries.length
           : width >= _kTwoColumnBelow
-          ? 4
+          ? 5
           : 2;
   final tileWidth = (width - kDiscoveryTileGap * (columns - 1)) / columns;
   return (
@@ -148,7 +144,9 @@ const double _kTwoColumnBelow = 640;
 /// gaining this much room.
 double desktopDiscoveryGridHeight(double width) {
   final (:columns, tileWidth: _, :tileHeight) = _discoveryLayout(width);
-  final rows = (_kGridEntries.length / columns).ceil();
+  final places =
+      columns == _kGridEntries.length ? columns : _kGridEntries.length + 1;
+  final rows = (places / columns).ceil();
   return rows * tileHeight +
       (rows - 1) * kDiscoveryTileGap +
       kDiscoveryGridBottomGap;
@@ -168,10 +166,11 @@ const List<_DiscoveryEntry> _kGridEntries = [
   _DiscoveryEntry.likes,
   _DiscoveryEntry.news,
   _DiscoveryEntry.reports,
+  _DiscoveryEntry.headToHead,
 ];
 
 /// The folded dock's chips: the grid's, then Miniatures where the build has
-/// it. The grid holds eight equal tiles; Miniatures, a native-only smart
+/// it. The grid holds nine tiles; Miniatures, a native-only smart
 /// collection, keeps its door in the dock, the compact Explore list and the
 /// command palette.
 List<_DiscoveryEntry> _dockEntries(bool includeMiniatures) => [
@@ -180,8 +179,7 @@ List<_DiscoveryEntry> _dockEntries(bool includeMiniatures) => [
 ];
 
 /// Home's Discovery entries. Feed is phone-only; Events is Home itself, so
-/// it has no tile. Head to Head is hidden for now, as on the phone; its
-/// tile is commented out below.
+/// it has no tile.
 enum _DiscoveryEntry {
   favorites('Favorites'),
   countrymen('Countrymen'),
@@ -193,9 +191,8 @@ enum _DiscoveryEntry {
   repertoire('Repertoire', art: 'assets/pngs/hub_repertoire_simple.webp'),
   reports('Reports', art: 'assets/pngs/hub_reports_simple.webp'),
   news('News', art: 'assets/pngs/hub_news_simple.webp'),
+  headToHead('Head to Head', art: 'assets/pngs/hub_versus_simple.webp'),
   miniatures('Miniatures', art: 'assets/pngs/hub_miniatures_icon.webp');
-
-  // headToHead('Head to Head', art: 'assets/pngs/hub_versus_simple.webp');
 
   const _DiscoveryEntry(this.title, {this.art});
 
@@ -215,12 +212,12 @@ enum _DiscoveryEntry {
     news => actions.onNewsTap,
     miniatures =>
       () => actions.onSmartCollectionTap(PremiumGamesType.miniatures),
-    // headToHead => actions.onHeadToHeadTap,
+    headToHead => actions.onHeadToHeadTap,
   };
 }
 
-/// Home's Discovery: eight equal tiles in [_kGridEntries]' order, on one row
-/// where they fit.
+/// Home's Discovery: nine tiles in [_kGridEntries]' order, on one row where
+/// they fit; on more rows Favorites is two tiles wide and fills them.
 ///
 /// In one row a tile is the phone's: its art behind, the name at its foot. A
 /// wider tile keeps the art on its right, faded into the tile from the left.
@@ -242,32 +239,45 @@ class DesktopCollectionCards extends StatelessWidget {
             constraints.maxWidth,
           );
           const entries = _kGridEntries;
+          final oneRow = columns == entries.length;
+          Widget tile(int i) {
+            final width =
+                i == 0 && !oneRow
+                    ? tileWidth * 2 + kDiscoveryTileGap
+                    : tileWidth;
+            return SizedBox(
+              width: width,
+              height: tileHeight,
+              child: _DiscoveryTile(
+                entry: entries[i],
+                width: width,
+                height: tileHeight,
+                onTap: entries[i].action(actions),
+              ),
+            );
+          }
+
+          // Favorites' second place moves every later tile on by one.
+          final shift = oneRow ? 0 : 1;
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (var start = 0; start < entries.length; start += columns) ...[
+              for (
+                var start = 0;
+                start < entries.length + shift;
+                start += columns
+              ) ...[
                 if (start > 0) const SizedBox(height: kDiscoveryTileGap),
-                SizedBox(
-                  height: tileHeight,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = start; i < start + columns; i++) ...[
-                        if (i > start) const SizedBox(width: kDiscoveryTileGap),
-                        Expanded(
-                          child:
-                              i < entries.length
-                                  ? _DiscoveryTile(
-                                    entry: entries[i],
-                                    width: tileWidth,
-                                    height: tileHeight,
-                                    onTap: entries[i].action(actions),
-                                  )
-                                  : const SizedBox.shrink(),
-                        ),
-                      ],
-                    ],
-                  ),
+                Row(
+                  spacing: kDiscoveryTileGap,
+                  children: [
+                    for (
+                      var i = start == 0 ? 0 : start - shift;
+                      i < start + columns - shift && i < entries.length;
+                      i++
+                    )
+                      tile(i),
+                  ],
                 ),
               ],
             ],
@@ -469,6 +479,12 @@ class PhoneHomeTiles extends StatelessWidget {
                 onTournaments,
               ),
               tile('Rankings', 'FIDE rating lists', rankingsArt(), onRankings),
+              tile(
+                'Head to Head',
+                'Who is ahead of whom',
+                art('versus_simple'),
+                actions.onHeadToHeadTap,
+              ),
             ];
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -483,8 +499,16 @@ class PhoneHomeTiles extends StatelessWidget {
           spacing: gap,
           runSpacing: gap,
           children: [
-            for (final entry in entries)
-              SizedBox(width: width, height: height, child: entry),
+            for (final (i, entry) in entries.indexed)
+              SizedBox(
+                // The last tile fills its row.
+                width:
+                    i == entries.length - 1 && i % columns == 0
+                        ? constraints.maxWidth
+                        : width,
+                height: height,
+                child: entry,
+              ),
           ],
         );
       },
@@ -581,15 +605,19 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              widget.entry.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: context.chessColors.navigationTitle,
-                                fontSize: overArt ? (small ? 13 : 14) : 16,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: overArt ? 0 : 0.2,
+                            // The longest name shrinks a little in the
+                            // narrowest single row.
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                widget.entry.title,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: context.chessColors.navigationTitle,
+                                  fontSize: overArt ? (small ? 13 : 14) : 16,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: overArt ? 0 : 0.2,
+                                ),
                               ),
                             ),
                             // Your download, while it runs (contract 5.1).

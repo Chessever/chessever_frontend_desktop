@@ -17,7 +17,7 @@ const WORKSPACE_PAGES = new Set([
   '/discovery', '/explorer', '/positions', '/search', '/botvinnik',
   '/broadcast/settings', '/how-to-use', '/play', '/reports', '/repertoire',
   '/my-likes', '/inbox', '/app/inbox', '/app/likes', '/app/reports', '/app/collections',
-  '/app/repertoire', '/app/library', '/app/my-likes', '/app/settings',
+  '/app/repertoire', '/app/head-to-head', '/app/library', '/app/my-likes', '/app/settings',
   '/referrals/year-end', '/app/referrals', '/app/points', '/app/settings/board', '/app/profile', '/app/home', '/app/home/today',
   '/app/board', '/app/learn', '/app/rankings', '/app/events',
   '/app/events/current', '/app/events/past', '/app/events/upcoming',
@@ -136,6 +136,12 @@ const ALIASES = new Map([
   ['/app', '/mobile'],
   ['/gtc', '/privacy-policy'],
   ['/app/home/discovery', '/discovery'],
+  // The phone's address, and the countries it once had.
+  ['/app/versus', '/app/head-to-head'],
+  ['/app/versus/players', '/app/head-to-head'],
+  ['/app/versus/countries', '/app/head-to-head'],
+  ['/app/head-to-head/countries', '/app/head-to-head'],
+  ['/head-to-head', '/app/head-to-head'],
 ]);
 
 const TRACKING_QUERY = new Set([

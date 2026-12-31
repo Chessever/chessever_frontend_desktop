@@ -60,6 +60,7 @@ const WORKSPACES = new Map([
   ['/play', ['Play chess', 'Choose a game or tournament and play chess.']],
   ['/reports', ['Reports', 'Open your game and training reports.']],
   ['/repertoire', ['Repertoire', 'Organize and study your opening repertoire.']],
+  ['/head-to-head', ['Head to Head', 'See who is ahead between two chess players.']],
   ['/my-likes', ['My Likes', 'Open the games you liked.']],
   ['/likes', ['Community Likes', 'Explore chess games liked by the community.']],
   ['/inbox', ['Inbox', 'Open your ChessEver inbox.']],

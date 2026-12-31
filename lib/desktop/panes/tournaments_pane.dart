@@ -414,11 +414,10 @@ class TournamentsPane extends HookConsumerWidget {
           if (readOnlyPresentation) return;
           openMyGamesTab(ref);
         },
-        // Head to Head is hidden for now (see DesktopDiscoveryActions).
-        // onHeadToHeadTap: () {
-        //   if (readOnlyPresentation) return;
-        //   ref.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
-        // },
+        onHeadToHeadTap: () {
+          if (readOnlyPresentation) return;
+          ref.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
+        },
       ),
       [readOnlyPresentation],
     );

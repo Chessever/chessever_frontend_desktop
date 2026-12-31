@@ -591,6 +591,9 @@ test('legacy game, player, broadcast, likes, profile, and legal aliases redirect
     ['/prep', '/players', 308],
     ['/prepare', '/players', 308],
     ['/app/prepare', '/players', 308],
+    ['/app/versus', '/app/head-to-head', 308],
+    ['/app/versus/countries', '/app/head-to-head', 308],
+    ['/app/head-to-head/countries', '/app/head-to-head', 308],
   ]) {
     const res = await worker.fetch(request(path), environment());
     assert.equal(res.status, expectedStatus, path);

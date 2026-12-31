@@ -8,6 +8,7 @@ import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
 import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/panes/desktop_head_to_head_pane.dart';
+import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -146,10 +147,13 @@ void main() {
     });
   });
 
-  test('web routes do not open the hidden tab', () {
-    // Head to Head is hidden for now; its routes are commented out.
-    expect(desktopWebListKind(Uri.parse('/app/head-to-head')), isNull);
-    expect(desktopWebListKind(Uri.parse('/head-to-head')), isNull);
+  test('links open the page, the phone\'s and the old Countries ones too', () {
+    const page = '/app/head-to-head';
+    expect(desktopWebListKind(Uri.parse(page)), TabKind.headToHead);
+    for (final path in [page, '$page/countries', '/app/versus/countries']) {
+      final uri = Uri.parse('https://chessever.com$path');
+      expect(desktopAttachmentLocation(uri)?.location.path, page, reason: path);
+    }
     expect(TabKind.headToHead.defaultTitle, 'Head to Head');
   });
 }
