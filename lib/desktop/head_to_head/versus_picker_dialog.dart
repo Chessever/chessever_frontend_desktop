@@ -138,6 +138,8 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
   void _onChanged(String value) {
     final query = value.trim();
     if (query == _query) return;
+    // At once, not with the next frame: Enter can come before it.
+    _rows = const [];
     _highlight = 0;
     _debounce?.cancel();
     final id = ++_searchId;
