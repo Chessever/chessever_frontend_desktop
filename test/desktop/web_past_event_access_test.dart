@@ -876,6 +876,27 @@ void main() {
         ),
         favorites,
       );
+      // The website judges a Favorites game by its event.
+      expect(
+        await resolveDesktopGameEventAccess(
+          container,
+          game: _game(),
+          access: desktopFavoritesFeedAccessContext,
+          isWebApp: true,
+        ),
+        desktopFavoritesFeedAccessContext,
+      );
+      final current = await resolveDesktopGameEventAccess(
+        container,
+        game: _game().copyWith(
+          gameStatus: GameStatus.ongoing,
+          lastMoveTime: DateTime.now(),
+        ),
+        access: desktopFavoritesFeedAccessContext,
+        isWebApp: true,
+      );
+      expect(current.feature, DesktopFeature.broadcast);
+      expect(current.origin, DesktopDiscoveryOrigin.broadcast);
     },
   );
 

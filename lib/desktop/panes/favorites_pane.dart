@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_drag_strip.dart';
+import 'package:chessever/desktop/events/phone_event_layout.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
@@ -22,6 +23,7 @@ import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_player_card.dart';
+import 'package:chessever/desktop/widgets/favorites/favorite_people.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -169,20 +171,45 @@ class FavoritesPane extends HookConsumerWidget {
     // The title row, the tab's search and the player filter strip fold away
     // while the list scrolls (Home's collapse); the bar keeps the title, the
     // tabs, Live first and Filters on Games, and a search button.
+    final compact = isCompactWebLayout(context);
+    final body = Padding(
+      padding: PageGrid.sides(context, bottom: 24),
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 180),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: switch (selectedMode) {
+          FavoritesScreenMode.favorites => _FavoritePlayersListTab(
+            key: const ValueKey('favorite-players'),
+            query: favoritePlayersQuery,
+          ),
+          FavoritesScreenMode.games => const _FavoritesGamesTab(
+            key: ValueKey('games'),
+          ),
+          FavoritesScreenMode.players => const _WorldPlayersTab(
+            key: ValueKey('players'),
+          ),
+        },
+      ),
+    );
     return Container(
       color: context.chessColors.background,
-      child: CollapsingHeaderLayout(
-        resetKey: selectedMode,
-        collapsedBar: _FavoritesCollapsedBar(
-          selectedMode: selectedMode,
-          onModeChanged: selectMode,
-          searchFocus: searchFocus[selectedMode]!,
-          searchHint: _favoritesSearchHint(selectedMode),
-        ),
-        header:
-            isCompactWebLayout(context)
-                ? phoneHeader()
-                : Column(
+      child:
+          compact
+              ? PhoneEventLayout(
+                page: selectedMode,
+                header: phoneHeader(),
+                body: body,
+              )
+              : CollapsingHeaderLayout(
+                resetKey: selectedMode,
+                collapsedBar: _FavoritesCollapsedBar(
+                  selectedMode: selectedMode,
+                  onModeChanged: selectMode,
+                  searchFocus: searchFocus[selectedMode]!,
+                  searchHint: _favoritesSearchHint(selectedMode),
+                ),
+                header: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -208,27 +235,8 @@ class FavoritesPane extends HookConsumerWidget {
                       const _FavoritesPlayerStrip(wide: true),
                   ],
                 ),
-        body: Padding(
-          padding: PageGrid.sides(context, bottom: 24),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            child: switch (selectedMode) {
-              FavoritesScreenMode.favorites => _FavoritePlayersListTab(
-                key: const ValueKey('favorite-players'),
-                query: favoritePlayersQuery,
+                body: body,
               ),
-              FavoritesScreenMode.games => const _FavoritesGamesTab(
-                key: ValueKey('games'),
-              ),
-              FavoritesScreenMode.players => const _WorldPlayersTab(
-                key: ValueKey('players'),
-              ),
-            },
-          ),
-        ),
-      ),
     );
   }
 }
@@ -366,14 +374,9 @@ class _FavoritesGamesBarControls extends ConsumerWidget {
   }
 }
 
-/// First tab inside the Favorites pane — a flat list of favourited players.
-///
-/// Earlier this tab carried favourited events; that view never matched the
-/// way the user actually scans favourites (they reach for *who* they're
-/// following, not *what* tournament). Events stay reachable from the
-/// Tournaments pane's star; this surface is reserved for the player list
-/// + one-tap heart unfavourite so the user can curate without leaving the
-/// pane.
+/// First tab inside the Favorites pane: the followed players and what each of
+/// them did ([FavoritePeople]). The plain list stands in when their games
+/// cannot be read.
 class _FavoritePlayersListTab extends HookConsumerWidget {
   const _FavoritePlayersListTab({super.key, required this.query});
 
@@ -395,29 +398,33 @@ class _FavoritePlayersListTab extends HookConsumerWidget {
               tone: _PaneMessageTone.error,
             ),
         data: (state) {
-          final players =
+          if (state.players.isEmpty) {
+            return const _PaneMessage(
+              icon: Icons.person_add_alt_rounded,
+              title: 'No favorite players yet',
+              message: 'Click the heart on any player to follow them.',
+            );
+          }
+          const noMatch = _PaneMessage(
+            icon: Icons.search_off_rounded,
+            title: 'No players match your filter',
+            message: 'Try another name.',
+          );
+          final matching =
               q.isEmpty
                   ? state.players
                   : state.players
                       .where((p) => p.name.toLowerCase().contains(q))
                       .toList(growable: false);
-          if (players.isEmpty) {
-            return _PaneMessage(
-              icon:
-                  q.isEmpty
-                      ? Icons.person_add_alt_rounded
-                      : Icons.search_off_rounded,
-              title:
-                  q.isEmpty
-                      ? 'No favorite players yet'
-                      : 'No players match your filter',
-              message:
-                  q.isEmpty
-                      ? 'Click the heart on any player to follow them.'
-                      : 'Try another name.',
-            );
-          }
-          return _FavoritePlayersList(players: players);
+          return FavoritePeople(
+            players: state.players,
+            query: q,
+            noMatch: noMatch,
+            fallback:
+                matching.isEmpty
+                    ? noMatch
+                    : _FavoritePlayersList(players: matching),
+          );
         },
       ),
     );

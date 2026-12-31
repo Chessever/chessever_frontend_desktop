@@ -1572,6 +1572,64 @@ class GameRepository extends BaseRepository {
     });
   }
 
+  /// A player's newest games by day, without their moves: `date_start` is
+  /// missing on part of the rows, so the day the database keeps decides.
+  Future<List<Games>> getLatestGamesOfPlayer(
+    int fideId, {
+    required int limit,
+  }) async {
+    return handleApiCall(() async {
+      final rows = await supabase
+          .from('games')
+          .select(_gameSummarySelectColumns)
+          .contains('player_fide_ids', [fideId])
+          .eq(kGameIsMirrorColumn, false)
+          .order('game_day', ascending: false, nullsFirst: false)
+          .order('last_move_time', ascending: false, nullsFirst: false)
+          .limit(limit);
+      return _decodeGameRows((rows as List).cast<Map<String, dynamic>>());
+    });
+  }
+
+  /// These games whole, with their moves and clocks.
+  Future<List<Games>> getGamesByIds(List<String> ids) async {
+    if (ids.isEmpty) return const [];
+    return handleApiCall(() async {
+      final rows = await supabase
+          .from('games')
+          .select(_gameListSelectColumns)
+          .inFilter('id', ids);
+      return _decodeGameRows((rows as List).cast<Map<String, dynamic>>());
+    });
+  }
+
+  /// The games [fideIds] are playing right now, by the server's one rule (the
+  /// phone's `getLiveGameIds`): a game in a fresh live round, with a move, not
+  /// finished, not a mirror. Null when it cannot say, as for a visitor.
+  Future<Set<String>?> getLiveGameIdsOfPlayers(Iterable<int> fideIds) async {
+    final ids = fideIds.where((id) => id > 0).toSet().toList()..sort();
+    if (ids.isEmpty) return const {};
+    if (supabase.auth.currentSession == null) return null;
+    return handleApiCall(() async {
+      try {
+        final rows = await supabase.rpc(
+          'get_live_game_ids',
+          params: {'p_fide_ids': ids},
+        );
+        return {
+          for (final row in rows as List)
+            if ((row as Map)['id'] case final String id when id.isNotEmpty) id,
+        };
+      } on PostgrestException catch (error) {
+        // No such function on this backend, or the session has just ended.
+        if (const {'PGRST202', '42883', '42501'}.contains(error.code)) {
+          return null;
+        }
+        rethrow;
+      }
+    });
+  }
+
   // Get "For You" games - personalized feed based on favorited players, country, and high ELO
   // This fetches ALL matching games and sorting/pagination is done in the provider
   Future<List<Games>> getForYouGames({
