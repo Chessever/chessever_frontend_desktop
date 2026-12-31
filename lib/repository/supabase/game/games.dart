@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:chessever/utils/awarded_points.dart';
+import 'package:chessever/utils/online_play.dart';
 
 class Games {
   final String id;
@@ -46,6 +47,10 @@ class Games {
   /// [tourName] is the same column where a list also shows it, so a row
   /// that carries only that (one cached by an older build) still has its name.
   final String? sectionName;
+
+  /// Whether the event is played online, where the query asked for its
+  /// location (Head to Head); null where it did not.
+  final bool? playedOnline;
   final int? avgElo; // From tours: average ELO of the tournament
 
   /// `group_broadcasts.id` of the event this game belongs to, when the select
@@ -86,6 +91,7 @@ class Games {
     this.timeControlText,
     this.fideTimeControl,
     this.sectionName,
+    this.playedOnline,
     this.avgElo,
     this.groupBroadcastId,
     this.eventMaxAvgElo,
@@ -124,6 +130,7 @@ class Games {
     String? timeControlText,
     String? fideTimeControl,
     String? sectionName,
+    bool? playedOnline,
     int? avgElo,
     String? groupBroadcastId,
     int? eventMaxAvgElo,
@@ -161,6 +168,7 @@ class Games {
       timeControlText: timeControlText ?? this.timeControlText,
       fideTimeControl: fideTimeControl ?? this.fideTimeControl,
       sectionName: sectionName ?? this.sectionName,
+      playedOnline: playedOnline ?? this.playedOnline,
       avgElo: avgElo ?? this.avgElo,
       groupBroadcastId: groupBroadcastId ?? this.groupBroadcastId,
       eventMaxAvgElo: eventMaxAvgElo ?? this.eventMaxAvgElo,
@@ -182,6 +190,7 @@ class Games {
       String? timeControlText;
       String? fideTimeControl;
       String? sectionName;
+      bool? playedOnline;
       int? avgElo;
       int? eventMaxAvgElo;
       String? groupBroadcastId;
@@ -197,6 +206,12 @@ class Games {
         fideTimeControl =
             _text(tours['fide_tc']) ?? _text(tours['fide_tc_legacy']);
         sectionName = _text(tours['section_name']) ?? _text(tourName);
+        if (tours.containsKey('location')) {
+          playedOnline = isPlayedOnline(
+            location: tours['location'] as String?,
+            names: [sectionName, json['tour_slug'] as String?],
+          );
+        }
         avgElo =
             tours['avg_elo'] != null ? (tours['avg_elo'] as num).toInt() : null;
         final groupBroadcasts = tours['group_broadcasts'];
@@ -304,6 +319,7 @@ class Games {
         timeControlText: timeControlText,
         fideTimeControl: fideTimeControl,
         sectionName: sectionName,
+        playedOnline: playedOnline,
         avgElo: avgElo,
         groupBroadcastId: groupBroadcastId,
         eventMaxAvgElo: eventMaxAvgElo,

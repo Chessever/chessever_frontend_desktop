@@ -111,7 +111,7 @@ enum TabKind {
   /// pages). The page lives per tab in `desktopSitePageByTabIdProvider`.
   sitePage,
 
-  /// Head to Head: the score of two players or two countries, with the
+  /// Head to Head: the score of two players, with the
   /// games behind it (the phone's Discovery › Head to Head).
   headToHead,
 

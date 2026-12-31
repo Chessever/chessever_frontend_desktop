@@ -101,22 +101,6 @@ void main() {
     expect(score.counted, {'ok'});
   });
 
-  test('countries: a board between countrymen is not scored', () {
-    final norway = _player(1, 'NOR');
-    final usa = _player(2, 'USA');
-    final otherNorway = _player(3, 'NOR');
-    final countries = VersusPair(
-      VersusSide.country('nor'),
-      VersusSide.country('USA'),
-    );
-    final score = VersusScore.of(countries, [
-      _game('1', white: usa, black: norway, status: GameStatus.blackWins),
-      _game('2', white: norway, black: otherNorway, status: GameStatus.draw),
-    ]);
-    expect(score.total.aWins, 1);
-    expect(score.total.games, 1);
-  });
-
   test('half points are written as chess writes them', () {
     expect(versusPoints(0), '0');
     expect(versusPoints(0.5), '0.5');
@@ -158,6 +142,22 @@ void archiveFixture() {
       );
       final narrowed = versusScoreOfArchive(games.where(classical.archive));
       expect(narrowed.total.games, 61);
+    });
+
+    test('Online and Over the board share the games between them', () {
+      int count(GameFilter filter) =>
+          games.where(VersusNarrowing(filter: filter).archive).length;
+      final online = GameFilter(
+        online: GameOnlineFilter.online,
+        addChess960: true,
+      );
+      // 26 of them came through a broadcast, which the archive took for
+      // games over the board.
+      expect(count(online), 91);
+      expect(count(online.copyWith(online: GameOnlineFilter.otb)), 154);
+      expect(count(online.copyWith(addChess960: false)), lessThanOrEqualTo(91));
+      // Chess960 counts only once it is asked for.
+      expect(count(GameFilter()), 220);
     });
 
     test('a search narrows to the events it names', () {

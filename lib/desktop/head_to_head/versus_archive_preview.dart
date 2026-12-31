@@ -1,7 +1,6 @@
 import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever/screens/player_profile/utils/twic_event_identity.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever/utils/chess_title_utils.dart';
 import 'package:chessever/utils/gamebase_row_player_name.dart';
 
@@ -12,8 +11,7 @@ String? twicRowText(Map<String, dynamic> row, String key) {
 }
 
 /// The game card for one Gamebase archive row of Head to Head: a player's
-/// game against the other side (`/api/player/{id}/games?opponentId=`), or a
-/// federation archive game (`federationGames`).
+/// game against the other side (`/api/player/{id}/games?opponentId=`).
 ///
 /// The card carries no moves. Opening it reads the full PGN from Gamebase
 /// by its id ([GameSource.gamebase]).
@@ -94,18 +92,5 @@ GamesTourModel versusArchivePreview(Map<String, dynamic> row) {
     openingName: opening,
     timeControl: timeControl,
     isOnline: row['isOnline'] == true,
-  );
-}
-
-/// [game] with the board and card position read from [fullPgn], when that
-/// PGN has a final position; [game] as it is otherwise.
-GamesTourModel hydrateVersusCardPosition(GamesTourModel game, String? fullPgn) {
-  final pgn = fullPgn?.trim();
-  final position = resolveFinalPositionFromPgn(pgn);
-  if (pgn == null || pgn.isEmpty || position == null) return game;
-  return game.copyWith(
-    pgn: pgn,
-    fen: position.fen,
-    lastMove: position.lastMoveUci,
   );
 }

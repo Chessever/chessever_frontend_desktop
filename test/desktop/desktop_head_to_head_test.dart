@@ -1,4 +1,3 @@
-import 'package:country_picker/country_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -11,24 +10,13 @@ import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/panes/desktop_head_to_head_pane.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
-
-/// A reader from Norway, with nothing read from storage or the network.
-class _Norway extends StateNotifier<AsyncValue<Country>>
-    implements SelectedCountryNotifier {
-  _Norway() : super(AsyncData(CountryService().findByCode('NO')!));
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
 
 const _players = (
   VersusSide.player(fideId: 1503014, name: 'Carlsen, Magnus'),
   VersusSide.player(fideId: 4100018, name: 'Kasparov, Garry'),
 );
-final _countries = (VersusSide.country('IND'), VersusSide.country('USA'));
 
 void main() {
   group('access', () {
@@ -75,65 +63,44 @@ void main() {
     late DesktopTabsNotifier tabs;
     late String versusTab;
 
-    (String?, String?) sides(VersusKind kind) => (
-      container.read(versusSideProvider((kind, 0)))?.id,
-      container.read(versusSideProvider((kind, 1)))?.id,
+    (String?, String?) sides() => (
+      container.read(versusSideProvider(0))?.id,
+      container.read(versusSideProvider(1))?.id,
     );
 
     void expectPicked() {
-      expect(sides(VersusKind.players), ('1503014', '4100018'));
-      expect(sides(VersusKind.countries), ('IND', 'USA'));
+      expect(sides(), ('1503014', '4100018'));
       expect(container.read(versusQueryProvider), 'sicilian');
       expect(container.read(versusFilterProvider).hasActiveFilters, isTrue);
     }
 
-    void expectNotNarrowed() {
+    void expectFresh() {
+      expect(sides(), (null, null));
       expect(container.read(versusQueryProvider), isEmpty);
       expect(container.read(versusFilterProvider).hasActiveFilters, isFalse);
     }
 
-    // A new visit: no players, and only the reader's own country.
-    void expectFresh() {
-      expect(sides(VersusKind.players), (null, null));
-      expect(sides(VersusKind.countries), ('NOR', null));
-      expectNotNarrowed();
-    }
-
     setUp(() {
-      container = ProviderContainer(
-        overrides: [countryDropdownProvider.overrideWith((ref) => _Norway())],
-      );
+      container = ProviderContainer();
       addTearDown(container.dispose);
       tabs = container.read(desktopTabsProvider.notifier);
       versusTab = tabs.open(TabKind.headToHead);
       container.read(versusVisitProvider);
-      for (final (kind, picked) in [
-        (VersusKind.players, _players),
-        (VersusKind.countries, _countries),
-      ]) {
-        container.read(versusSideProvider((kind, 0)).notifier).state =
-            picked.$1;
-        container.read(versusSideProvider((kind, 1)).notifier).state =
-            picked.$2;
-      }
+      container.read(versusSideProvider(0).notifier).state = _players.$1;
+      container.read(versusSideProvider(1).notifier).state = _players.$2;
       container.read(versusQueryProvider.notifier).state = 'sicilian';
       container.read(versusFilterProvider.notifier).state = GameFilter(
         result: GameResultFilter.draw,
       );
     });
 
-    for (final kind in VersusKind.values) {
-      test('Reset empties both ${kind.name}, the search and the filters', () {
-        expectPicked();
-        container.read(versusVisitProvider).reset(kind);
-        expect(sides(kind), (null, null));
-        expectNotNarrowed();
-        final other = VersusKind.values.firstWhere((k) => k != kind);
-        expect(sides(other).$2, isNotNull);
-      });
-    }
+    test('Reset empties both sides, the search and the filters', () {
+      expectPicked();
+      container.read(versusVisitProvider).reset();
+      expectFresh();
+    });
 
-    test('closing the tab forgets players and countries', () {
+    test('closing the tab forgets both players', () {
       tabs.close(versusTab);
       expectFresh();
     });
@@ -145,9 +112,7 @@ void main() {
       expectFresh();
 
       tabs.activate(versusTab);
-      container
-          .read(versusSideProvider((VersusKind.players, 0)).notifier)
-          .state = _players.$1;
+      container.read(versusSideProvider(0).notifier).state = _players.$1;
       tabs.open(TabKind.reports);
       expectFresh();
     });
