@@ -353,6 +353,46 @@ void main() {
     );
   });
 
+  test('event rail puts an unplayed final game last and equal rounds in '
+      'the order they were played', () {
+    final now = DateTime(2026, 12, 31);
+    EventRailRoundMetadata round(String name, int? startsAt, int createdAt) =>
+        EventRailRoundMetadata(
+          id: name,
+          name: name,
+          startsAt:
+              startsAt == null
+                  ? null
+                  : DateTime(2026, 12, 30, 16, startsAt),
+          createdAt: DateTime(2026, 12, 30, 16, createdAt),
+        );
+    // World Blitz 2026: decided after three games.
+    expect(
+      eventRailCatalogRoundTitlesForTesting(
+        roundCatalog: [
+          round('Finals | Game 1', 17, 0),
+          round('Finals | Game 4', null, 27),
+          round('Finals | Game 2', 57, 27),
+          round('Finals | Game 3', 92, 27),
+        ],
+        now: now,
+      ),
+      ['Finals | Game 3', 'Finals | Game 2', 'Finals | Game 1', 'Finals | Game 4'],
+    );
+    expect(
+      eventRailCatalogRoundTitlesForTesting(
+        roundCatalog: [
+          round('Round 1 Game 2', 20, 0),
+          round('Round 2 Game 1', 40, 0),
+          round('Round 1 Game 1', 0, 0),
+          round('Round 2 Game 2', 60, 0),
+        ],
+        now: now,
+      ),
+      ['Round 2 Game 2', 'Round 2 Game 1', 'Round 1 Game 2', 'Round 1 Game 1'],
+    );
+  });
+
   test('event rail loads its catalog without live streaming', () {
     // Streaming can be paused by browser lifecycle or a non-streaming
     // surface. Round headings are presentation data, not a stream: the
