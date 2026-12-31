@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/about/event_about_page.dart';
 import 'package:chessever/desktop/events/event_past_winners.dart';
 import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
@@ -22,6 +23,7 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/location_service_provider.dart';
@@ -87,6 +89,7 @@ class TournamentAboutView extends ConsumerWidget {
         return _AboutContent(
           tabId: tabId,
           eventId: tournamentId,
+          tourId: aboutModel?.id,
           about: about,
           winners: winners,
         );
@@ -281,10 +284,14 @@ class _AboutContent extends ConsumerStatefulWidget {
     required this.eventId,
     required this.about,
     required this.winners,
+    this.tourId,
     this.loading = false,
   });
 
   final String tabId;
+
+  /// The section on screen, once the event is read.
+  final String? tourId;
 
   /// The event's group broadcast id: what collections are bound to.
   final String eventId;
@@ -338,6 +345,10 @@ class _AboutContentState extends ConsumerState<_AboutContent> {
   @override
   Widget build(BuildContext context) {
     final about = widget.about;
+    void open(TournamentDetailSegment segment) =>
+        ref
+            .read(tournamentDetailSegmentByTabIdProvider(widget.tabId).notifier)
+            .state = segment;
     return NotificationListener<ScrollEndNotification>(
       onNotification: (notification) {
         if (notification.depth == 0) {
@@ -349,59 +360,80 @@ class _AboutContentState extends ConsumerState<_AboutContent> {
         controller: _controller,
         physics: const DesktopScrollPhysics(),
         padding: PageGrid.sides(context, top: 24, bottom: 24),
-        child: Align(
-          alignment: Alignment.topLeft,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 940),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _HeroImage(about: about, loading: widget.loading),
-                const SizedBox(height: 22),
-                if (about.hasDescription) ...[
-                  Text(
-                    about.description,
-                    style: TextStyle(
-                      color: context.chessColors.secondary,
-                      fontSize: 14,
-                      height: 1.55,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                ],
-                _DetailsPanel(about: about),
-                if (about.tourLink != null ||
-                    about.websiteLink != null ||
-                    about.standingsLink != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 18),
-                    child: _EventLinks(about: about),
-                  ),
-                if (widget.winners case final winners?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 28),
-                    child: EventPastWinners(
-                      key: ValueKey(('past-winners', widget.eventId)),
-                      history: winners.history,
-                      section: winners.section,
-                    ),
-                  ),
-                // The published collections about this event, when there are
-                // any. Drawn at the reading width of a collection's own page.
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
-                  child: CollectionsBoundToEvent(
-                    anchors: CollectionEventAnchors(groups: [widget.eventId]),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.tourId case final tour?)
+              EventAboutPicture(
+                tabId: widget.tabId,
+                about: (event: widget.eventId, tour: tour),
+                broadcast: switch (ref.watch(selectedBroadcastModelProvider)) {
+                  final broadcast? when broadcast.id == widget.eventId =>
+                    broadcast,
+                  _ => null,
+                },
+                onStandings: () => open(TournamentDetailSegment.standings),
+                onGames: (_) => open(TournamentDetailSegment.games),
+                onBracket: () => open(TournamentDetailSegment.bracket),
+              ),
+            _words(about),
+          ],
         ),
       ),
     );
   }
+
+  /// What is written about the event, at a readable width.
+  Widget _words(_EventAboutData about) => Align(
+    alignment: Alignment.topLeft,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 940),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _HeroImage(about: about, loading: widget.loading),
+          const SizedBox(height: 22),
+          if (about.hasDescription) ...[
+            Text(
+              about.description,
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 14,
+                height: 1.55,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
+          _DetailsPanel(about: about),
+          if (about.tourLink != null ||
+              about.websiteLink != null ||
+              about.standingsLink != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 18),
+              child: _EventLinks(about: about),
+            ),
+          if (widget.winners case final winners?)
+            Padding(
+              padding: const EdgeInsets.only(top: 28),
+              child: EventPastWinners(
+                key: ValueKey(('past-winners', widget.eventId)),
+                history: winners.history,
+                section: winners.section,
+              ),
+            ),
+          // The published collections about this event, when there are
+          // any. Drawn at the reading width of a collection's own page.
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: CollectionsBoundToEvent(
+              anchors: CollectionEventAnchors(groups: [widget.eventId]),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _HeroImage extends StatelessWidget {

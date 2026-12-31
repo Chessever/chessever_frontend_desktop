@@ -81,6 +81,19 @@ KnockoutBracket buildKnockoutBracket({
     }
   }
 
+  final lengths = _knownMatchLengths(
+    seeds,
+    now: effectiveNow,
+    lastDate: [
+      for (final tour in siblingTours)
+        if (seeds.any((seed) => seed.sourceTourIds.contains(tour.id)))
+          if (tour.dates.lastOrNull case final last?) last,
+      if (selectedTour.dates.lastOrNull case final last?) last,
+    ].fold<DateTime?>(
+      null,
+      (last, date) => last == null || date.isAfter(last) ? date : last,
+    ),
+  );
   var discardedGameEvidence = false;
   final baseStages = <KnockoutStage>[];
   for (var index = 0; index < seeds.length; index++) {
@@ -101,7 +114,10 @@ KnockoutBracket buildKnockoutBracket({
       allowTourLevelLive: allowTourLevelLive,
     );
     discardedGameEvidence |= matchResult.discardedEvidence;
-    final matches = matchResult.matches;
+    final matches = [
+      for (final match in matchResult.matches)
+        _settledEarly(match, games: lengths[index]),
+    ];
     final isLive =
         (allowTourLevelLive && seed.sourceTourIds.any(liveTourIds.contains)) ||
         seed.sourceRoundIds.any(liveRoundIds.contains) ||
@@ -286,6 +302,68 @@ List<KnockoutStage> _splitThirdPlaceFromFinals(List<KnockoutStage> stages) {
     for (final stage in stages.skip(finalIndex + 1))
       restage(stage, order: stage.order + 1),
   ];
+}
+
+/// How many games a match of each of [seeds] has, 0 where that is not
+/// certain. "Finals | Game 4" says four, but a stage can also get its rounds
+/// one by one: it is certain while one of them is still to come, and after
+/// [lastDate] where another stage has as many.
+List<int> _knownMatchLengths(
+  List<_StageSeed> seeds, {
+  required DateTime now,
+  required DateTime? lastDate,
+}) {
+  final counts = <int>[];
+  final open = <bool>[];
+  for (final seed in seeds) {
+    var count = 0;
+    var toCome = false;
+    for (final round in seed.rounds) {
+      final name = parseKnockoutRoundName(round.name);
+      if (name.legKind != KnockoutLegKind.game) continue;
+      count = math.max(count, name.legIndex ?? 0);
+      final at = round.startsAt;
+      toCome |= at == null || at.isAfter(now);
+    }
+    counts.add(count);
+    open.add(toCome);
+  }
+  // A last day without a time is the whole of that day.
+  final end =
+      lastDate == null || lastDate.hour != 0 || lastDate.minute != 0
+          ? lastDate
+          : lastDate.add(const Duration(days: 1));
+  final ended = end != null && now.isAfter(end);
+  return [
+    for (final (i, count) in counts.indexed)
+      open[i] ||
+              ended &&
+                  counts.indexed.any(
+                    (other) => other.$1 != i && other.$2 == count,
+                  )
+          ? count
+          : 0,
+  ];
+}
+
+/// [match] with its winner once the other player cannot catch up in the
+/// [games] it has, where every game is worth one point. A final decided in
+/// its third game must not wait for the day after.
+KnockoutMatch _settledEarly(KnockoutMatch match, {required int games}) {
+  final leader = match.leader;
+  if (games == 0 || leader == null || match.isLive || match.winner != null) {
+    return match;
+  }
+  final (one, two) = (match.participant1Score, match.participant2Score);
+  final decided =
+      match.games
+          .where(
+            (game) => bracketGameResult(game) != BracketGameResult.undecided,
+          )
+          .length;
+  return one + two == decided && math.max(one, two) > games / 2
+      ? match.copyWith(winner: leader)
+      : match;
 }
 
 List<KnockoutStage> _withKnownWinners(

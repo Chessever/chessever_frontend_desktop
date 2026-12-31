@@ -19,6 +19,7 @@ import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/event_past_winners.dart';
 import 'package:chessever/desktop/events/past_winners_source.dart';
+import 'package:chessever/desktop/events/about/event_about_page.dart';
 import 'package:chessever/desktop/events/event_before_start.dart';
 import 'package:chessever/desktop/events/event_board_timing.dart';
 import 'package:chessever/desktop/events/event_detail_request.dart';
@@ -1678,6 +1679,83 @@ class _EventPage extends HookConsumerWidget {
     if (section == EventSection.about && !provisional) {
       ref.listen(pastWinnersProvider(pastWinnersQuery(card)), (_, _) {});
     }
+    // The choice between the sections of the event. Two groups can share one
+    // page address, so it goes by the tour.
+    Widget sectionOption({
+      bool combine = false,
+      double width = _EventOption.defaultWidth,
+    }) => _EventOption(
+      label: 'Section',
+      width: width,
+      items: [
+        if (combine) {'id': combinedOption, 'title': 'Combined'},
+        // Whole names all open with the event's own, and
+        // the field shows only its first letters.
+        for (final (index, label)
+            in eventSectionLabels([
+              for (final item in details.tours) item['title'] as String? ?? '',
+            ], eventName: card.title).indexed)
+          {'id': details.tours[index]['id'], 'title': label},
+      ],
+      selection: combine && normalized.combined ? combinedOption : tour,
+      onOpen: () => lookForSectionsOnOpen(ref, tour),
+      onChange: (id) {
+        final combined = id == combinedOption;
+        if (!combined) ref.read(sectionPicksProvider).save(id);
+        navigate((
+          slug: card.slug,
+          section: section,
+          edition: combined ? normalized.edition : edition,
+          tour: combined ? normalized.tour : id,
+          round: null,
+          coverage: combined ? null : normalized.coverage,
+          combined: combined,
+        ));
+      },
+    );
+    // Over the words of About: the event itself, drawn from its broadcast.
+    Widget Function(Widget? otherwise)? picture(
+      EventDetails data,
+      EventLocation target,
+    ) {
+      final shown = data.tour;
+      if (shown == null ||
+          target.coverage != null ||
+          (target.section ?? data.initialSection) != EventSection.about) {
+        return null;
+      }
+      return (otherwise) => _EventPicture(
+        tabId: tabId,
+        groupId: opening?.groupId ?? directoryGroupId,
+        tour: shown,
+        // Beside the headline there is room for the whole name.
+        picker: data.tours.length > 1 ? sectionOption(width: 280) : null,
+        onStandings:
+            started && data.hasStandings
+                ? () => navigate(
+                  eventCoverageLocation(target, 'standings', started: true),
+                )
+                : null,
+        onGames:
+            data.sections.contains(EventSection.games)
+                ? (round) => navigate((
+                  slug: data.card.slug,
+                  section: EventSection.games,
+                  edition: data.edition,
+                  tour: shown,
+                  round: round,
+                  coverage: null,
+                  combined: false,
+                ))
+                : null,
+        onBracket:
+            data.navigationCoverage.contains('bracket')
+                ? () => navigate(eventCoverageLocation(target, 'bracket'))
+                : null,
+        otherwise: otherwise,
+      );
+    }
+
     Widget directoryContent(EventDetails data, EventLocation target) =>
         target.coverage == 'board-prizes'
             ? _EventBoardPrizes(snapshot: data.boardPrizes)
@@ -1719,6 +1797,7 @@ class _EventPage extends HookConsumerWidget {
                           }.contains(target.section ?? data.initialSection)
                       ? data.tour
                       : null,
+              picture: picture(data, target),
               pastWinners: pastWinners(data, target),
               related: [
                 if ((target.section ?? data.initialSection) ==
@@ -1913,36 +1992,7 @@ class _EventPage extends HookConsumerWidget {
                   EventSection.results,
                   EventSection.schedule,
                 }.contains(section)))
-          _EventOption(
-            label: 'Section',
-            items: [
-              if (canSelectCombined)
-                {'id': combinedOption, 'title': 'Combined'},
-              // Whole names all open with the event's own, and
-              // the field shows only its first letters.
-              for (final (index, label)
-                  in eventSectionLabels([
-                    for (final item in details.tours)
-                      item['title'] as String? ?? '',
-                  ], eventName: card.title).indexed)
-                {'id': details.tours[index]['id'], 'title': label},
-            ],
-            selection: normalized.combined ? combinedOption : tour,
-            onOpen: () => lookForSectionsOnOpen(ref, tour),
-            onChange: (id) {
-              final combined = id == combinedOption;
-              if (!combined) ref.read(sectionPicksProvider).save(id);
-              navigate((
-                slug: card.slug,
-                section: section,
-                edition: combined ? normalized.edition : edition,
-                tour: combined ? normalized.tour : id,
-                round: null,
-                coverage: combined ? null : normalized.coverage,
-                combined: combined,
-              ));
-            },
-          ),
+          sectionOption(combine: canSelectCombined),
         if (roundOption != null) roundOption,
       ];
       final hasControls =
@@ -2092,6 +2142,21 @@ class _EventPage extends HookConsumerWidget {
           if (early.entries.isNotEmpty) {
             return directoryContent(early, normalized);
           }
+        }
+        // Another section of the event on screen: its picture needs only the
+        // broadcast, and the words follow.
+        if (section == EventSection.about &&
+            tour != null &&
+            details.tours.any((item) => item['id'] == tour)) {
+          return directoryContent(
+            EventDetails.onSection(
+              details,
+              tour: tour,
+              rounds: details.rounds,
+              entries: details.tour == tour ? details.entries : const [],
+            ),
+            normalized,
+          );
         }
         if (section == EventSection.schedule &&
             pendingSchedule.isNotEmpty &&
@@ -2320,7 +2385,7 @@ class _EventControls extends StatelessWidget {
       const spacing = 10.0;
       final fullSearch =
           bounds.maxWidth >=
-          selectors.length * (_EventOption.width + spacing) + 216 + 330;
+          selectors.length * (_EventOption.defaultWidth + spacing) + 216 + 330;
       return Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -2417,7 +2482,7 @@ class DesktopEventToolbar extends StatelessWidget {
 }
 
 class _EventOption extends StatelessWidget {
-  static const width = 195.0;
+  static const defaultWidth = 195.0;
 
   const _EventOption({
     required this.label,
@@ -2425,7 +2490,9 @@ class _EventOption extends StatelessWidget {
     required this.selection,
     required this.onChange,
     this.onOpen,
+    this.width = defaultWidth,
   });
+  final double width;
   final VoidCallback? onOpen;
   final String label;
   final List<Map<String, dynamic>> items;
@@ -3338,11 +3405,63 @@ class _EventBoardPrizes extends HookWidget {
   }
 }
 
+/// [EventAboutPicture] of the broadcast [tour] belongs to.
+class _EventPicture extends ConsumerWidget {
+  const _EventPicture({
+    required this.tabId,
+    required this.groupId,
+    required this.tour,
+    required this.picker,
+    required this.onStandings,
+    required this.onGames,
+    required this.onBracket,
+    required this.otherwise,
+  });
+
+  final String tabId;
+  final String? groupId;
+  final String tour;
+  final Widget? picker;
+  final VoidCallback? onStandings;
+  final ValueChanged<String?>? onGames;
+  final VoidCallback? onBracket;
+  final Widget? otherwise;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final direct = ref.watch(eventBroadcastProvider(groupId ?? tour));
+    // A group that is gone still leaves the tour to ask by.
+    final read =
+        groupId != null &&
+                (direct.hasError ||
+                    direct.hasValue && direct.valueOrNull?.id != groupId)
+            ? ref.watch(eventBroadcastProvider(tour))
+            : direct;
+    final broadcast = read.valueOrNull;
+    if (broadcast == null) {
+      return read.isLoading
+          ? const EventAboutPicturePending()
+          : otherwise ?? const SizedBox.shrink();
+    }
+    return EventAboutPicture(
+      tabId: tabId,
+      about: (event: broadcast.id, tour: tour),
+      broadcast: broadcast,
+      picker: picker,
+      onStandings: onStandings,
+      onGames: onGames,
+      onBracket: onBracket,
+      otherwise: otherwise,
+    );
+  }
+}
+
 class _EventEntries extends ConsumerWidget {
   const _EventEntries({
     required this.entries,
     required this.section,
     required this.onRound,
+    this.picture,
     this.plannedTour,
     this.pastWinners,
     this.related = const [],
@@ -3355,6 +3474,10 @@ class _EventEntries extends ConsumerWidget {
   /// The broadcast tour of an event still ahead, for its countdown (About)
   /// and its days of play (Schedule).
   final String? plannedTour;
+
+  /// The event as a picture over its words (About), or [otherwise] where
+  /// nothing can be drawn from its broadcast.
+  final Widget Function(Widget? otherwise)? picture;
 
   /// Who won this event before (About).
   final Widget? pastWinners;
@@ -3428,7 +3551,7 @@ class _EventEntries extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (leading, listsRounds) = _plan(ref);
+    final (planned, listsRounds) = _plan(ref);
     // The list of winners already says who won last.
     final latestSeriesWinner =
         pastWinners == null ? this.latestSeriesWinner : null;
@@ -3442,21 +3565,26 @@ class _EventEntries extends ConsumerWidget {
     final hasHighlights =
         section == EventSection.about &&
         (nextEditionLabel != null || latestSeriesWinner != null);
-    if (entries.isEmpty &&
-        leading == null &&
+    final wordless =
+        entries.isEmpty &&
         related.isEmpty &&
         pastWinners == null &&
         !hasHighlights &&
-        selectedEditionLabel == null) {
-      return _EventsMessage(switch (section) {
-        EventSection.about => 'No additional event details are available.',
-        EventSection.games => 'Game coverage is unavailable for this edition.',
-        EventSection.players => 'Player information has not been published.',
-        EventSection.results => 'Results will appear when available.',
-        EventSection.schedule => 'Round times have not been published.',
-        EventSection.news => 'No news has been published for this event.',
-      });
-    }
+        selectedEditionLabel == null;
+    final nothing = _EventsMessage(switch (section) {
+      EventSection.about => 'No additional event details are available.',
+      EventSection.games => 'Game coverage is unavailable for this edition.',
+      EventSection.players => 'Player information has not been published.',
+      EventSection.results => 'Results will appear when available.',
+      EventSection.schedule => 'Round times have not been published.',
+      EventSection.news => 'No news has been published for this event.',
+    });
+    if (wordless && planned == null && picture == null) return nothing;
+    // Without a picture the countdown stands there, else the words alone.
+    final leading = switch (picture) {
+      final picture? => picture(planned ?? (wordless ? nothing : null)),
+      null => planned,
+    };
     final groups = <String, List<Map<String, dynamic>>>{};
     for (final entry in entries) {
       final group =
@@ -3514,7 +3642,10 @@ class _EventEntries extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (leading != null) ...[leading, const SizedBox(height: 22)],
+            if (leading != null) ...[
+              leading,
+              if (picture == null) const SizedBox(height: 22),
+            ],
             if (related.isNotEmpty) Wrap(spacing: 8, children: related),
             if (hasHighlights) ...[
               Wrap(
@@ -3744,7 +3875,11 @@ class _EventEntries extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (leading != null) ...[leading, const SizedBox(height: 28)],
+          if (leading != null) ...[
+            leading,
+            // The picture keeps its own room, or none where it is missing.
+            if (picture == null) const SizedBox(height: 28),
+          ],
           EventReadingColumns(lead: lead, facts: beside, more: more),
         ],
       ),

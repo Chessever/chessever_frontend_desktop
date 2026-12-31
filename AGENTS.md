@@ -59,5 +59,6 @@ The performance card tells the same story in both apps: `performance_event.dart`
 - Rating changes, event names, consultation pairs: `docs/agents/broadcast-rules.md`
 - Knockouts, match play, round order: `docs/agents/knockouts.md`
 - A player's run through one event: `docs/agents/performance-card.md`
+- The About page of an event, its three views and the head to head on it: `docs/agents/event-about.md`
 - Paid collections: `docs/agents/paid-collections.md`
 - Past winners in an event's About: `docs/agents/past-winners.md`

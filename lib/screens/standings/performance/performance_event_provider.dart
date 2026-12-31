@@ -157,6 +157,52 @@ final performanceEventProvider = Provider.autoDispose.family<
   }
 });
 
+/// Whether [tour] is played by teams, or as a knockout of players: by its own
+/// words, its rounds and its games.
+({bool team, bool knockout}) eventKindOf({
+  required Tour tour,
+  required List<Round> rounds,
+  required List<GamesTourModel> games,
+}) {
+  final format = tour.info.format;
+  final words = (format ?? '').toLowerCase();
+  final team = resolveTeamEventClassification(
+    teamTable: tour.info.teamTable,
+    formatSaysTeam: words.contains('team'),
+    formatSaysPlayer: words.contains('player'),
+    allPlayersHaveTeam:
+        tour.players.isNotEmpty && tour.players.every((p) => p.team != null),
+    gamesOnlyPairTeammates: gamesOnlyPairTeammates(games),
+    hasOfficialTeamTable:
+        buildOfficialTeamStandings(info: tour.info, players: const []) != null,
+  );
+  if (team) return (team: true, knockout: false);
+  final notKnockout = formatRulesOutKnockout(format);
+  final saysKnockout =
+      formatSupportsKnockout(format) ||
+      RegExp(
+        r'knock\s*-?out|\bk\.?o\.?\b',
+        caseSensitive: false,
+      ).hasMatch(format ?? '');
+  return (
+    team: false,
+    knockout: isIndividualKnockoutFromEvidence(
+      isTeamEvent: false,
+      explicitFormat: saysKnockout,
+      explicitNonKnockoutFormat: notKnockout,
+      roundMetadata: hasTrustworthyKnockoutStageMetadata(
+        rounds: rounds,
+        tourName: tour.name,
+      ),
+      inferredFromGames:
+          !saysKnockout &&
+          !notKnockout &&
+          games.isNotEmpty &&
+          KnockoutMatchDetector.isKnockoutMatchFormat(games),
+    ),
+  );
+}
+
 /// How the event is played, and what follows from it.
 PerformanceEvent buildPerformanceEvent({
   required List<TourModel> tours,
@@ -208,16 +254,10 @@ PerformanceEvent buildPerformanceEvent({
                 now.difference(g.lastMoveTime!).inHours < 6),
       );
 
-  final words = (format ?? '').toLowerCase();
-  final isTeams = resolveTeamEventClassification(
-    teamTable: tour.info.teamTable,
-    formatSaysTeam: words.contains('team'),
-    formatSaysPlayer: words.contains('player'),
-    allPlayersHaveTeam:
-        tour.players.isNotEmpty && tour.players.every((p) => p.team != null),
-    gamesOnlyPairTeammates: gamesOnlyPairTeammates(models),
-    hasOfficialTeamTable:
-        buildOfficialTeamStandings(info: tour.info, players: const []) != null,
+  final (team: isTeams, knockout: isKnockout) = eventKindOf(
+    tour: tour,
+    rounds: allRounds,
+    games: models,
   );
   final name =
       isStages && tour.name.contains('|')
@@ -232,27 +272,6 @@ PerformanceEvent buildPerformanceEvent({
     );
   }
 
-  final notKnockout = formatRulesOutKnockout(format);
-  final saysKnockout =
-      formatSupportsKnockout(format) ||
-      RegExp(
-        r'knock\s*-?out|\bk\.?o\.?\b',
-        caseSensitive: false,
-      ).hasMatch(format ?? '');
-  final isKnockout = isIndividualKnockoutFromEvidence(
-    isTeamEvent: false,
-    explicitFormat: saysKnockout,
-    explicitNonKnockoutFormat: notKnockout,
-    roundMetadata: hasTrustworthyKnockoutStageMetadata(
-      rounds: allRounds,
-      tourName: tour.name,
-    ),
-    inferredFromGames:
-        !saysKnockout &&
-        !notKnockout &&
-        models.isNotEmpty &&
-        KnockoutMatchDetector.isKnockoutMatchFormat(models),
-  );
   if (isKnockout) {
     return PerformanceEvent(
       kind: PerformanceEventKind.knockout,
