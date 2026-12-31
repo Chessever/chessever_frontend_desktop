@@ -1,3 +1,4 @@
+import 'package:chessever/screens/tour_detail/games_tour/providers/round_ordering.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
 /// Utility class to detect and handle knockout tournament formats
@@ -639,10 +640,11 @@ DateTime? _gameStart(GamesTourModel game) {
   final online = _pairingStartsAt(game);
   final round = game.roundStartsAt?.toUtc();
   if (online == null || round == null) return online;
-  final playedBefore = game.knownLastMoveTime?.isBefore(round) ?? false;
-  return !playedBefore && round.difference(online) > const Duration(hours: 1)
-      ? round
-      : online;
+  if (round.difference(online) <= const Duration(hours: 1)) return online;
+  final last = game.knownLastMoveTime;
+  return last != null && last.isBefore(round)
+      ? startNearLastMove(online, last)
+      : round;
 }
 
 DateTime? _pairingStartsAt(GamesTourModel game) {

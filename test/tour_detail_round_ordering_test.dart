@@ -60,6 +60,14 @@ void main() {
       ['r9', 'r8'],
     );
 
+    // Another board of that round was online two weeks ahead.
+    final ahead = (
+      dateStart: DateTime(2026, 12, 15),
+      timeStart: '16:27:59',
+      lastMoveTime: DateTime.utc(2026, 12, 30, 18, 39),
+    );
+    expect(roundStartFromGames(planned, [evening, ahead]), start);
+
     // One early game, a game without a time, or only its day: as planned.
     for (final other in [
       game('15:15:00', planned.add(const Duration(hours: 2))),

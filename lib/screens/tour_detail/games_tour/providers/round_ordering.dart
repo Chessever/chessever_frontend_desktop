@@ -274,6 +274,15 @@ int _compareByStart(
   resolveDate: resolveDate,
 );
 
+/// When a game with this [lastMove] started: at [online], when the feed put
+/// its board online, unless that was days ahead.
+DateTime startNearLastMove(DateTime? online, DateTime lastMove) =>
+    online != null &&
+            online.isBefore(lastMove) &&
+            lastMove.difference(online) < const Duration(hours: 12)
+        ? online
+        : lastMove;
+
 /// What a round's own games say about when they were played.
 typedef RoundGameTime = ({
   DateTime? dateStart,
@@ -300,7 +309,7 @@ DateTime? roundStartFromGames(
     }
     final day = game.dateStart?.toIso8601String().split('T').first;
     final began = DateTime.tryParse('${day}T${game.timeStart}Z');
-    final start = began != null && began.isBefore(last) ? began : last;
+    final start = startNearLastMove(began, last);
     if (first == null || start.isBefore(first)) first = start;
   }
   return first;
