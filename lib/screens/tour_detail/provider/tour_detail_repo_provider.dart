@@ -6,33 +6,6 @@ import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart
 import 'package:collection/collection.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-final tourDetailRepoProvider = AutoDisposeProvider<_TourDetailRepo>((ref) {
-  return _TourDetailRepo();
-});
-
-class _TourDetailRepo {
-  static const _prefix = 'selected_tour_';
-
-  Future<void> saveSelectedTourId({
-    required String groupEventId,
-    required String tourId,
-  }) async {
-    final db = AppDatabase.instance;
-    await db.setString('$_prefix$groupEventId', tourId);
-  }
-
-  Future<String?> getSelectedTourId(String groupEventId) async {
-    final db = AppDatabase.instance;
-    return await db.getString('$_prefix$groupEventId');
-  }
-
-  /// Optional: clear tourId for a given groupEventId
-  Future<void> clearSelectedTourId(String groupEventId) async {
-    final db = AppDatabase.instance;
-    await db.remove('$_prefix$groupEventId');
-  }
-}
-
 /// The sections the reader picked from an event's Section list, and when.
 /// How long a pick counts is up to [sectionToOpen]: one in a league can count
 /// for months.
@@ -40,7 +13,7 @@ class SectionPicks {
   SectionPicks({required AppDatabase? store, DateTime Function()? now})
     : _database = store,
       _now = now ?? DateTime.now {
-    unawaited(_load());
+    _loaded = _load();
   }
 
   static const _key = 'picked_event_sections';
@@ -50,6 +23,13 @@ class SectionPicks {
   final AppDatabase? _database;
   final DateTime Function() _now;
   final Map<String, DateTime> _picks = {};
+  late final Future<void> _loaded;
+
+  /// The stored picks are here. Whoever chooses a section by itself waits for
+  /// this first: on a cold start [among] knows none yet. A store that does not
+  /// answer holds up no event for long.
+  Future<void> get ready =>
+      _loaded.timeout(const Duration(seconds: 1), onTimeout: () {});
 
   bool _fresh(DateTime at) => _now().difference(at) <= _keptFor;
 

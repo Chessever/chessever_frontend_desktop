@@ -392,7 +392,7 @@ Future<_ResolvedEvent?> _resolveTournamentEvent(
     var sections = const <OpenableSection>[];
     Future<({String id, String slug})?> findPrimary() async {
       // The stored picks load while the sections do.
-      container.read(sectionPicksProvider);
+      final picks = container.read(sectionPicksProvider).ready;
       try {
         sections = await groups.getOpenableSections(tournament.id);
         container
@@ -401,6 +401,7 @@ Future<_ResolvedEvent?> _resolveTournamentEvent(
       } catch (_) {
         return groups.getPrimaryTourSlugAndId(tournament.id);
       }
+      await picks;
       final section = _sectionToOpen(container, sections);
       return section == null ? null : (id: section.id, slug: section.slug);
     }
