@@ -1,5 +1,22 @@
 part of 'desktop_events_panes.dart';
 
+/// The time a page of dates and countdowns stands on: now, again every minute,
+/// and again on each return to its tab. Behind another tab the timer is off,
+/// and "in 31m" stood there with 12 minutes left.
+DateTime usePageMinute() {
+  final foreground = TickerMode.valuesOf(useContext()).enabled;
+  final shownAt = useMemoized(clock.now, [foreground]);
+  final tick = useState(shownAt);
+  useEffect(() {
+    if (!foreground) return null;
+    final timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      tick.value = clock.now();
+    });
+    return timer.cancel;
+  }, [foreground]);
+  return tick.value.isAfter(shownAt) ? tick.value : shownAt;
+}
+
 class DesktopEventsPane extends HookConsumerWidget {
   const DesktopEventsPane({super.key, required this.tabId});
   final String tabId;
@@ -27,16 +44,8 @@ class DesktopEventsPane extends HookConsumerWidget {
 
     final searchVisible = searching.value || selection.query.isNotEmpty;
     final pendingSearch = useRef<Timer?>(null);
-    final now = useState(DateTime.now());
-    final today = now.value.toUtc().toIso8601String().substring(0, 10);
-    final foreground = TickerMode.valuesOf(context).enabled;
-    useEffect(() {
-      if (!foreground) return null;
-      final timer = Timer.periodic(const Duration(minutes: 1), (_) {
-        now.value = DateTime.now();
-      });
-      return timer.cancel;
-    }, [foreground]);
+    final now = usePageMinute();
+    final today = now.toUtc().toIso8601String().substring(0, 10);
     useEffect(() => () => pendingSearch.value?.cancel(), const []);
     useEffect(() {
       pendingSearch.value?.cancel();
@@ -232,7 +241,7 @@ class DesktopEventsPane extends HookConsumerWidget {
             value.filter == EventDirectoryFilter.chesscom
                 ? () => apply(change(period: EventPeriod.past))
                 : null,
-        now: now.value,
+        now: now,
         onPrevious: () => apply(change(page: value.page - 1)),
         onOpen: open,
         onSearch: onSearch,
@@ -285,7 +294,7 @@ class DesktopEventsPane extends HookConsumerWidget {
               key: ValueKey((tabId, 'globe')),
               selection: selection,
               compact: compact,
-              now: now.value,
+              now: now,
               onOpen: (card) => open(card, card),
               onClose: toggleGlobe,
             )

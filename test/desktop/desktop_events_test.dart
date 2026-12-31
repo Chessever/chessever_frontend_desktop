@@ -7,6 +7,8 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:clock/clock.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -870,6 +872,34 @@ void main() {
       container.read(desktopWebLocationProvider),
       '/events/new-open/standings?edition=2026&tour=TourId&round=R1',
     );
+  });
+
+  testWidgets('countdowns are right at once on returning to the tab', (
+    tester,
+  ) async {
+    late DateTime shown;
+    late DateTime now;
+    Future<void> tab({required bool inFront}) => tester.pumpWidget(
+      TickerMode(
+        enabled: inFront,
+        child: HookBuilder(
+          builder: (_) {
+            shown = usePageMinute();
+            now = clock.now();
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    await tab(inFront: true);
+    final opened = shown;
+    await tester.pump(const Duration(minutes: 1));
+    expect(shown.difference(opened), const Duration(minutes: 1));
+    await tab(inFront: false);
+    await tester.pump(const Duration(minutes: 19));
+    await tab(inFront: true);
+    expect(shown, now);
+    expect(shown.difference(opened), const Duration(minutes: 20));
   });
 
   testWidgets('a slower older search never overwrites the directory', (
