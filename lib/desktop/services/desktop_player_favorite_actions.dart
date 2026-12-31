@@ -1,8 +1,6 @@
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
-import 'package:chessever/desktop/auth/desktop_access_policy.dart';
-import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart'
     show paywallPlayer;
@@ -114,29 +112,10 @@ Future<void> setDesktopPlayerFavorite(
     if (!current()) return;
     final changed = await runDesktopFavoriteMutation(
       adding: favorite,
-      check: () async {
-        final result = await container
-            .read(freemiumQuotaRepositoryProvider)
-            .check(FreemiumQuotaKind.favoritePlayers);
-        if (!current()) return result;
-        if (result.source == FreemiumQuotaSource.clientFallback &&
-            (result.isPremium ||
-                result.outcome == FreemiumQuotaOutcome.quotaExceeded)) {
-          final membership = desktopPremiumAccess(
-            container.read(subscriptionProvider),
-          );
-          if (membership == DesktopAccess.checking ||
-              membership == DesktopAccess.temporarilyUnavailable) {
-            return FreemiumQuotaResult.unavailable(
-              FreemiumQuotaKind.favoritePlayers,
-              1,
-              reason: 'membership_unverified',
-              source: FreemiumQuotaSource.clientFallback,
-            );
-          }
-        }
-        return result;
-      },
+      check:
+          () => container
+              .read(freemiumQuotaRepositoryProvider)
+              .check(FreemiumQuotaKind.favoritePlayers),
       isCurrent: current,
       mutate: () async {
         final notifier = container.read(favoritePlayersProviderNew.notifier);

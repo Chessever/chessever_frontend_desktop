@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:chessever/repository/freemium/freemium_quota.dart';
 import 'package:chessever/repository/freemium/freemium_quota_queue.dart';
 import 'package:chessever/repository/freemium/freemium_quota_repository.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 Map<String, Object?> _answer({
@@ -23,6 +25,11 @@ Map<String, Object?> _answer({
   'kind': kind,
   'requested': requested,
 };
+
+class _Membership extends SubscriptionNotifier {
+  _Membership(super.initial) : super.stub();
+  void now(SubscriptionState next) => state = next;
+}
 
 FreemiumQuotaRepository _serverRepo(
   Object? Function(String kind, int additions) answer, {
@@ -64,7 +71,6 @@ void main() {
         expect(result.source, FreemiumQuotaSource.server);
       }
     });
-
 
     test('a bulk save asks for every destination copy', () async {
       final seen = <int>[];
@@ -152,7 +158,7 @@ void main() {
 
     FreemiumQuotaRepository fallbackRepo(
       int used, {
-      bool subscribed = false,
+      bool? subscribed = false,
       void Function()? onCount,
     }) => FreemiumQuotaRepository(
       rpc:
@@ -162,7 +168,7 @@ void main() {
         onCount?.call();
         return used;
       },
-      fallbackIsSubscribed: () => subscribed,
+      fallbackIsPremium: () async => subscribed,
       queue: FreemiumQuotaQueue(),
     );
 
@@ -186,8 +192,9 @@ void main() {
 
     test('enforces the shared owned-database cap', () async {
       expect(
-        (await fallbackRepo(2).check(FreemiumQuotaKind.ownedDatabases))
-            .isAllowed,
+        (await fallbackRepo(
+          2,
+        ).check(FreemiumQuotaKind.ownedDatabases)).isAllowed,
         isTrue,
       );
       final full = await fallbackRepo(
@@ -214,6 +221,40 @@ void main() {
       ).check(FreemiumQuotaKind.savedGames);
       expect(result.isAllowed, isTrue);
       expect(counted, 0);
+    });
+
+    test(
+      'a member whose Premium cannot be read is never sold Premium',
+      () async {
+        // Over the free limit, the membership check failed or still ran: the
+        // app offered Premium to people who already pay for it.
+        final result = await fallbackRepo(
+          50,
+          subscribed: null,
+        ).check(FreemiumQuotaKind.savedGames);
+        expect(result.outcome, FreemiumQuotaOutcome.temporarilyUnavailable);
+        final free = await fallbackRepo(
+          9,
+          subscribed: null,
+        ).check(FreemiumQuotaKind.savedGames);
+        expect(free.isAllowed, isTrue);
+      },
+    );
+
+    test('a check during page load waits for the membership', () async {
+      final membership = _Membership(SubscriptionState(isLoading: true));
+      final container = ProviderContainer(
+        overrides: [subscriptionProvider.overrideWith((_) => membership)],
+      );
+      addTearDown(container.dispose);
+      final premium = container.read(settledPremiumProvider)();
+      membership.now(SubscriptionState(isSubscribed: true));
+      expect(await premium, isTrue);
+
+      membership.now(SubscriptionState(error: 'unreachable'));
+      expect(await container.read(settledPremiumProvider)(), isNull);
+      membership.now(SubscriptionState());
+      expect(await container.read(settledPremiumProvider)(), isFalse);
     });
 
     test('no session is account-required', () async {
