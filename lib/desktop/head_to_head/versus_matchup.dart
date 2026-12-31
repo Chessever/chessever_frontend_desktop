@@ -27,8 +27,14 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 
+final _monthYear = DateFormat('MMM yyyy');
+
 /// From this width the photos stand beside the score instead of over it.
 const double _kSideBySideFrom = 760;
+
+/// The card beside wide photos: as tall as the usual score, so that it does
+/// not grow when the score arrives.
+const double _kWideHeight = 380;
 
 /// The matchup, as on the phone (its versus_matchup.dart): a headline that
 /// says who is ahead, and one card with both players on the colour of their
@@ -105,17 +111,57 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
         query: _narrowing.query,
       ).isNone;
 
+  /// The games counted for every choice on the card, by what else narrows
+  /// them. One walk through the games fills an entry; a click on a choice or
+  /// a photo that arrives adds none.
+  final _facets = <GameFilter, VersusFacets>{};
+  String _facetsQuery = '';
+
+  /// Their past as the lines around the bar tell it, for the games it is of.
+  (List<GamesTourModel>, VersusHistory)? _told;
+
+  @override
+  void didUpdateWidget(VersusMatchup old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.result, widget.result) ||
+        old.a != widget.a ||
+        old.b != widget.b) {
+      _facets.clear();
+      _told = null;
+    }
+  }
+
   /// Their score with [filter] in place of the one that is on.
   VersusScore _scoreWith(GameFilter filter) {
-    final (a, b) = (widget.a, widget.b);
-    if (a == null || b == null) return VersusScore.empty;
-    return widget.result
-            ?.narrowed(
-              VersusPair(a, b),
-              VersusNarrowing(filter: filter, query: _narrowing.query),
-            )
-            .score ??
-        VersusScore.empty;
+    final (a, b, result) = (widget.a, widget.b, widget.result);
+    if (a == null || b == null || result == null) return VersusScore.empty;
+    final query = _narrowing.query;
+    if (query != _facetsQuery || _facets.length > 8) {
+      _facets.clear();
+      _facetsQuery = query;
+    }
+    final rest = filter.copyWith(
+      timeControl: GameTimeControlFilter.all,
+      color: GameColorFilter.all,
+      online: GameOnlineFilter.all,
+      addChess960: false,
+    );
+    final facets =
+        _facets[rest] ??= result.facets(
+          VersusPair(a, b),
+          VersusNarrowing(filter: rest, query: query),
+        );
+    return facets.scoreOf(VersusNarrowing(filter: filter, query: query));
+  }
+
+  VersusHistory _history(VersusPair pair, VersusScore score) {
+    final games = widget.games;
+    if (_told case (final of, final told) when identical(of, games)) {
+      return told;
+    }
+    final told = VersusHistory.of(pair, games, score.counted);
+    _told = (games, told);
+    return told;
   }
 
   /// "classical", or null for every time control.
@@ -158,7 +204,8 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
       final shirt =
           url == null || url.isEmpty
               ? null
-              : ref.watch(shirtColorProvider(url)).valueOrNull;
+              : cachedShirtColor(url) ??
+                  ref.watch(shirtColorProvider(url)).valueOrNull;
       return shirt ?? groundFor(side.id);
     }
 
@@ -272,10 +319,6 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
                 color: colors.panel,
                 borderRadius: BorderRadius.circular(16),
               ),
-              foregroundDecoration: BoxDecoration(
-                border: Border.all(color: colors.divider),
-                borderRadius: BorderRadius.circular(16),
-              ),
               child:
                   wide
                       // The photos are as tall as what stands beside them.
@@ -285,7 +328,7 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
                             padding: EdgeInsets.only(left: photosWide),
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(
-                                minHeight: 320,
+                                minHeight: _kWideHeight,
                                 minWidth: double.infinity,
                               ),
                               child: Padding(
@@ -373,15 +416,21 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
     );
     return SizedBox(
       height: height,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          half(0, widget.a, grounds.$1),
-          SizedBox(
-            width: 2,
-            child: ColoredBox(color: context.chessColors.panel),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              half(0, widget.a, grounds.$1),
+              SizedBox(
+                width: 2,
+                child: ColoredBox(color: context.chessColors.panel),
+              ),
+              half(1, widget.b, grounds.$2),
+            ],
           ),
-          half(1, widget.b, grounds.$2),
+          if (names == null) const Center(child: IgnorePointer(child: _Seam())),
         ],
       ),
     );
@@ -451,18 +500,14 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
     }
     if (widget.loading) {
       return [
-        SizedBox(
-          height: 96,
-          child: Center(
-            child: SizedBox.square(
-              dimension: 20,
-              child: DesktopSpinner(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
-              ),
-            ),
-          ),
+        const _Bar.waiting(),
+        // The place of the usual five lines and the choices under them, so
+        // the games below hold still.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
+          child: VersusSplitPlaceholder(touch: widget.touch),
         ),
+        SizedBox(height: _Action.heightOf(widget.touch)),
       ];
     }
     final result = widget.result;
@@ -481,7 +526,28 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
         ),
       if (choices != null) choices,
     ];
+    final every =
+        (_narrowing.chess960
+                ? result.score.total
+                : result.score.total.without(result.score.chess960))
+            .games;
     if (total.games == 0) {
+      // They have met, and what is chosen leaves none of it: the bar keeps
+      // its height, so the lines under the pointer stay where they are.
+      if (every > 0 &&
+          !_narrowing.isNone &&
+          (narrowed || widget.games.isEmpty)) {
+        return [
+          _Bar(
+            tally: const VersusTally(),
+            top: '0 of their $every games',
+            foot: '',
+            left: left,
+            right: right,
+          ),
+          if (under.isEmpty) const SizedBox(height: 6) else ...under,
+        ];
+      }
       if (narrowed) return const [];
       // What is chosen has left nothing: only the way back.
       if (_onlyChess960 || widget.games.isEmpty && under.isNotEmpty) {
@@ -491,31 +557,9 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
     }
 
     final expected = versusExpected(a.rating ?? 0, b.rating ?? 0);
-    if (total.games == 0 && expected == null) {
-      return [
-        SizedBox(
-          height: 72,
-          child: Center(
-            child: Text(
-              widget.games.isEmpty
-                  ? 'No games on ChessEver yet'
-                  : 'Their first game is not over yet',
-              style: TextStyle(
-                fontSize: 14,
-                color: context.chessColors.secondary,
-              ),
-            ),
-          ),
-        ),
-      ];
-    }
-    final history = VersusHistory.of(VersusPair(a, b), widget.games);
+    final history = _history(VersusPair(a, b), score);
     final last = history.last;
-    final every =
-        (_narrowing.chess960
-                ? result.score.total
-                : result.score.total.without(result.score.chess960))
-            .games;
+    final waiting = widget.games.isNotEmpty;
     return [
       _Bar(
         tally: total,
@@ -531,15 +575,23 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
                   online: _online,
                   some: _aWhite != null,
                 )
-                : 'What the ratings expect:',
+                : waiting
+                ? 'Their first '
+                    '${versusGamesOf(1, format: _format, online: _online)} '
+                    'is not over yet'
+                : expected != null
+                ? 'What the ratings expect:'
+                : 'No games on ChessEver yet',
         foot:
             total.games == 0
-                ? '${a.rating} against ${b.rating}'
+                ? expected == null
+                    ? ''
+                    : '${a.rating} against ${b.rating}'
                 : last == null
                 ? ''
                 : 'Last time '
                     '${last.points == .5 ? 'a draw' : '${last.points == 1 ? names.$1 : names.$2} won'}, '
-                    '${DateFormat('MMM yyyy').format(last.day)}',
+                    '${_monthYear.format(last.day)}',
         left: left,
         right: right,
       ),
@@ -584,6 +636,7 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
         id: time.name,
         label: time.displayText,
         tally: tally ?? const VersusTally(),
+        every: all.byPool[pool],
         time: time,
         on: on,
         onTap:
@@ -595,12 +648,17 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
       );
     }
 
-    VersusSplitRow colorRow(GameColorFilter color, VersusTally tally) {
+    VersusSplitRow colorRow(
+      GameColorFilter color,
+      VersusTally every,
+      VersusTally tally,
+    ) {
       final on = color == _filter.color;
       return VersusSplitRow(
         id: color.name,
         label: '$a as ${color.displayText}',
         tally: tally,
+        every: every,
         white: color == GameColorFilter.white,
         on: on,
         onTap:
@@ -618,11 +676,17 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
           if (time == _filter.timeControl || all.byPool.containsKey(pool))
             timeRow(pool, time),
         if (chess960 != null)
-          VersusSplitRow(id: 'chess960', label: 'Chess960', tally: chess960),
+          VersusSplitRow(
+            id: 'chess960',
+            label: 'Chess960',
+            tally: chess960,
+            every: all.byPool['freestyle'],
+          ),
       ],
       [
         for (final (color, any, tally) in played)
-          if (color == _filter.color || any.games > 0) colorRow(color, tally),
+          if (color == _filter.color || any.games > 0)
+            colorRow(color, any, tally),
       ],
     ];
   }
@@ -702,7 +766,8 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
 }
 
 /// How often two players met and who won: each side's ground is their share
-/// of all the points. With [expected], what the ratings give the left side.
+/// of all the points, with a thin gap between them. With [expected], what the
+/// ratings give the left side; with neither, only the line over it.
 class _Bar extends StatelessWidget {
   const _Bar({
     required this.tally,
@@ -711,8 +776,19 @@ class _Bar extends StatelessWidget {
     required this.left,
     required this.right,
     this.expected,
-  });
+  }) : waiting = false;
 
+  /// The bar's place while the score is on its way.
+  const _Bar.waiting()
+    : waiting = true,
+      tally = const VersusTally(),
+      top = '',
+      foot = '',
+      left = const Color(0x00000000),
+      right = const Color(0x00000000),
+      expected = null;
+
+  final bool waiting;
   final VersusTally tally;
   final double? expected;
   final String top;
@@ -724,6 +800,7 @@ class _Bar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.chessColors;
     final odds = expected;
+    final none = tally.games == 0 && odds == null;
     final share = odds ?? tally.aPoints / math.max(1, tally.games);
     final percent = (share * 100).round();
     final shown = share.clamp(.24, .76);
@@ -761,7 +838,11 @@ class _Bar extends StatelessWidget {
     return Semantics(
       container: true,
       label:
-          odds == null
+          waiting
+              ? 'Loading their score'
+              : none
+              ? top
+              : odds == null
               ? '$top. ${tally.aWins} wins, ${tally.draws} draws, '
                   '${tally.bWins} losses. $foot'
               : '$top $percent%, ${100 - percent}%',
@@ -784,66 +865,74 @@ class _Bar extends StatelessWidget {
           ),
           SizedBox(
             height: 40,
-            child: LayoutBuilder(
-              builder:
-                  (context, box) => Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ColoredBox(color: lifted(right)),
-                      AnimatedPositioned(
-                        duration: duration,
-                        curve: curve,
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: box.maxWidth * shown,
-                        child: ColoredBox(color: lifted(left)),
-                      ),
-                      AnimatedPositioned(
-                        duration: duration,
-                        curve: curve,
-                        left: box.maxWidth * shown - 1.5,
-                        top: 0,
-                        bottom: 0,
-                        width: 3,
-                        child: const ColoredBox(color: kPrimaryColor),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        child: Row(
-                          children: [
-                            number(tally.aWins, percent),
-                            // Between the numbers, near the line, never over
-                            // either.
-                            Expanded(
-                              child:
-                                  tally.draws == 0
-                                      ? const SizedBox.shrink()
-                                      : Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                        ),
-                                        child: AnimatedAlign(
-                                          duration: duration,
-                                          curve: curve,
-                                          alignment: Alignment(
-                                            ((share - .5) * 3).clamp(-1, 1),
-                                            0,
-                                          ),
-                                          child: FittedBox(
-                                            fit: BoxFit.scaleDown,
-                                            child: _Draws(tally.draws),
-                                          ),
-                                        ),
-                                      ),
-                            ),
-                            number(tally.bWins, 100 - percent),
-                          ],
+            child:
+                waiting
+                    ? Center(
+                      child: SizedBox.square(
+                        dimension: 20,
+                        child: DesktopSpinner(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation(colors.secondary),
                         ),
                       ),
-                    ],
-                  ),
-            ),
+                    )
+                    : none
+                    ? ColoredBox(color: colors.hover.withValues(alpha: .5))
+                    : Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // Painted and not laid out while it moves.
+                        RepaintBoundary(
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(end: shown),
+                            duration: duration,
+                            curve: curve,
+                            builder:
+                                (context, at, _) => CustomPaint(
+                                  painter: _BarPainter(
+                                    share: at,
+                                    left: lifted(left),
+                                    right: lifted(right),
+                                    gap: colors.panel,
+                                  ),
+                                ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: Row(
+                            children: [
+                              number(tally.aWins, percent),
+                              // Between the numbers, near the gap, never over
+                              // either number.
+                              Expanded(
+                                child:
+                                    tally.draws == 0
+                                        ? const SizedBox.shrink()
+                                        : Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                          ),
+                                          child: AnimatedAlign(
+                                            duration: duration,
+                                            curve: curve,
+                                            alignment: Alignment(
+                                              ((share - .5) * 3).clamp(-1, 1),
+                                              0,
+                                            ),
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: _Draws(tally.draws),
+                                            ),
+                                          ),
+                                        ),
+                              ),
+                              number(tally.bWins, 100 - percent),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 6, 14, 7),
@@ -858,6 +947,60 @@ class _Bar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Each side's ground up to its share, and the gap between them.
+class _BarPainter extends CustomPainter {
+  const _BarPainter({
+    required this.share,
+    required this.left,
+    required this.right,
+    required this.gap,
+  });
+
+  final double share;
+  final Color left;
+  final Color right;
+  final Color gap;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final at = size.width * share;
+    canvas
+      ..drawRect(Offset.zero & size, Paint()..color = right)
+      ..drawRect(Rect.fromLTWH(0, 0, at, size.height), Paint()..color = left)
+      ..drawRect(
+        Rect.fromLTWH(at - 1, 0, 2, size.height),
+        Paint()..color = gap,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_BarPainter old) =>
+      old.share != share ||
+      old.left != left ||
+      old.right != right ||
+      old.gap != gap;
+}
+
+/// "vs" on the seam, until both sides are picked.
+class _Seam extends StatelessWidget {
+  const _Seam();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 40,
+    height: 40,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: context.chessColors.background,
+      shape: BoxShape.circle,
+    ),
+    child: Text(
+      'vs',
+      style: TextStyle(fontSize: 14, color: context.chessColors.secondary),
+    ),
+  );
 }
 
 class _Draws extends StatelessWidget {
@@ -1224,6 +1367,8 @@ class _Action extends StatefulWidget {
     this.said,
   });
 
+  static double heightOf(bool touch) => touch ? 44 : 34;
+
   final String label;
   final String? said;
   final bool touch;
@@ -1247,7 +1392,7 @@ class _ActionState extends State<_Action> {
       onPress: widget.onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
-        height: widget.touch ? 44 : 34,
+        height: _Action.heightOf(widget.touch),
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           color: context.chessColors.hover.withValues(alpha: _hovered ? 1 : 0),

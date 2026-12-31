@@ -79,6 +79,7 @@ bool phonePaneHasFloatingSearch(TabKind? kind) =>
     kind == TabKind.rankings || kind == TabKind.playerProfile;
 
 bool _eventDock(TabKind? kind) =>
+    kind == TabKind.headToHead ||
     kind == TabKind.events ||
     kind == TabKind.eventDetail ||
     kind == TabKind.tournamentDetail;

@@ -10,51 +10,121 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 // The phone's lib/screens/head_to_head/shirt_color.dart; keep the two in step.
 
+const _maxShirtColorEntries = 200;
+final _shirtColorCache = <String, Color>{};
+
+/// The photos being read, by [_colorCacheKey]: both sizes of one portrait, or
+/// the same player on two pages, are downloaded and read once.
+final _inFlight = <String, _ShirtReading>{};
+
+String _colorCacheKey(String url) => url.split('?').first;
+
+/// The colour of [url]'s shirt when it was read before, on this very frame:
+/// a player seen again stands on their own ground at once.
+Color? cachedShirtColor(String url) {
+  final key = _colorCacheKey(url);
+  final color = _shirtColorCache.remove(key);
+  // Back at the end: the colours used last are the last to go.
+  if (color != null) _shirtColorCache[key] = color;
+  return color;
+}
+
 /// The ground behind a player's photo: the main colour of their shirt, so
 /// a photo that ends goes on in its own colour. Null until it is known.
 final shirtColorProvider = FutureProvider.autoDispose.family<Color?, String>((
   ref,
   url,
-) async {
-  final image = await _small(
-    CachedNetworkImageProvider(
-      url,
-      // The other way gives an image whose pixels a browser will not read.
-      imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
-    ),
-  );
-  if (image == null) return null;
-  try {
-    final bytes = await image.toByteData();
-    if (bytes == null) return null;
-    ref.keepAlive();
-    return shirtColor(bytes.buffer.asUint8List(), image.width, image.height);
-  } finally {
-    image.dispose();
-  }
+) {
+  final cached = cachedShirtColor(url);
+  if (cached != null) return cached;
+  final reading = _inFlight[_colorCacheKey(url)] ??= _ShirtReading(url);
+  reading.join();
+  ref.onDispose(reading.leave);
+  return reading.color;
 });
 
-Future<ui.Image?> _small(ImageProvider provider) {
-  final done = Completer<ui.Image?>();
-  final stream = ResizeImage(
-    provider,
-    width: 24,
-    height: 30,
-  ).resolve(ImageConfiguration.empty);
-  late final ImageStreamListener listener;
-  listener = ImageStreamListener(
-    (info, _) {
-      if (!done.isCompleted) done.complete(info.image.clone());
+/// One portrait on its way to a colour. It stops waiting for its picture once
+/// nobody wants it any more.
+class _ShirtReading {
+  _ShirtReading(String url) : _key = _colorCacheKey(url) {
+    color = _read(url);
+  }
+
+  final String _key;
+  late final Future<Color?> color;
+  int _wanted = 0;
+  VoidCallback? _stop;
+
+  void join() => _wanted++;
+
+  void leave() {
+    _wanted--;
+    if (_wanted <= 0) _stop?.call();
+  }
+
+  Future<Color?> _read(String url) async {
+    try {
+      final image = await _small(
+        CachedNetworkImageProvider(
+          url,
+          // The other way gives an image whose pixels a browser will not read.
+          imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
+        ),
+      );
+      if (image == null) return null;
+      try {
+        final bytes = await image.toByteData();
+        if (bytes == null) return null;
+        final color = shirtColor(
+          bytes.buffer.asUint8List(),
+          image.width,
+          image.height,
+        );
+        _shirtColorCache.remove(_key);
+        if (_shirtColorCache.length >= _maxShirtColorEntries) {
+          _shirtColorCache.remove(_shirtColorCache.keys.first);
+        }
+        _shirtColorCache[_key] = color;
+        return color;
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      _forget();
+    }
+  }
+
+  void _forget() {
+    if (identical(_inFlight[_key], this)) _inFlight.remove(_key);
+  }
+
+  Future<ui.Image?> _small(ImageProvider provider) {
+    final done = Completer<ui.Image?>();
+    final stream = ResizeImage(
+      provider,
+      width: 24,
+      height: 30,
+    ).resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    void finish(ui.Image? image) {
+      _stop = null;
+      stream.removeListener(listener);
+      if (!done.isCompleted) done.complete(image);
+    }
+
+    listener = ImageStreamListener((info, _) {
+      final image = done.isCompleted ? null : info.image.clone();
       info.dispose();
-      stream.removeListener(listener);
-    },
-    onError: (_, _) {
-      if (!done.isCompleted) done.complete(null);
-      stream.removeListener(listener);
-    },
-  );
-  stream.addListener(listener);
-  return done.future;
+      finish(image);
+    }, onError: (_, _) => finish(null));
+    _stop = () {
+      // Whoever asks next starts a reading of their own.
+      _forget();
+      finish(null);
+    };
+    stream.addListener(listener);
+    return done.future;
+  }
 }
 
 /// The strongest colour in the lower part of a portrait, skin and near-white

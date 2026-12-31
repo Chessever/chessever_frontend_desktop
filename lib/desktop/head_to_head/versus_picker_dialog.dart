@@ -14,7 +14,6 @@ import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/player_search_failed_notice.dart';
 import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 
 /// The strongest active players, offered before the reader types. Read once
@@ -57,42 +56,28 @@ const _starterPlayers = [
   ),
 ];
 
-/// Every FIDE federation, by name, with the historical ones archives still
-/// carry (the Soviet Union).
-List<VersusSide> versusCountries() {
-  return [
-    for (final code in {
-      ...CountryUtils.fideCodeToCountryName.keys,
-      ...VersusSide.historicalFederations.keys,
-    })
-      VersusSide.country(code),
-  ]..sort((a, b) => a.name.compareTo(b.name));
-}
-
-/// Asks for one side of a [kind] matchup: a player found by name, or a
-/// federation. Null when the reader closes the dialog. [exclude] is the
-/// other side, which cannot be picked again; [current] is marked.
+/// Asks for one side of a matchup: a player found by name. Null when the
+/// reader closes the dialog. [exclude] is the other side, which cannot be
+/// picked again; [current] is marked.
 Future<VersusSide?> showVersusSidePicker(
   BuildContext context, {
-  required VersusKind kind,
   VersusSide? current,
   VersusSide? exclude,
 }) {
-  final players = kind == VersusKind.players;
   return showGeneralDialog<VersusSide>(
     context: context,
     barrierDismissible: true,
-    barrierLabel: players ? 'Choose a player' : 'Choose a country',
+    barrierLabel: 'Choose a player',
     barrierColor: Colors.black.withValues(alpha: 0.55),
     transitionDuration: const Duration(milliseconds: 150),
     pageBuilder:
         (ctx, _, _) => FTheme(
           data: ctx.chessColors.forui,
-          child: Center(
-            child: _VersusPickerDialog(
-              kind: kind,
-              current: current,
-              exclude: exclude,
+          // Clear of a phone's edges and of its keyboard.
+          child: Padding(
+            padding: const EdgeInsets.all(16) + MediaQuery.viewInsetsOf(ctx),
+            child: Center(
+              child: _VersusPickerDialog(current: current, exclude: exclude),
             ),
           ),
         ),
@@ -113,13 +98,8 @@ Future<VersusSide?> showVersusSidePicker(
 }
 
 class _VersusPickerDialog extends ConsumerStatefulWidget {
-  const _VersusPickerDialog({
-    required this.kind,
-    required this.current,
-    required this.exclude,
-  });
+  const _VersusPickerDialog({required this.current, required this.exclude});
 
-  final VersusKind kind;
   final VersusSide? current;
   final VersusSide? exclude;
 
@@ -132,8 +112,6 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
   final TextEditingController _field = TextEditingController();
   final ScrollController _scroll = DesktopScrollController();
   late final FocusNode _fieldFocus = FocusNode(onKeyEvent: _onFieldKey);
-  late final List<VersusSide> _countries =
-      widget.kind == VersusKind.countries ? versusCountries() : const [];
   Timer? _debounce;
   String _query = '';
 
@@ -148,8 +126,6 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
   List<_PickerEntry> _rows = const [];
   int _highlight = 0;
 
-  bool get _isPlayers => widget.kind == VersusKind.players;
-
   @override
   void dispose() {
     _debounce?.cancel();
@@ -163,10 +139,6 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
     final query = value.trim();
     if (query == _query) return;
     _highlight = 0;
-    if (!_isPlayers) {
-      setState(() => _query = query);
-      return;
-    }
     _debounce?.cancel();
     final id = ++_searchId;
     setState(() {
@@ -243,8 +215,16 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
     _scroll.jumpTo(target.clamp(0, position.maxScrollExtent));
   }
 
+  /// Enter picks the marked row. Before the search has answered there is none:
+  /// it asks at once instead of picking from the list of the last words.
   void _pickHighlighted() {
-    if (_highlight < _rows.length) _pick(_rows[_highlight].side);
+    if (_highlight < _rows.length) return _pick(_rows[_highlight].side);
+    if (_debounce?.isActive ?? false) {
+      _debounce!.cancel();
+      unawaited(_searchPlayers(_query, _searchId));
+    }
+    // Submitting lets go of the field.
+    _fieldFocus.requestFocus();
   }
 
   @override
@@ -275,7 +255,7 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
                   children: [
                     Expanded(
                       child: Text(
-                        _isPlayers ? 'Choose a player' : 'Choose a country',
+                        'Choose a player',
                         style: TextStyle(
                           color: context.chessColors.foreground,
                           fontSize: 15,
@@ -296,16 +276,16 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
                 child: FTextField(
-                  key: ValueKey('versus_picker_search_${widget.kind.name}'),
+                  key: const ValueKey('versus_picker_search'),
                   controller: _field,
                   autofocus: true,
                   focusNode: _fieldFocus,
-                  hint: _isPlayers ? 'Search players' : 'Search countries',
+                  hint: 'Search players',
                   onChange: _onChanged,
                   onSubmit: (_) => _pickHighlighted(),
                 ),
               ),
-              Expanded(child: _isPlayers ? _playerList() : _countryList()),
+              Expanded(child: _playerList()),
             ],
           ),
         ),
@@ -318,6 +298,7 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
     final suggestions = top == null || top.isEmpty ? _starterPlayers : top;
     final players = _query.isEmpty ? suggestions : _found;
     if (players == null) {
+      _rows = const [];
       return Center(
         child: SizedBox.square(
           dimension: 20,
@@ -342,7 +323,15 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
             trailing: p.rating != null && p.rating! > 0 ? '${p.rating}' : null,
           ),
     ];
-    if (!_failed) return _list(rows, empty: 'No player found for "$_query"');
+    if (!_failed) {
+      return _list(
+        rows,
+        empty:
+            players.isEmpty
+                ? 'No player found for "$_query"'
+                : '${widget.exclude!.name} is already on the other side',
+      );
+    }
     return Column(
       children: [
         PlayerSearchFailedNotice(
@@ -352,19 +341,6 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
         Expanded(child: _list(rows, empty: '')),
       ],
     );
-  }
-
-  Widget _countryList() {
-    final query = _query.toLowerCase();
-    final rows = [
-      for (final c in _countries)
-        if (c.id != widget.exclude?.id &&
-            (query.isEmpty ||
-                c.name.toLowerCase().contains(query) ||
-                c.id.toLowerCase() == query))
-          _PickerEntry(c, trailing: c.id),
-    ];
-    return _list(rows, empty: 'No country found for "$_query"');
   }
 
   Widget _list(List<_PickerEntry> rows, {required String empty}) {
@@ -380,7 +356,7 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
         final row = rows[index];
         final side = row.side;
         return _PickerRow(
-          key: ValueKey('versus_pick_${side.kind.name}_${side.id}'),
+          key: ValueKey('versus_pick_${side.id}'),
           federation: side.federation,
           title: side.label,
           trailing: row.trailing,

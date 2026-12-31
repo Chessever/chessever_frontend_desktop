@@ -16,13 +16,13 @@ import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/head_to_head/versus_words.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
-import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
@@ -38,16 +38,9 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 
-/// Distance from the end at which the next country page is asked for.
-const double _kLoadAheadExtent = 900;
-
 /// Below this pane width the toolbar takes two rows and the matchup sides
 /// shrink their portraits.
 const double _kNarrowBelow = 720;
-
-/// Players only, as on the phone: scores of countries miss too many games to
-/// be shown. The country half of the models and the reads has no way in.
-const VersusKind _kKind = VersusKind.players;
 
 /// What reading a matchup asks of the access policy.
 const DesktopAccessContext kHeadToHeadAccessContext = DesktopAccessContext(
@@ -83,7 +76,17 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
   int _columns = 1;
   bool _opening = false;
   bool _asking = false;
-  bool _loadCheckScheduled = false;
+
+  /// The last matchup as its search and filters left it: the page builds
+  /// again for a photo, the layout or the lock.
+  ({
+    VersusResult result,
+    VersusPair pair,
+    GameFilter filter,
+    String query,
+    ({VersusScore score, List<GamesTourModel> games}) narrowed,
+  })?
+  _shown;
 
   @override
   String get liveCardsPauseReason => 'desktop_head_to_head_${widget.tabId}';
@@ -92,54 +95,68 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
   void initState() {
     super.initState();
     ref.read(versusVisitProvider);
-    _scroll
-      ..addListener(markLiveCardsScrolling)
-      ..addListener(_scheduleLoadCheck);
+    _scroll.addListener(markLiveCardsScrolling);
   }
 
   @override
   void dispose() {
     _scroll
       ..removeListener(markLiveCardsScrolling)
-      ..removeListener(_scheduleLoadCheck)
       ..dispose();
     _search.dispose();
     super.dispose();
   }
 
-  VersusPair? _pairOf(VersusKind kind) {
-    final a = ref.read(versusSideProvider((kind, 0)));
-    final b = ref.read(versusSideProvider((kind, 1)));
-    return a != null && b != null ? VersusPair(a, b) : null;
-  }
+  StateController<VersusSide?> _side(int slot) =>
+      ref.read(versusSideProvider(slot).notifier);
 
-  Future<void> _pick(VersusKind kind, int slot) async {
-    final current = ref.read(versusSideProvider((kind, slot)));
-    final other = ref.read(versusSideProvider((kind, 1 - slot)));
+  Future<void> _pick(int slot) async {
     final side = await showVersusSidePicker(
       context,
-      kind: kind,
-      current: current,
-      exclude: other,
+      current: _side(slot).state,
+      exclude: _side(1 - slot).state,
     );
     if (side == null || !mounted) return;
-    ref.read(versusSideProvider((kind, slot)).notifier).state = side;
+    _side(slot).state = side;
     _jumpToTop();
     // The second side completes the pair: ask for Premium at once.
-    if (_pairOf(kind) != null && !_allowed) await _unlock();
+    if (_side(1 - slot).state != null && !_allowed) await _unlock();
   }
 
-  void _swap(VersusKind kind) {
-    final a = ref.read(versusSideProvider((kind, 0)));
-    final b = ref.read(versusSideProvider((kind, 1)));
-    ref.read(versusSideProvider((kind, 0)).notifier).state = b;
-    ref.read(versusSideProvider((kind, 1)).notifier).state = a;
+  void _swap() {
+    final a = _side(0).state;
+    _side(0).state = _side(1).state;
+    _side(1).state = a;
   }
 
-  void _reset(VersusKind kind) {
+  void _reset() {
     _search.clear();
-    ref.read(versusVisitProvider).reset(kind);
+    ref.read(versusVisitProvider).reset();
     _jumpToTop();
+  }
+
+  ({VersusScore score, List<GamesTourModel> games})? _narrowed(
+    VersusResult? loaded,
+    VersusPair? pair,
+    VersusNarrowing narrowing,
+  ) {
+    if (loaded == null || pair == null) return null;
+    if (_shown case final shown?
+        when identical(shown.result, loaded) &&
+            shown.pair == pair &&
+            shown.filter == narrowing.filter &&
+            shown.query == narrowing.query) {
+      return shown.narrowed;
+    }
+    final narrowed = loaded.narrowed(pair, narrowing);
+    _shown = (
+      result: loaded,
+      pair: pair,
+      filter: narrowing.filter,
+      query: narrowing.query,
+      narrowed: narrowed,
+    );
+    return narrowed;
   }
 
   bool get _allowed =>
@@ -198,41 +215,11 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
     _jumpToTop();
   }
 
-  void _refresh(VersusPair pair) {
-    if (pair.a.kind == VersusKind.countries) {
-      ref.invalidate(versusCountryBroadcastProvider(pair));
-    }
-    ref.invalidate(versusResultProvider(pair));
-  }
+  void _refresh(VersusPair pair) => invalidateVersusResult(ref, pair);
 
   void _jumpToTop() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
-    });
-  }
-
-  /// Asks for the next country page once the reader nears the end.
-  void _scheduleLoadCheck() {
-    if (_loadCheckScheduled) return;
-    _loadCheckScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadCheckScheduled = false;
-      if (!mounted || !_allowed) return;
-      final pair = _pairOf(_kKind);
-      if (pair == null) return;
-      final result = ref.read(versusResultProvider(pair)).valueOrNull;
-      if (result == null || !result.hasMore) return;
-      final nearEnd =
-          !_scroll.hasClients ||
-          _scroll.position.extentAfter <= _kLoadAheadExtent;
-      if (nearEnd) {
-        unawaited(
-          ref
-              .read(versusResultProvider(pair).notifier)
-              .loadMore()
-              .catchError((Object _) {}),
-        );
-      }
     });
   }
 
@@ -267,9 +254,8 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
     ref.listen(versusQueryProvider, (_, query) {
       if (query.isEmpty && _search.text.trim().isNotEmpty) _search.clear();
     });
-    const kind = _kKind;
-    final a = ref.watch(versusSideProvider((kind, 0)));
-    final b = ref.watch(versusSideProvider((kind, 1)));
+    final a = ref.watch(versusSideProvider(0));
+    final b = ref.watch(versusSideProvider(1));
     final pair = a != null && b != null ? VersusPair(a, b) : null;
     final access = ref.watch(
       desktopAccessDecisionProvider(kHeadToHeadAccessContext),
@@ -284,12 +270,11 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
     final result =
         pair == null || !allowed ? null : ref.watch(versusResultProvider(pair));
     final loaded = result?.valueOrNull;
-    final shown = loaded?.narrowed(pair!, narrowing);
+    final shown = _narrowed(loaded, pair, narrowing);
     final layout = ref.watch(gamesListViewModeProvider).desktopLayout;
     final active = ref.watch(
       desktopTabsProvider.select((tabs) => tabs.activeId == widget.tabId),
     );
-    if (loaded?.hasMore ?? false) _scheduleLoadCheck();
 
     return ColoredBox(
       color: context.chessColors.background,
@@ -299,90 +284,84 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
           // The toolbar's own gutter, so every edge lines up.
           final gutter = narrow ? 12.0 : PageGrid.gutter;
           final games = shown?.games ?? const <GamesTourModel>[];
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Toolbar(
-                width: constraints.maxWidth,
-                onReset: a == null && b == null ? null : () => _reset(kind),
-                search: _search,
-                onSearch: _searchFor,
-                onClearSearch: () {
-                  _search.clear();
-                  _searchFor('');
-                },
-                filter: filter,
-                onFilters: _showFilters,
-                onRefresh:
-                    pair == null || !allowed ? null : () => _refresh(pair),
-              ),
-              Expanded(
-                child: DesktopGameKeyboardFocus(
-                  scopeId:
-                      'head-to-head-${widget.tabId}-${kind.name}-${pair?.a.id}-${pair?.b.id}',
-                  games: games,
-                  scrollController: _scroll,
-                  resolveColumnCount: () => _columns,
-                  // The score comes first; the games start under it.
-                  ensureInitialSelectionVisible: false,
-                  onActivateGame:
-                      (game) => unawaited(_open(game, games, pair!)),
-                  builder: (context, selectedId, select, keyFor) {
-                    return CustomScrollView(
-                      controller: _scroll,
-                      physics: const DesktopScrollPhysics(),
-                      slivers: [
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 16),
-                            child: VersusMatchup(
-                              a: a,
-                              b: b,
-                              result: loaded,
-                              score: shown?.score,
-                              games: games,
-                              narrowing: narrowing,
-                              onFilter: _setFilter,
-                              onClearNarrowing: _clearNarrowing,
-                              loading:
-                                  pair != null &&
-                                  (checking ||
-                                      (allowed &&
-                                          result!.isLoading &&
-                                          loaded == null)),
-                              locked: pair != null && !allowed && !checking,
-                              touch: isCompactWebLayout(context),
-                              onUnlock: () => unawaited(_unlock()),
-                              onPick: (slot) => unawaited(_pick(kind, slot)),
-                              onSwap:
-                                  a == null && b == null
-                                      ? null
-                                      : () => _swap(kind),
-                            ),
-                          ),
-                        ),
-                        ..._body(
-                          kind: kind,
-                          pair: pair,
-                          allowed: allowed,
-                          checking: checking,
-                          result: result,
-                          shownGames: games,
+          final phone = isCompactWebLayout(context);
+          // On the phone-width site it slides away while the games scroll and
+          // returns on a quick swipe back, as on the pages of an event.
+          return CollapsingHeaderLayout.wrap(
+            phone: phone,
+            resetKey: pair,
+            header: _Toolbar(
+              width: constraints.maxWidth,
+              onReset: a == null && b == null ? null : _reset,
+              search: _search,
+              onSearch: _searchFor,
+              onClearSearch: () {
+                _search.clear();
+                _searchFor('');
+              },
+              filter: filter,
+              onFilters: _showFilters,
+              onRefresh: pair == null || !allowed ? null : () => _refresh(pair),
+            ),
+            body: DesktopGameKeyboardFocus(
+              scopeId:
+                  'head-to-head-${widget.tabId}-${pair?.a.id}-${pair?.b.id}',
+              games: games,
+              scrollController: _scroll,
+              resolveColumnCount: () => _columns,
+              // The score comes first; the games start under it.
+              ensureInitialSelectionVisible: false,
+              onActivateGame: (game) => unawaited(_open(game, games, pair!)),
+              builder: (context, selectedId, select, keyFor) {
+                return CustomScrollView(
+                  controller: _scroll,
+                  physics: const DesktopScrollPhysics(),
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 16),
+                        child: VersusMatchup(
+                          a: a,
+                          b: b,
+                          result: loaded,
+                          score: shown?.score,
+                          games: games,
                           narrowing: narrowing,
-                          layout: layout,
-                          active: active,
-                          selectedId: selectedId,
-                          select: select,
-                          keyFor: keyFor,
-                          gutter: gutter,
+                          onFilter: _setFilter,
+                          onClearNarrowing: _clearNarrowing,
+                          loading:
+                              pair != null &&
+                              (checking ||
+                                  (allowed &&
+                                      result!.isLoading &&
+                                      loaded == null)),
+                          locked: pair != null && !allowed && !checking,
+                          touch: phone,
+                          onUnlock: () => unawaited(_unlock()),
+                          onPick: (slot) => unawaited(_pick(slot)),
+                          onSwap: a == null && b == null ? null : _swap,
                         ),
-                        const SliverToBoxAdapter(child: SizedBox(height: 28)),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ],
+                      ),
+                    ),
+                    ..._body(
+                      pair: pair,
+                      allowed: allowed,
+                      checking: checking,
+                      result: result,
+                      shownGames: games,
+                      narrowing: narrowing,
+                      layout: layout,
+                      active: active,
+                      selectedId: selectedId,
+                      select: select,
+                      keyFor: keyFor,
+                      gutter: gutter,
+                    ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 28)),
+                  ],
+                );
+              },
+            ),
           );
         },
       ),
@@ -390,7 +369,6 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
   }
 
   List<Widget> _body({
-    required VersusKind kind,
     required VersusPair? pair,
     required bool allowed,
     required bool checking,
@@ -426,13 +404,11 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
 
     final slivers = <Widget>[];
     final loaded = result!.valueOrNull;
-    final missing = loaded?.missingCountrySource;
-    if (missing != null) {
+    if (loaded?.incomplete ?? false) {
       slivers.add(
         message(
-          missing == MissingCountrySource.archive
-              ? 'Showing broadcast games. The archive is unavailable.'
-              : 'Showing archive games. Broadcasts are unavailable.',
+          'Some of their games did not load',
+          body: 'The score is of the games shown here.',
           action: 'Retry',
           onAction: () => _refresh(pair),
         ),
@@ -488,9 +464,6 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
             },
           ),
         );
-        if (value.hasMore) {
-          slivers.add(const SliverToBoxAdapter(child: _Spinner()));
-        }
       case AsyncError():
         slivers.add(
           message(
@@ -501,7 +474,8 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
           ),
         );
       default:
-        slivers.add(const SliverToBoxAdapter(child: _Spinner()));
+        // The card itself says that the score is loading.
+        break;
     }
     return slivers;
   }
@@ -620,26 +594,6 @@ class _Toolbar extends StatelessWidget {
           const SizedBox(width: 8),
           ...layout,
         ],
-      ),
-    );
-  }
-}
-
-class _Spinner extends StatelessWidget {
-  const _Spinner();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: SizedBox.square(
-          dimension: 20,
-          child: DesktopSpinner(
-            strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
-          ),
-        ),
       ),
     );
   }

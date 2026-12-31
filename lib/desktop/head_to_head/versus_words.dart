@@ -136,12 +136,17 @@ String versusMetText(
 class VersusHistory {
   const VersusHistory({this.since, this.last});
 
-  factory VersusHistory.of(VersusPair pair, List<GamesTourModel> games) {
+  /// Over the games of [counted]: a forfeit is no last time.
+  factory VersusHistory.of(
+    VersusPair pair,
+    List<GamesTourModel> games,
+    Set<String> counted,
+  ) {
     DateTime? since;
     ({DateTime day, double points})? last;
     for (final game in games) {
-      if (!game.gameStatus.isFinished) continue;
-      final day = game.dateStart ?? game.gameDay ?? game.lastMoveTime;
+      if (!counted.contains(game.gameId)) continue;
+      final day = versusPlayedOn(game);
       if (day == null) continue;
       if (since == null || day.isBefore(since)) since = day;
       if (last == null || day.isAfter(last.day)) {

@@ -7,12 +7,18 @@ import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 
+/// Time control and colour stand apart.
+const double _kGroupGap = 14;
+
+double _lineHeight(bool touch) => touch ? 40 : 34;
+
 /// One line of [VersusSplit]: the score of one kind of game.
 class VersusSplitRow {
   const VersusSplitRow({
     required this.id,
     required this.label,
     required this.tally,
+    this.every,
     this.time,
     this.white,
     this.on = false,
@@ -22,6 +28,10 @@ class VersusSplitRow {
   final String id;
   final String label;
   final VersusTally tally;
+
+  /// The same games with nothing chosen, [tally] without it. The names are
+  /// lined up by these, so a choice does not move them sideways.
+  final VersusTally? every;
 
   /// The time control this is the score of, for its mark.
   final GameTimeControlFilter? time;
@@ -63,7 +73,10 @@ class VersusSplit extends StatelessWidget {
     var words = 0.0;
     for (final row in groups.expand((rows) => rows)) {
       final painter = TextPainter(
-        text: TextSpan(text: '${row.label}${_draws(row.tally)}', style: style),
+        text: TextSpan(
+          text: '${row.label}${_draws(row.every ?? row.tally)}',
+          style: style,
+        ),
         textDirection: TextDirection.ltr,
         textScaler: MediaQuery.textScalerOf(context),
         maxLines: 1,
@@ -75,18 +88,42 @@ class VersusSplit extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final (i, rows) in groups.indexed) ...[
-          if (i > 0) const SizedBox(height: 6),
+          if (i > 0) const SizedBox(height: _kGroupGap),
           for (final row in rows)
             _Line(
               key: ValueKey('versus_split_${row.id}'),
               row: row,
               words: words.ceilToDouble(),
-              height: touch ? 40 : 34,
+              height: _lineHeight(touch),
             ),
         ],
       ],
     );
   }
+}
+
+/// The room of the usual five lines while the score loads.
+class VersusSplitPlaceholder extends StatelessWidget {
+  const VersusSplitPlaceholder({super.key, required this.touch});
+
+  final bool touch;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (var i = 0; i < 5; i++) ...[
+        if (i == 3) const SizedBox(height: _kGroupGap),
+        Container(
+          height: _lineHeight(touch),
+          margin: const EdgeInsets.symmetric(vertical: 2),
+          decoration: BoxDecoration(
+            color: context.chessColors.hover.withValues(alpha: .3),
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ),
+      ],
+    ],
+  );
 }
 
 class _Line extends StatefulWidget {
@@ -144,12 +181,7 @@ class _LineState extends State<_Line> {
                   ? colors.foreground
                   : tap == null
                   ? colors.hover.withValues(alpha: 0)
-                  : _hovered
-                  ? Color.alphaBlend(
-                    colors.foreground.withValues(alpha: .09),
-                    colors.hover,
-                  )
-                  : colors.hover,
+                  : colors.hover.withValues(alpha: _hovered ? 1 : .5),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Opacity(

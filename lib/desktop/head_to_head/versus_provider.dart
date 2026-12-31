@@ -1,13 +1,10 @@
-import 'package:chessever/desktop/head_to_head/versus_archive_preview.dart';
-import 'package:chessever/desktop/head_to_head/versus_models.dart';
-import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
+import 'package:chessever/desktop/head_to_head/versus_models.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/official_round_results_provider.dart';
-import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -15,34 +12,20 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 // lib/screens/for_you/discovery/versus/versus_provider.dart). What is read,
 // merged and scored is the phone's; keep them in step when either changes.
 
-/// Side A and side B of each Versus tab, kept for one visit to Head to Head
+/// Side A and side B, by slot (0 and 1), kept for one visit to Head to Head
 /// ([versusVisitProvider]): a reader who steps into a game comes back to the
-/// same matchup, and one who leaves starts over. Countries starts each visit
-/// with the reader's own country (the one Countrymen shows) on the left, so
-/// one pick makes a matchup. It is the provider's first value, never written
-/// from a widget's lifecycle.
-final versusSideProvider = StateProvider.family<VersusSide?, (VersusKind, int)>(
-  (ref, key) {
-    if (key != (VersusKind.countries, 0)) return null;
-    final iso2 = ref.read(countryDropdownProvider).valueOrNull?.countryCode;
-    if (iso2 == null || iso2.isEmpty) return null;
-    final code = CountryUtils.toFideCode(iso2);
-    return CountryUtils.fideCodeToCountryName.containsKey(code)
-        ? VersusSide.country(code)
-        : null;
-  },
+/// same matchup, and one who leaves starts over.
+final versusSideProvider = StateProvider.family<VersusSide?, int>(
+  (ref, slot) => null,
 );
 
-enum MissingCountrySource { archive, broadcasts }
-
-/// The score covers the full matchup, including country archive pages still to load.
+/// Every game of a matchup and the score over them.
 class VersusResult {
   VersusResult.broadcast(
     VersusPair pair,
     List<GamesTourModel> broadcasts, {
-    this.relayAliases = const {},
     this.verifiedResultIds = const {},
-    this.missingCountrySource,
+    this.incomplete = false,
   }) : games = List.unmodifiable(broadcasts),
        score = VersusScore.of(
          pair,
@@ -50,54 +33,119 @@ class VersusResult {
          verifiedResultIds: verifiedResultIds,
        ),
        _archive = null,
-       filteredScore = null,
-       hasMore = false;
+       _fresh = const [];
 
-  VersusResult.archive(List<VersusArchiveGame> archive)
-    : missingCountrySource = null,
-      relayAliases = const {},
-      verifiedResultIds = const {},
-      games = List.unmodifiable(archive.map((game) => game.card)),
-      score = versusScoreOfArchive(archive),
+  /// The archive's games and, on top of them, the [broadcasts] it does not
+  /// have yet: this week's games, and today's.
+  factory VersusResult.archiveWith(
+    VersusPair pair,
+    List<VersusArchiveGame> archive,
+    List<GamesTourModel> broadcasts, {
+    Set<String> verifiedResultIds = const {},
+    bool incomplete = false,
+  }) {
+    final fresh = versusGamesNotInArchive(
+      pair,
+      archive,
+      broadcasts,
+      verifiedResultIds: verifiedResultIds,
+    );
+    return VersusResult._players(
+      archive,
+      fresh,
+      VersusScore.of(pair, fresh, verifiedResultIds: verifiedResultIds),
+      verifiedResultIds,
+      incomplete,
+    );
+  }
+
+  VersusResult._players(
+    List<VersusArchiveGame> archive,
+    List<GamesTourModel> fresh,
+    VersusScore freshScore,
+    this.verifiedResultIds,
+    this.incomplete,
+  ) : games = List.unmodifiable(
+        fresh.isEmpty
+            ? archive.map((game) => game.card)
+            : _newestFirst([...fresh, ...archive.map((game) => game.card)]),
+      ),
+      score = versusScoreOfArchive(archive) + freshScore,
       _archive = archive,
-      filteredScore = null,
-      hasMore = false;
+      _fresh = fresh;
 
-  VersusResult.country({
-    required this.score,
-    required this.filteredScore,
+  VersusResult._raw({
     required this.games,
-    required this.hasMore,
-    this.missingCountrySource,
-  }) : _archive = null,
-       verifiedResultIds = const {},
-       relayAliases = const {};
+    required this.score,
+    required this.verifiedResultIds,
+    required this.incomplete,
+    required List<VersusArchiveGame>? archive,
+    required List<GamesTourModel> fresh,
+  }) : _archive = archive,
+       _fresh = fresh;
 
-  final MissingCountrySource? missingCountrySource;
-  final VersusScore? filteredScore;
-  final Map<String, String> relayAliases;
+  /// Broadcast games without moves whose result is confirmed elsewhere.
   final Set<String> verifiedResultIds;
-  final bool hasMore;
+
+  /// One of the two sources did not answer, so games may be missing.
+  final bool incomplete;
+
   final List<GamesTourModel> games;
   final VersusScore score;
   final List<VersusArchiveGame>? _archive;
+
+  /// The games of [games] that are no archive cards, beside an [_archive].
+  final List<GamesTourModel> _fresh;
+
+  /// This result oriented from side B instead of side A.
+  VersusResult flipped() {
+    final archive = _archive;
+    return VersusResult._raw(
+      games: games,
+      score: score.flipped(),
+      archive:
+          archive == null ? null : [for (final row in archive) row.flipped()],
+      fresh: _fresh,
+      verifiedResultIds: verifiedResultIds,
+      incomplete: incomplete,
+    );
+  }
+
+  /// The games [narrowing]'s search and filter sheet leave, counted once for
+  /// every choice the card offers on top of them.
+  VersusFacets facets(VersusPair pair, VersusNarrowing narrowing) =>
+      VersusFacets.of(
+        pair,
+        narrowing,
+        archive: _archive ?? const [],
+        broadcasts: _archive == null ? games : _fresh,
+        verifiedResultIds: verifiedResultIds,
+      );
 
   ({VersusScore score, List<GamesTourModel> games}) narrowed(
     VersusPair pair,
     VersusNarrowing narrowing,
   ) {
-    if (filteredScore case final filtered?) {
-      return (score: filtered, games: games);
-    }
     if (narrowing.isNone && narrowing.chess960) {
       return (score: score, games: games);
     }
     final archive = _archive;
     if (archive != null) {
       final matches = archive.where(narrowing.archive).toList();
+      final fresh =
+          _fresh.where((game) => narrowing.broadcast(pair, game)).toList();
+      final kept = {
+        for (final match in matches) match.id,
+        for (final game in fresh) game.gameId,
+      };
       return (
-        score: versusScoreOfArchive(matches),
-        games: [for (final match in matches) match.card],
+        score:
+            versusScoreOfArchive(matches) +
+            VersusScore.of(pair, fresh, verifiedResultIds: verifiedResultIds),
+        games: [
+          for (final game in games)
+            if (kept.contains(game.gameId)) game,
+        ],
       );
     }
     final shown =
@@ -109,28 +157,112 @@ class VersusResult {
   }
 }
 
-const _pageSize = 500;
+/// Undated games stay after the dated ones; equal days keep their order.
+List<GamesTourModel> _newestFirst(List<GamesTourModel> games) {
+  int at(GamesTourModel g) =>
+      (g.gameDay ?? g.lastMoveTime ?? g.dateStart)?.millisecondsSinceEpoch ?? 0;
+  final indexed =
+      games.indexed.toList()..sort((x, y) {
+        final byDay = at(y.$2).compareTo(at(x.$2));
+        return byDay != 0 ? byDay : x.$1.compareTo(y.$1);
+      });
+  return [for (final (_, game) in indexed) game];
+}
 
-/// Finished archive games in both colour orders for this exact player pair.
-Future<VersusResult> _archiveGames(Ref ref, VersusPair pair) async {
-  final repo = ref.read(gamebaseRepositoryProvider);
-  Future<String?> resolve(int fideId) async {
-    final players = await repo.getPlayers(fideId: '$fideId', pageSize: 100);
-    for (final p in players) {
-      if (p.fideId.trim() == '$fideId' && _uuid.hasMatch(p.id.trim())) {
-        return p.id.trim();
-      }
+const _pageSize = 500;
+const _versusCacheTtl = Duration(minutes: 5);
+
+class _GamebasePlayerIdCache {
+  static const _maxEntries = 500;
+  final _resolved = <int, String>{};
+  final _inFlight = <int, Future<String?>>{};
+
+  Future<String?> resolve(GamebaseRepository repo, int fideId) {
+    final hit = _resolved[fideId];
+    if (hit != null) {
+      // Refresh LRU order.
+      _resolved.remove(fideId);
+      _resolved[fideId] = hit;
+      return Future.value(hit);
     }
-    return null;
+    return _inFlight[fideId] ??= () async {
+      try {
+        final players = await repo.getPlayers(fideId: '$fideId', pageSize: 100);
+        for (final p in players) {
+          if (p.fideId.trim() == '$fideId' && _uuid.hasMatch(p.id.trim())) {
+            final id = p.id.trim();
+            if (_resolved.length >= _maxEntries) {
+              _resolved.remove(_resolved.keys.first);
+            }
+            _resolved[fideId] = id;
+            return id;
+          }
+        }
+        return null;
+      } finally {
+        _inFlight.remove(fideId);
+      }
+    }();
+  }
+}
+
+final _gamebasePlayerIdCacheProvider = Provider<_GamebasePlayerIdCache>(
+  (ref) => _GamebasePlayerIdCache(),
+);
+
+class _VersusResultCache {
+  static const _maxEntries = 60;
+  final _entries = <String, ({VersusResult result, DateTime fetchedAt})>{};
+  final _inFlight = <String, Future<VersusResult>>{};
+
+  VersusResult? getFresh(String key, DateTime now) {
+    final entry = _entries[key];
+    if (entry == null) return null;
+    if (now.difference(entry.fetchedAt) >= _versusCacheTtl) {
+      _entries.remove(key);
+      return null;
+    }
+    _entries.remove(key);
+    _entries[key] = entry;
+    return entry.result;
   }
 
+  void put(String key, VersusResult result, DateTime now) {
+    _entries.remove(key);
+    if (_entries.length >= _maxEntries) {
+      _entries.remove(_entries.keys.first);
+    }
+    _entries[key] = (result: result, fetchedAt: now);
+  }
+
+  void invalidate(String key) {
+    _entries.remove(key);
+  }
+}
+
+final _versusResultCacheProvider = Provider<_VersusResultCache>(
+  (ref) => _VersusResultCache(),
+);
+
+/// Clears the cached entry for [pair] (in either side order) and invalidates
+/// the provider for [pair].
+void invalidateVersusResult(WidgetRef ref, VersusPair pair) {
+  ref.read(_versusResultCacheProvider).invalidate(pair.canonicalKey);
+  ref.invalidate(versusResultProvider(pair));
+}
+
+/// Finished archive games in both colour orders for this exact player pair.
+Future<List<VersusArchiveGame>> _archiveGames(Ref ref, VersusPair pair) async {
+  final repo = ref.read(gamebaseRepositoryProvider);
+  final idCache = ref.read(_gamebasePlayerIdCacheProvider);
+
   final ids = await Future.wait([
-    resolve(pair.a.fideId!),
-    resolve(pair.b.fideId!),
+    idCache.resolve(repo, pair.a.fideId!),
+    idCache.resolve(repo, pair.b.fideId!),
   ]);
   final a = ids[0];
   final b = ids[1];
-  if (a == null || b == null) return VersusResult.archive(const []);
+  if (a == null || b == null) return const [];
 
   final games = <VersusArchiveGame>[];
   final seen = <String>{};
@@ -148,7 +280,7 @@ Future<VersusResult> _archiveGames(Ref ref, VersusPair pair) async {
     }
     if (rows.isEmpty || response['metadata']?['hasMore'] != true) break;
   }
-  return VersusResult.archive(games);
+  return games;
 }
 
 final _uuid = RegExp(
@@ -158,18 +290,15 @@ final _uuid = RegExp(
 
 Future<VersusResult> _broadcastGames(Ref ref, VersusPair pair) async {
   final repo = ref.read(gameRepositoryProvider);
-  final players = pair.a.kind == VersusKind.players;
+  // A swap can leave this provider while it loads; [ref] is not read again
+  // after the first wait.
+  final container = ref.container;
   final games = <GamesTourModel>[];
   final seen = <String>{};
-  final aliases = <String, String>{};
-  // Historic replays can carry modern flags. The dated archive is the source
-  // for these games even when a caller is using the broadcast fallback.
-  final historicThrough = DateTime.now().toUtc().year - 30;
   var offset = 0;
   do {
     final page = await repo.getHeadToHeadGamesPage(
-      fideIds: players ? [pair.a.fideId!, pair.b.fideId!] : null,
-      federations: players ? null : [pair.a.id, pair.b.id],
+      fideIds: [pair.a.fideId!, pair.b.fideId!],
       limit: _pageSize,
       offset: offset,
     );
@@ -177,16 +306,9 @@ Future<VersusResult> _broadcastGames(Ref ref, VersusPair pair) async {
       if (!seen.add(row.id)) continue;
       try {
         final game = GamesTourModel.fromGame(row);
-        if (!players) {
-          // game_day can be the relay's last update, decades after a replay.
-          final played = game.dateStart;
-          if (played == null || played.year <= historicThrough) continue;
-        }
         if (pair.a.holds(game.whitePlayer) && pair.b.holds(game.blackPlayer) ||
             pair.b.holds(game.whitePlayer) && pair.a.holds(game.blackPlayer)) {
           games.add(game);
-          final alias = page.lichessIds[row.id];
-          if (!players && alias != null) aliases[row.id] = alias;
         }
       } catch (_) {
         // A row with no readable players is no head-to-head game.
@@ -203,242 +325,109 @@ Future<VersusResult> _broadcastGames(Ref ref, VersusPair pair) async {
         game,
   ];
   final verified = <String>{};
+  var incomplete = false;
   if (candidates.isNotEmpty) {
-    final rounds = await ref
-        .read(officialRoundResultsRepositoryProvider)
-        .getByRoundIds({for (final game in candidates) game.roundId});
-    for (final game in candidates) {
-      final official = officialPairingForGame(game, rounds);
-      if (tournamentGameRecord(game, official: official) ==
-          TournamentGameRecord.resultOnly) {
-        verified.add(game.gameId);
+    try {
+      final rounds = await container
+          .read(officialRoundResultsRepositoryProvider)
+          .getByRoundIds({for (final game in candidates) game.roundId});
+      for (final game in candidates) {
+        final official = officialPairingForGame(game, rounds);
+        if (tournamentGameRecord(game, official: official) ==
+            TournamentGameRecord.resultOnly) {
+          verified.add(game.gameId);
+        }
       }
+    } catch (_) {
+      // The games with moves stand without it.
+      incomplete = true;
     }
   }
   return VersusResult.broadcast(
     pair,
     games,
-    relayAliases: aliases,
     verifiedResultIds: verified,
+    incomplete: incomplete,
   );
 }
 
-final versusCountryBroadcastProvider = FutureProvider.autoDispose
-    .family<VersusResult, VersusPair>(_broadcastGames);
-
-final versusResultProvider = AsyncNotifierProvider.autoDispose
-    .family<VersusResultNotifier, VersusResult, VersusPair>(
-      VersusResultNotifier.new,
+Future<VersusResult> _fetchVersusCanonical(
+  Ref ref,
+  VersusPair canonical,
+) async {
+  final (archive, broadcast) =
+      await (
+        AsyncValue.guard(() => _archiveGames(ref, canonical)),
+        AsyncValue.guard(() => _broadcastGames(ref, canonical)),
+      ).wait;
+  final broadcastCount = broadcast.valueOrNull?.score.total.games ?? 0;
+  // The archive is a few days late: this week's games come on top of it.
+  if (archive.valueOrNull case final rows? when rows.isNotEmpty) {
+    final both = VersusResult.archiveWith(
+      canonical,
+      rows,
+      broadcast.valueOrNull?.games ?? const [],
+      verifiedResultIds: broadcast.valueOrNull?.verifiedResultIds ?? const {},
+      incomplete: broadcast.valueOrNull?.incomplete ?? true,
     );
-
-class VersusResultNotifier
-    extends AutoDisposeFamilyAsyncNotifier<VersusResult, VersusPair> {
-  Map<String, dynamic>? _cursor;
-  final _archiveCards = <String, GamesTourModel>{};
-  final _partialDateOrder = <String, DateTime>{};
-  List<GamesTourModel> _broadcastCards = [];
-  Map<String, dynamic> _request = {};
-  int _generation = 0;
-  bool _paging = false;
-  MissingCountrySource? _missingCountrySource;
-
-  @override
-  Future<VersusResult> build(VersusPair pair) async {
-    final generation = ++_generation;
-    ref.onDispose(() {
-      _generation++;
-    });
-    _paging = false;
-    if (pair.a.kind == VersusKind.countries) {
-      final query = ref.watch(versusQueryProvider);
-      final filter = ref.watch(versusFilterProvider);
-      final repo = ref.read(gamebaseRepositoryProvider);
-      final relayFuture = ref.watch(
-        versusCountryBroadcastProvider(pair).future,
-      );
-      final relay = await AsyncValue.guard(() => relayFuture);
-      final broadcasts =
-          relay.valueOrNull ?? VersusResult.broadcast(pair, const []);
-      if (generation != _generation) return broadcasts;
-      final request = <String, dynamic>{
-        'includeReviewedScores': true,
-        'sideA': pair.a.id,
-        'sideB': pair.b.id,
-        'broadcastIds':
-            {
-              for (final game in broadcasts.games) game.gameId,
-              ...broadcasts.relayAliases.values,
-            }.toList(),
-        if (query.isNotEmpty) 'query': query,
-        if (filter.color != GameColorFilter.all) 'color': filter.color.name,
-        if (filter.timeControl != GameTimeControlFilter.all)
-          'pool':
-              filter.timeControl == GameTimeControlFilter.classical
-                  ? 'standard'
-                  : filter.timeControl.name,
-        if (filter.result != GameResultFilter.all)
-          'result': switch (filter.result) {
-            GameResultFilter.whiteWins => 'W',
-            GameResultFilter.blackWins => 'B',
-            _ => 'D',
-          },
-        if (filter.online != GameOnlineFilter.all)
-          'online': filter.online == GameOnlineFilter.online,
-        if (filter.minYear != GameFilter.defaultMinYear)
-          'minYear': filter.minYear,
-        if (filter.maxYear != DateTime.now().year) 'maxYear': filter.maxYear,
-        if (!filter.eco.isAll) 'eco': filter.eco.exactEcoCodes,
-      };
-      final response = await AsyncValue.guard(
-        () => repo.getFederationGames(request),
-      );
-      if (response.hasError && !relay.hasError) {
-        // Includes older servers that only understand the original search resources.
-        return VersusResult.broadcast(
-          pair,
-          broadcasts.games,
-          verifiedResultIds: broadcasts.verifiedResultIds,
-          missingCountrySource: MissingCountrySource.archive,
-        );
-      }
-      final page = response.requireValue;
-      if (generation != _generation) return broadcasts;
-      final covered =
-          (page['coveredBroadcastIds'] as List).cast<String>().toSet();
-      // Apply the archive's federation membership boundary to relay-only games too.
-      final since = DateTime.tryParse(page['eligibleSince'] as String? ?? '');
-      final live = VersusResult.broadcast(pair, [
-        for (final game in broadcasts.games)
-          if ((since == null || !(_gameDate(game)?.isBefore(since) ?? false)) &&
-              !covered.contains(game.gameId) &&
-              !covered.contains(broadcasts.relayAliases[game.gameId]))
-            game,
-      ], verifiedResultIds: broadcasts.verifiedResultIds);
-      final shown = live.narrowed(
-        pair,
-        VersusNarrowing(filter: filter, query: query),
-      );
-      final overall = addCountryArchiveScore(
-        live.score,
-        pair.a.id,
-        page['overall'] as List,
-      );
-      final filtered = addCountryArchiveScore(
-        shown.score,
-        pair.a.id,
-        page['tally'] as List,
-      );
-      _missingCountrySource =
-          relay.hasError ? MissingCountrySource.broadcasts : null;
-      _cursor = null;
-      _request = Map.of(request)..remove('broadcastIds');
-      _archiveCards.clear();
-      _partialDateOrder.clear();
-      _broadcastCards = shown.games;
-      return _append(page, overall, filtered);
-    }
-    final (archive, broadcast) =
-        await (
-          AsyncValue.guard(() => _archiveGames(ref, pair)),
-          AsyncValue.guard(() => _broadcastGames(ref, pair)),
-        ).wait;
-    final archiveCount = archive.valueOrNull?.games.length ?? 0;
-    final broadcastCount = broadcast.valueOrNull?.games.length ?? 0;
-    if (archiveCount > broadcastCount) return archive.requireValue;
-    // Keep the live boards when coverage is equal.
-    if (broadcastCount > 0) return broadcast.requireValue;
-    // Only report an empty matchup once both sources answered successfully.
-    if (archive.hasError) return archive.requireValue;
-    return broadcast.requireValue;
+    if (both.score.total.games > broadcastCount) return both;
   }
-
-  Future<void> loadMore() async {
-    final cursor = _cursor;
-    final previous = state.valueOrNull;
-    if (_paging || cursor == null || previous == null || !previous.hasMore) {
-      return;
-    }
-    final generation = _generation;
-    _paging = true;
-    try {
-      final page = await ref
-          .read(gamebaseRepositoryProvider)
-          .getFederationGames({..._request, 'after': cursor});
-      if (generation == _generation) {
-        state = AsyncData(
-          _append(page, previous.score, previous.filteredScore!),
-        );
-      }
-    } finally {
-      if (generation == _generation) _paging = false;
-    }
-  }
-
-  VersusResult _append(
-    Map<String, dynamic> page,
-    VersusScore overall,
-    VersusScore filtered,
-  ) {
-    final rows = (page['data'] as List).cast<Map<String, dynamic>>();
-    final next = page['next'] as Map<String, dynamic>?;
-    if (next != null &&
-        (rows.isEmpty ||
-            next['id'] != rows.last['id'] ||
-            next['day'] != (rows.last['sortDay'] ?? rows.last['date']) ||
-            next['id'] == _cursor?['id'])) {
-      throw const FormatException('Invalid federation archive cursor');
-    }
-    for (final row in rows) {
-      final card = versusArchivePreview(row);
-      final reviewed = row['reviewedPgn'] as String?;
-      _archiveCards[card.gameId] =
-          reviewed == null ? card : hydrateVersusCardPosition(card, reviewed);
-      if (row['date'] == null && row['sortDay'] is String) {
-        _partialDateOrder[card.gameId] = DateTime.parse(
-          row['sortDay'] as String,
-        );
-      }
-    }
-    _cursor = next;
-    // Both feeds have delivered every card above this (date, ID) boundary.
-    final cutoff = next == null ? null : DateTime.parse(next['day'] as String);
-    final cards = [
-      ..._archiveCards.values,
-      for (final game in _broadcastCards)
-        if (cutoff == null ||
-            _beforeCursor(game, cutoff, next!['id'] as String))
-          game,
-    ];
-    cards.sort((a, b) {
-      final date = (_gameDate(b)?.millisecondsSinceEpoch ?? 0).compareTo(
-        _gameDate(a)?.millisecondsSinceEpoch ?? 0,
-      );
-      return date != 0 ? date : b.gameId.compareTo(a.gameId);
-    });
-    return VersusResult.country(
-      score: overall,
-      filteredScore: filtered,
-      games: List.unmodifiable(cards),
-      hasMore: next != null,
-      missingCountrySource: _missingCountrySource,
+  // Keep the live boards when coverage is equal.
+  if (broadcast.valueOrNull case final live? when live.games.isNotEmpty) {
+    return VersusResult.broadcast(
+      canonical,
+      live.games,
+      verifiedResultIds: live.verifiedResultIds,
+      incomplete: archive.hasError || live.incomplete,
     );
   }
-
-  bool _beforeCursor(GamesTourModel game, DateTime day, String id) {
-    final date = _gameDate(game);
-    if (date == null) return false;
-    return date.isAfter(day) ||
-        (date.isAtSameMomentAs(day) && game.gameId.compareTo(id) >= 0);
+  // Only report an empty matchup once both sources answered successfully.
+  if (archive.hasError) {
+    Error.throwWithStackTrace(archive.error!, archive.stackTrace!);
   }
-
-  DateTime? _gameDate(GamesTourModel g) =>
-      g.dateStart ?? g.gameDay ?? g.lastMoveTime ?? _partialDateOrder[g.gameId];
+  return broadcast.requireValue;
 }
+
+/// The games of two players: the archive's with this week's on top, or the
+/// broadcasts alone when they hold as many. Fetched canonically by sorted
+/// FIDE ids and cached for 5 minutes so (A, B) and (B, A) share one fetch. A
+/// result that misses one of its sources is not kept.
+final versusResultProvider = FutureProvider.autoDispose
+    .family<VersusResult, VersusPair>((ref, pair) async {
+      final cache = ref.read(_versusResultCacheProvider);
+      final canonical = pair.canonical;
+      final reversed = pair.isReversedCanonical;
+      final key = pair.canonicalKey;
+
+      final hit = cache.getFresh(key, DateTime.now());
+      if (hit != null) return reversed ? hit.flipped() : hit;
+
+      final pending = cache._inFlight[key];
+      if (pending != null) {
+        final result = await pending;
+        return reversed ? result.flipped() : result;
+      }
+
+      final request = () async {
+        final result = await _fetchVersusCanonical(ref, canonical);
+        if (!result.incomplete) cache.put(key, result, DateTime.now());
+        return result;
+      }();
+      cache._inFlight[key] = request;
+      try {
+        final result = await request;
+        return reversed ? result.flipped() : result;
+      } finally {
+        if (identical(cache._inFlight[key], request)) {
+          cache._inFlight.remove(key);
+        }
+      }
+    });
 
 /// The Head to Head search's words.
 final versusQueryProvider = StateProvider<String>((ref) => '');
 
-/// The Head to Head filter dialog's choices, for both tabs.
+/// The Head to Head filter dialog's choices.
 final versusFilterProvider = StateProvider<GameFilter>((ref) => GameFilter());
 
 /// Pages a matchup's game opens in a tab of its own. They are part of the
@@ -478,20 +467,11 @@ class VersusVisit {
 
   final Ref _ref;
 
-  /// Empties both sides of [kind], the search and the filters.
-  void reset(VersusKind kind) {
-    _ref.read(versusSideProvider((kind, 0)).notifier).state = null;
-    _ref.read(versusSideProvider((kind, 1)).notifier).state = null;
-    _clearNarrowing();
-  }
+  /// Empties both sides, the search and the filters.
+  void reset() => _end();
 
-  /// Forgets the players and the countries, so the next visit starts fresh.
   void _end() {
     _ref.invalidate(versusSideProvider);
-    _clearNarrowing();
-  }
-
-  void _clearNarrowing() {
     _ref.invalidate(versusQueryProvider);
     _ref.invalidate(versusFilterProvider);
   }

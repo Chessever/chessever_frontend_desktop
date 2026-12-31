@@ -101,22 +101,6 @@ void main() {
     expect(score.counted, {'ok'});
   });
 
-  test('countries: a board between countrymen is not scored', () {
-    final norway = _player(1, 'NOR');
-    final usa = _player(2, 'USA');
-    final otherNorway = _player(3, 'NOR');
-    final countries = VersusPair(
-      VersusSide.country('nor'),
-      VersusSide.country('USA'),
-    );
-    final score = VersusScore.of(countries, [
-      _game('1', white: usa, black: norway, status: GameStatus.blackWins),
-      _game('2', white: norway, black: otherNorway, status: GameStatus.draw),
-    ]);
-    expect(score.total.aWins, 1);
-    expect(score.total.games, 1);
-  });
-
   test('half points are written as chess writes them', () {
     expect(versusPoints(0), '0');
     expect(versusPoints(0.5), '0.5');
