@@ -30,6 +30,7 @@ import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_pro
 
 import 'package:chessever/screens/tour_detail/provider/event_sections_watch.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 
 import 'package:clock/clock.dart';
@@ -926,9 +927,7 @@ void main() {
             }),
           ),
           shouldStreamProvider.overrideWith((ref) => false),
-          tourDetailSelectionLookupTimeoutProvider.overrideWith(
-            (ref) => const Duration(milliseconds: 20),
-          ),
+          sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
         ],
       );
       addTearDown(container.dispose);
@@ -953,7 +952,7 @@ void main() {
         return !grouped.isLoading && grouped.allGames.isNotEmpty;
       });
 
-      expect(gameRepository.selectionLookupStarted, multipleTours);
+      expect(gameRepository.selectionLookupStarted, isFalse);
       final grouped = container.read(gamesTourGroupedProvider);
       expect(grouped.isLoading, isFalse);
       expect(
@@ -963,11 +962,12 @@ void main() {
     }
 
     test(
-      'a single tour loads games without any selection lookup',
+      'a single tour loads its games',
       () => loadGames(multipleTours: false),
     );
     test(
-      'stalled optional selection lookup falls back and exits games spinner',
+      'of several tours the one of the shared rule loads its games, without '
+      'asking the server which one',
       () => loadGames(multipleTours: true),
     );
   });
@@ -1005,9 +1005,7 @@ class _OpenEvent {
         settingsRepositoryProvider.overrideWithValue(
           _SilentSettingsRepository(),
         ),
-        tourDetailSelectionLookupTimeoutProvider.overrideWithValue(
-          const Duration(milliseconds: 20),
-        ),
+        sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
       ],
     );
     addTearDown(container.dispose);

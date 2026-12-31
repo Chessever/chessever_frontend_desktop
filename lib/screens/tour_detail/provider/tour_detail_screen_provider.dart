@@ -1,14 +1,14 @@
 import 'dart:async';
 
 import 'package:chessever/repository/local_storage/tournament/tour_local_storage.dart';
-import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
-import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/repository/supabase/tour/event_tours_reader.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/group_event/model/tour_detail_view_model.dart';
+import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart'
+    show knownLiveTourIdsProvider;
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/event_sections_watch.dart';
 import 'package:chessever/screens/tour_detail/provider/interface/itour_detail_provider.dart';
@@ -57,11 +57,6 @@ final addedSectionsProvider = Provider.autoDispose.family<List<Tour>, String?>((
       if (added.contains(model.tour.id)) model.tour,
   ];
 });
-
-@visibleForTesting
-final tourDetailSelectionLookupTimeoutProvider = Provider<Duration>(
-  (ref) => const Duration(seconds: 3),
-);
 
 class _TourDetailScreenNotifier
     extends StateNotifier<AsyncValue<TourDetailViewModel>>
@@ -299,18 +294,6 @@ class _TourDetailScreenNotifier
 
       if (!remember) return;
       ref.read(sectionPicksProvider).save(tourId);
-
-      // ✅ Save the user's selection for future sessions (ensure persistence before any reloads)
-      try {
-        await ref
-            .read(tourDetailRepoProvider)
-            .saveSelectedTourId(
-              groupEventId: groupBroadcast.id,
-              tourId: tourId,
-            );
-      } catch (e) {
-        logWarning('Failed to persist selected tour: $e');
-      }
     } catch (e, st) {
       setErrorState(e, st);
     }
@@ -500,72 +483,42 @@ class _TourDetailScreenNotifier
     TourDetailViewModel? currentState,
     List<String> liveTourIds,
   ) async {
-    // Selection preferences and activity can only distinguish multiple tours.
     if (tourModels.length == 1) return tourModels.single.tour;
-
-    final currentSelectedId = currentState?.aboutTourModel.id;
-    String? savedTourId;
-    String? activityTourId;
-    Map<String, DateTime> latestPlayedRoundAtByTourId = const {};
-    final tourIds = tourModels.map((model) => model.tour.id).toList();
-    final lookups = <Future<void>>[
-      () async {
-        try {
-          savedTourId = await ref
-              .read(tourDetailRepoProvider)
-              .getSelectedTourId(groupBroadcast.id);
-        } catch (_) {}
-      }(),
-      () async {
-        try {
-          activityTourId = await ref
-              .read(gameRepositoryProvider)
-              .getMostRelevantTourId(tourIds: tourIds);
-        } catch (_) {}
-      }(),
-      () async {
-        try {
-          latestPlayedRoundAtByTourId = await ref
-              .read(roundRepositoryProvider)
-              .getLatestPlayedRoundTimesByTourIds(tourIds);
-        } catch (_) {}
-      }(),
-    ];
-    await Future.wait<void>(lookups).timeout(
-      ref.read(tourDetailSelectionLookupTimeoutProvider),
-      onTimeout: () => <void>[],
-    );
-
-    return selectDefaultTour(
-      tourModels: tourModels,
-      liveTourIds: liveTourIds,
-      currentSelectedId: currentSelectedId,
-      savedTourId: savedTourId,
-      activityTourId: activityTourId,
-      latestPlayedRoundAtByTourId: latestPlayedRoundAtByTourId,
-    );
+    // While the event is open, nothing switches under the reader.
+    final current = currentState?.aboutTourModel.id;
+    if (current != null) {
+      final open = findTourModel(tourModels, current);
+      if (open != null) return open.tour;
+    }
+    await ref.read(sectionPicksProvider).ready;
+    // The reader may have gone to another event meanwhile.
+    if (!mounted) return tourModels.first.tour;
+    return findBestTour(tourModels, liveTourIds).tour;
   }
 
+  /// The section to show when none is open: the one rule of all ways into an
+  /// event ([sectionToOpen]).
   @override
   TourModel findBestTour(List<TourModel> tourModels, List<String> liveTourIds) {
-    // A mirror ("Combined") tour is live whenever any section is; prefer a
-    // real section.
-    final liveModels = tourModels.where(
-      (model) => liveTourIds.contains(model.tour.id),
+    // The live list may have arrived while the sections were read, or be
+    // known from the event lists only.
+    final live = {
+      ...liveTourIds,
+      ..._currentLiveTourIds,
+      if (_currentLiveTourIds.isEmpty) ...ref.read(knownLiveTourIdsProvider),
+    };
+    final section = sectionToOpen(
+      [for (final model in tourModels) openableSection(model.tour)],
+      now: DateTime.now(),
+      liveTourIds: live,
+      pick: ref
+          .read(sectionPicksProvider)
+          .among(tourModels.map((model) => model.tour.id)),
     );
-    final liveTour =
-        liveModels.where((model) => !model.tour.isMirror).firstOrNull ??
-        liveModels.firstOrNull;
-    final ongoingTour =
-        tourModels
-            .where((model) => model.roundStatus == RoundStatus.ongoing)
-            .firstOrNull;
-    final upcomingTour =
-        tourModels
-            .where((model) => model.roundStatus == RoundStatus.upcoming)
-            .firstOrNull;
-
-    return liveTour ?? ongoingTour ?? upcomingTour ?? tourModels.first;
+    return tourModels.firstWhere(
+      (model) => model.tour.id == section?.id,
+      orElse: () => tourModels.first,
+    );
   }
 
   @override

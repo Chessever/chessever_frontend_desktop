@@ -11,6 +11,8 @@ import 'package:chessever/repository/gamebase/memorial_player_local_search.dart'
 import 'package:chessever/repository/gamebase/memorial_tree_scope.dart';
 import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
+import 'package:chessever/screens/favorites/story/favorite_stories_provider.dart';
+import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -106,6 +108,52 @@ void main() {
   });
 
   group('Memorial player identity', () {
+    test('Favorites shows each followed person once, and loses nobody', () {
+      PlayerStandingModel saved(String name, int? fideId, [String? record]) =>
+          PlayerStandingModel(
+            countryCode: '',
+            title: null,
+            name: name,
+            score: 0,
+            scoreChange: 0,
+            matchScore: null,
+            fideId: fideId,
+            memorialSourceIdentity: record,
+          );
+      final people = storyPeople([
+        // Older builds saved the title with the name, and a blank record.
+        saved('Carlsen, Magnus', 1503014, ''),
+        saved('GM Carlsen, Magnus', 1503014),
+        // Two records of the past that share a FIDE ID, and with it a photo.
+        saved('Novikov, Igor', 14100037, 'memorial:one'),
+        saved('Novikov, Ilya', 14100037, 'memorial:two'),
+        saved('GM Tal, Mikhail', null),
+      ]);
+      expect(people.map((player) => player.name), [
+        'Carlsen, Magnus',
+        'Novikov, Igor',
+        'Novikov, Ilya',
+        'GM Tal, Mikhail',
+      ]);
+      // The page finds the saved player again by the same key.
+      for (final player in people) {
+        expect(storyPlayerOf(player).key, storyKeyOf(player));
+      }
+    });
+
+    test(
+      'Favorites does not read every player again while the page is open',
+      () {
+        final start = DateTime.utc(2026, 12, 30, 14);
+        final cache =
+            FavoriteStoryCache()..games[1] = (at: start, games: const []);
+        DateTime after(int minutes) => start.add(Duration(minutes: minutes));
+        expect(cache.gamesDue(2, visit: start, now: start), isTrue);
+        expect(cache.gamesDue(1, visit: start, now: after(10)), isFalse);
+        expect(cache.gamesDue(1, visit: after(31), now: after(31)), isTrue);
+      },
+    );
+
     test('opening-tree scope round-trips without pretending to be a UUID', () {
       const sourceIdentity = 'memorial:memorial-e03cdf6af47b368c';
       final scope = memorialTreeScopeKey(sourceIdentity);
@@ -172,7 +220,11 @@ void main() {
       const memorial = 'memorial:memorial-aaaaaaaaaaaaaaaa';
       final twice = [
         favorite(id: 'a', name: 'Tal, M', memorialSourceIdentity: memorial),
-        favorite(id: 'b', name: 'Tal, Mihail', memorialSourceIdentity: memorial),
+        favorite(
+          id: 'b',
+          name: 'Tal, Mihail',
+          memorialSourceIdentity: memorial,
+        ),
         favorite(id: 'other', name: 'Tal, M'),
       ];
       expect(removed(twice, name: 'Tal, M', memorial: memorial), ['a', 'b']);

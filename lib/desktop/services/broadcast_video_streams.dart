@@ -524,6 +524,7 @@ Uri broadcastVideoEmbedPageUri({
   required String scopeId,
   required String streamId,
   required bool play,
+  bool preview = false,
 }) {
   final path = <String>[
     'embed',
@@ -532,7 +533,11 @@ Uri broadcastVideoEmbedPageUri({
     scopeId,
     streamId,
   ].map(Uri.encodeComponent).join('/');
-  return Uri.parse('$broadcastWatchOrigin/$path?autoplay=${play ? 1 : 0}');
+  // `preview`: the page leaves the player's sound to the app.
+  return Uri.parse(
+    '$broadcastWatchOrigin/$path?autoplay=${play ? 1 : 0}'
+    '${preview ? '&preview=1' : ''}',
+  );
 }
 
 /// Hosts a main-frame navigation may stay on inside the desktop player: the

@@ -35,8 +35,10 @@ There is one public website, https://chessever.com; the retired `app.chessever.c
 
 ## Cards during a round (`/api/live-round/<round id>`)
 
-The live feed (Supabase Realtime) runs a minute and more late when thousands watch one round; the rows themselves are current. So the cards and the games rail also read their round from the apex Worker (`web_worker/live_round.js`): position, clocks and result of each game, no moves. `LiveRoundRows` asks once per round and page every 3 s while a game is played, not while hidden or when the round is over, and a data center reads the database about once in 2 s however many people watch.
+The live feed (Supabase Realtime) runs a minute and more late when thousands watch one round; the rows themselves are current. So the cards and the games rail also read their round from the apex Worker (`web_worker/live_round.js`): position, clocks and result of each game, no moves. `LiveRoundRows` asks once per round and page every 3 s while a game is played, not while hidden or when the round is over, and a data center reads the database about once in 2 s however many people watch. On a cold cache all who ask wait for one read.
 
+- **`at` orders the answers.** It is when the server read the rows. A reader leaves out an older answer, and believes that a move, a position or a game was withdrawn only after two different reads. The phone has the same class.
+- **The games rail asks less for it.** While this reading says that the round's games, starts and results are unchanged, the rail skips two of three of its own refreshes (`event_rail_games.dart`).
 - **For display only.** The rows are laid over the card (`withLiveRoundRow`) and never go into the shared base game: they have no moves, and an open board would take its own next row for a step back.
 - **Switch it off** without a build: `printf off | npx wrangler@4 secret put LIVE_ROUND -c wrangler.web.apex.jsonc`. Open pages hear of it with their next question, live on the feed alone and ask again after 5 minutes. Back on: `npx wrangler@4 secret delete LIVE_ROUND -c wrangler.web.apex.jsonc`.
 

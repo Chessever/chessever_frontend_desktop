@@ -13,21 +13,26 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 
-/// The rows of a round's games by id; null when the server has switched this
-/// off.
-typedef FetchLiveRound =
-    Future<Map<String, LiveGameUpdate>?> Function(String roundId);
+/// A round's games by id, and when the server read them.
+typedef LiveRoundAnswer = ({DateTime? at, Map<String, LiveGameUpdate> rows});
+
+/// Reads one round; null when the server has switched this off.
+typedef FetchLiveRound = Future<LiveRoundAnswer?> Function(String roundId);
 
 /// A game as the database has it, without its moves and players.
 @immutable
 class LiveRoundRow {
-  const LiveRoundRow(this.row, {this.takenBack = const {}});
+  const LiveRoundRow(this.row, {this.takenBack = const {}, this.clearedAfter});
 
   final LiveGameUpdate row;
 
   /// What the database had before and withdrew ([liveRoundPositionKeys]). The
   /// feed can still bring it a minute later.
   final Set<String> takenBack;
+
+  /// The database has cleared the game, which had come this far: [row] has no
+  /// position, and nothing played up to then counts any more.
+  final DateTime? clearedAfter;
 }
 
 /// Names a position by its ply, and once more together with its result.
@@ -47,6 +52,7 @@ List<String> liveRoundPositionKeys(String fen, GameStatus status) {
 ///
 /// The rows are for display only and never become the shared base game: they
 /// have no moves, so a board would take its own next row for a step back.
+/// chessever-frontend (the phone) has the same class.
 class LiveRoundRows {
   LiveRoundRows(this._fetch, {Random? random}) : _random = random ?? Random();
 
@@ -67,18 +73,26 @@ class LiveRoundRows {
   static const Duration _givenUpAfter = Duration(hours: 3);
   static const Duration _readLimit = Duration(seconds: 8);
 
+  /// Counts the waits. The computer's time of day can jump, this cannot.
+  final Stopwatch _running = clock.stopwatch()..start();
+  Duration get _elapsed => _running.elapsed;
+
   final Map<String, _Round> _rounds = {};
   Timer? _timer;
   bool _active = true;
   bool _disposed = false;
 
+  /// Switched off on the server: no round is asked for before this.
+  Duration? _offUntil;
+
   set active(bool value) {
     if (_active == value) return;
     _active = value;
     if (value) {
-      final soon = clock.now().add(_gather);
+      final soon = _soon();
       for (final round in _rounds.values) {
-        if (round.nextAt != null) round.nextAt = soon;
+        final at = round.nextAt;
+        if (at != null && at > soon) round.nextAt = soon;
       }
     }
     _schedule();
@@ -88,15 +102,27 @@ class LiveRoundRows {
       _rounds[roundId]?.rows[gameId];
 
   /// Whether the database was asked about the game just now, so that nobody
-  /// has to ask whether the feed has lost something.
-  bool covers(String gameId) {
-    final now = clock.now();
-    return _rounds.values.any(
-      (round) =>
-          round.rows.containsKey(gameId) &&
-          round.answeredAt != null &&
-          now.difference(round.answeredAt!).abs() < _current,
-    );
+  /// has to ask whether the feed has lost something. Also when it has no
+  /// position yet, or is no longer in the round.
+  bool covers(String gameId) =>
+      _currentRounds.any((round) => round.knows(gameId));
+
+  /// Whether the position on the game's card is the database's own of just
+  /// now, laid over whatever the feed brings.
+  bool showsPosition(String gameId) => _currentRounds.any(
+    (round) => isValidGameFen(round.rows[gameId]?.row.fen),
+  );
+
+  Iterable<_Round> get _currentRounds => _rounds.values.where(
+    (round) =>
+        round.answeredAt != null && _elapsed - round.answeredAt! < _current,
+  );
+
+  /// All games of a round as the database had them just now; null when nobody
+  /// has asked lately. For lists that would otherwise ask for them again.
+  Map<String, LiveGameUpdate>? answerOf(String roundId) {
+    final round = _rounds[roundId];
+    return _currentRounds.contains(round) ? round!.games : null;
   }
 
   /// Keeps [gameId] current while its card is on screen. Returns how to stop.
@@ -105,19 +131,19 @@ class LiveRoundRows {
     String gameId,
     void Function(LiveRoundRow?) onRow,
   ) {
-    final now = clock.now();
+    final now = _elapsed;
     _rounds.removeWhere(
       (id, round) =>
           id != roundId &&
           round.watchers.isEmpty &&
           !round.asking &&
-          now.difference(round.answeredAt ?? now) > offPause,
+          now - (round.answeredAt ?? now) > offPause,
     );
     final round = _rounds.putIfAbsent(roundId, _Round.new);
     (round.watchers[gameId] ??= {}).add(onRow);
     final answered = round.answeredAt;
-    if (answered == null || now.difference(answered) > lookAgain) {
-      round.nextAt ??= now.add(_gather);
+    if (answered == null || now - answered > lookAgain) {
+      round.nextAt ??= _soon();
     }
     _schedule();
     return () {
@@ -128,24 +154,30 @@ class LiveRoundRows {
     };
   }
 
+  Duration _soon() {
+    final soon = _elapsed + _gather;
+    final off = _offUntil;
+    return off != null && off > soon ? off : soon;
+  }
+
   void _schedule() {
     _timer?.cancel();
     _timer = null;
     if (_disposed || !_active) return;
-    DateTime? next;
+    Duration? next;
     for (final round in _rounds.values) {
       final at = round.nextAt;
       if (at == null || round.asking || round.watchers.isEmpty) continue;
-      if (next == null || at.isBefore(next)) next = at;
+      if (next == null || at < next) next = at;
     }
     if (next == null) return;
-    final wait = next.difference(clock.now());
-    _timer = Timer(wait > Duration.zero ? wait : Duration.zero, () {
-      final now = clock.now();
+    final wait = next - _elapsed;
+    _timer = Timer(wait.isNegative ? Duration.zero : wait, () {
+      final now = _elapsed;
       for (final MapEntry(key: id, value: round) in _rounds.entries.toList()) {
         final at = round.nextAt;
         if (at == null || round.asking || round.watchers.isEmpty) continue;
-        if (!at.isAfter(now)) unawaited(_ask(id, round));
+        if (at <= now) unawaited(_ask(id, round));
       }
       _schedule();
     });
@@ -155,40 +187,47 @@ class LiveRoundRows {
     round.asking = true;
     Duration? wait;
     try {
-      final rows = await _fetch(roundId).timeout(_readLimit);
+      final answer = await _fetch(roundId).timeout(_readLimit);
       if (_disposed) return;
       round.failures = 0;
-      if (rows == null) {
-        round.answeredAt = null;
-        round.clear();
+      if (answer == null) {
+        _switchOff();
         wait = offPause;
       } else {
-        round
-          ..answeredAt = clock.now()
-          ..take(rows);
-        wait = _pauseAfter(round, rows.values);
+        if (round.take(answer)) round.answeredAt = _elapsed;
+        wait = _pauseAfter(round);
       }
     } catch (_) {
       final longer = pause * (1 << min(++round.failures, 4));
       wait = longer > longestPause ? longestPause : longer;
-    } finally {
+    }
+    if (_disposed) return;
+    round
+      ..asking = false
+      ..nextAt =
+          wait == null
+              ? null
+              // Not everybody in the same second.
+              : _elapsed + wait * (0.9 + _random.nextDouble() * 0.2);
+    _schedule();
+  }
+
+  /// The switch is for all rounds, so the others need not ask to hear of it.
+  void _switchOff() {
+    final until = _offUntil = _elapsed + offPause;
+    for (final round in _rounds.values) {
       round
-        ..asking = false
-        ..nextAt =
-            wait == null
-                ? null
-                // Not everybody in the same second.
-                : clock.now().add(wait * (0.9 + _random.nextDouble() * 0.2));
-      _schedule();
+        ..answeredAt = null
+        ..clear();
+      if (round.nextAt case final at? when at < until) round.nextAt = until;
     }
   }
 
-  /// Looks at the whole answer: games that are only paired have no position
-  /// yet, so [_Round.rows] leaves them out.
-  Duration? _pauseAfter(_Round round, Iterable<LiveGameUpdate> answer) {
-    final now = clock.now();
+  Duration? _pauseAfter(_Round round) {
+    // The server's time: the computer's clock can be hours off.
+    final now = round.readAt ?? clock.now();
     var waiting = false, open = false;
-    for (final row in answer) {
+    for (final row in round.games.values) {
       if (GameStatus.fromString(row.status).isFinished) continue;
       open = true;
       final movedAt = DateTime.tryParse(row.lastMoveTime ?? '');
@@ -221,12 +260,27 @@ class LiveRoundRows {
 class _Round {
   final Map<String, Set<void Function(LiveRoundRow?)>> watchers = {};
   final Map<String, LiveRoundRow> rows = {};
-  final Set<String> _steppedBack = {};
-  DateTime? answeredAt;
-  DateTime? nextAt;
+
+  /// The last answer, with the games that have no position yet.
+  Map<String, LiveGameUpdate> games = const {};
+
+  /// Rows that were behind the shown one in the last answer.
+  final Map<String, LiveGameUpdate> _steppedBack = {};
+
+  /// Shown games the last answer no longer had, and those that are gone.
+  Set<String> _missing = const {};
+  final Set<String> _gone = {};
+
+  /// When the server read the rows, by its own clock.
+  DateTime? readAt;
+  Duration? answeredAt;
+  Duration? nextAt;
   bool asking = false;
   bool wasPlayed = false;
   int failures = 0;
+
+  bool knows(String gameId) =>
+      games.containsKey(gameId) || _gone.contains(gameId);
 
   void _tell(String gameId, LiveRoundRow? row) {
     for (final watcher in [...?watchers[gameId]]) {
@@ -237,33 +291,54 @@ class _Round {
   void clear() {
     final ids = rows.keys.toList();
     rows.clear();
+    games = const {};
     _steppedBack.clear();
+    _missing = const {};
+    _gone.clear();
+    readAt = null;
     for (final id in ids) {
       _tell(id, null);
     }
   }
 
-  void take(Map<String, LiveGameUpdate> answer) {
-    for (final MapEntry(key: id, value: next) in answer.entries) {
-      if (!isValidGameFen(next.fen)) continue;
+  /// False for an answer from another cache, older than the one at hand.
+  bool take(LiveRoundAnswer answer) {
+    final at = answer.at;
+    final last = readAt;
+    if (at != null && last != null) {
+      if (at.isBefore(last)) return false;
+      // The same read once more proves nothing about a move taken back.
+      if (at.isAtSameMomentAs(last)) return true;
+    }
+    readAt = at;
+    games = answer.rows;
+    _takeOut();
+    for (final MapEntry(key: id, value: next) in answer.rows.entries) {
       final held = rows[id];
       if (held?.row == next) {
         _steppedBack.remove(id);
         continue;
       }
+      final hasPosition = isValidGameFen(next.fen);
+      final hadPosition = isValidGameFen(held?.row.fen);
+      // Only paired so far, or cleared and still so.
+      if (!hasPosition && !hadPosition) continue;
       var takenBack = held?.takenBack ?? const <String>{};
-      if (held != null && _isBehind(next, held.row)) {
-        // Two answers in a row, or it was only one from another cache.
-        if (_steppedBack.add(id)) continue;
+      if (hadPosition && (!hasPosition || _isBehind(next, held!.row))) {
+        // Only what two reads in a row say was taken back.
+        final before = _steppedBack[id];
+        _steppedBack[id] = next;
+        if (before == null || _state(before) != _state(next)) continue;
         final was = liveRoundPositionKeys(
-          held.row.fen!,
+          held!.row.fen!,
           GameStatus.fromString(held.row.status),
         );
-        final samePosition = _position(next) == _position(held.row);
+        final samePosition =
+            hasPosition && _position(next) == _position(held.row);
         takenBack = {...takenBack, samePosition ? was.last : was.first};
       }
       _steppedBack.remove(id);
-      if (takenBack.isNotEmpty) {
+      if (hasPosition && takenBack.isNotEmpty) {
         takenBack = takenBack.difference(
           liveRoundPositionKeys(
             next.fen!,
@@ -271,12 +346,48 @@ class _Round {
           ).toSet(),
         );
       }
-      _tell(id, rows[id] = LiveRoundRow(next, takenBack: takenBack));
+      _tell(
+        id,
+        rows[id] = LiveRoundRow(
+          next,
+          takenBack: takenBack,
+          clearedAfter:
+              hasPosition
+                  ? null
+                  : DateTime.tryParse(held!.row.lastMoveTime ?? ''),
+        ),
+      );
     }
+    return true;
+  }
+
+  /// Games that two reads in a row no longer have were deleted or moved to
+  /// another round. Their cards go back to what the feed says.
+  void _takeOut() {
+    _gone.removeWhere(games.containsKey);
+    final missing = {
+      for (final id in rows.keys)
+        if (!games.containsKey(id)) id,
+    };
+    for (final id in missing.intersection(_missing)) {
+      rows.remove(id);
+      _steppedBack.remove(id);
+      _gone.add(id);
+      _tell(id, null);
+    }
+    _missing = missing;
   }
 
   static String _position(LiveGameUpdate row) =>
       liveRoundPositionKeys(row.fen!, GameStatus.unknown).first;
+
+  static String _state(LiveGameUpdate row) =>
+      isValidGameFen(row.fen)
+          ? liveRoundPositionKeys(
+            row.fen!,
+            GameStatus.fromString(row.status),
+          ).last
+          : '';
 
   static bool _isBehind(LiveGameUpdate next, LiveGameUpdate held) {
     final plies = (plyFromFen(next.fen) ?? 0) - (plyFromFen(held.fen) ?? 0);
@@ -292,6 +403,24 @@ class _Round {
   }
 }
 
+/// The body of /api/live-round; null when it says that it is switched off.
+@visibleForTesting
+LiveRoundAnswer? parseLiveRound(String body) {
+  final json = jsonDecode(body) as Map<String, dynamic>;
+  if (json['off'] == true) return null;
+  final at = json['at'];
+  return (
+    at: at is int ? DateTime.fromMillisecondsSinceEpoch(at, isUtc: true) : null,
+    rows: {
+      for (final row in (json['games'] as List).cast<Map<String, dynamic>>())
+        row['id'] as String: LiveGameUpdate.fromLegacyMap(
+          row['id'] as String,
+          row,
+        ),
+    },
+  );
+}
+
 final liveRoundRowsProvider = Provider<LiveRoundRows>((ref) {
   final client = http.Client();
   final rows = LiveRoundRows((roundId) async {
@@ -302,16 +431,7 @@ final liveRoundRowsProvider = Provider<LiveRoundRows>((ref) {
           : Uri.https(chesseverComHost, path),
     );
     if (response.statusCode != 200) throw http.ClientException('No round');
-    final json =
-        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-    if (json['off'] == true) return null;
-    return {
-      for (final row in (json['games'] as List).cast<Map<String, dynamic>>())
-        row['id'] as String: LiveGameUpdate.fromLegacyMap(
-          row['id'] as String,
-          row,
-        ),
-    };
+    return parseLiveRound(utf8.decode(response.bodyBytes));
   });
   ref.listen<bool>(
     liveGameStreamingLifecycleProvider,

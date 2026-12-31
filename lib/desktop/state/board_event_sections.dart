@@ -24,16 +24,19 @@ class BoardEventSections {
 
   bool contains(String tourId) => tours.any((model) => model.tour.id == tourId);
 
+  /// How long after its last known round an event may still gain a section: a
+  /// knockout is often added days after the Swiss.
+  static const _mayGrowFor = Duration(days: 7);
+
   /// Whether a list that opens at [now] should look for new sections: not
-  /// right after the last look, and never for a finished event.
-  bool shouldLookAgain(DateTime now) =>
-      now.difference(readAt) > kSectionsAgeOnOpen &&
-      !eventSectionsAreFinal(
-        tours: [for (final model in tours) model.tour],
-        liveTourIds: const [],
-        eventEnd: null,
-        now: now,
-      );
+  /// right after the last look, and not when that look found an event that was
+  /// long over. Only a click asks, so this is no steady load.
+  bool shouldLookAgain(DateTime now) {
+    if (now.difference(readAt) <= kSectionsAgeOnOpen) return false;
+    final dates = [for (final model in tours) ...model.tour.dates];
+    final limit = readAt.subtract(_mayGrowFor);
+    return dates.isEmpty || dates.any((date) => date.isAfter(limit));
+  }
 }
 
 /// By the id of any section. Fails, or is empty, when there is no such event:

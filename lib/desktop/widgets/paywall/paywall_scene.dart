@@ -167,7 +167,10 @@ class PaywallScene {
         PaywallSubject.lineup,
         position: _emptyFavorites,
         title: opens ? ('Every game your', 'favorites play.') : null,
-        line: opens ? 'Open any of them, live or finished.' : null,
+        line:
+            opens
+                ? 'Current ones are free. Premium opens the past ones.'
+                : null,
       );
     }
     if (game != null &&

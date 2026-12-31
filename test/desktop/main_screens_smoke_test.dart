@@ -29,6 +29,7 @@ import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_repository.dart';
 import 'package:chessever/desktop/panes/desktop_news_pane.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
+import 'package:chessever/desktop/panes/favorites_pane.dart';
 import 'package:chessever/desktop/panes/friend_rewards.dart';
 import 'package:chessever/desktop/panes/players_pane.dart';
 import 'package:chessever/desktop/panes/repertoire_pane.dart';
@@ -57,6 +58,13 @@ import 'package:chessever/repository/authentication/model/app_user.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever/screens/favorites/favorite_players_provider.dart';
+import 'package:chessever/screens/favorites/provider/favorites_mode_provider.dart';
+import 'package:chessever/screens/favorites/story/favorite_stories_provider.dart';
+import 'package:chessever/screens/favorites/story/favorite_story.dart';
+import 'package:chessever/screens/standings/player_standing_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/favorites/tabs/favorites_players_tab.dart'
     show playerPhotoProvider;
 import 'package:chessever/theme/app_theme.dart';
@@ -100,6 +108,7 @@ void main() {
           const ReferralContest(visitor: true),
         ),
     'Repertoire': _mountRepertoire,
+    'Favorites': _mountFavorites,
     'Favorites for a visitor': _mountVisitorFavorites,
     'Library for a visitor': _mountVisitorLibrary,
     'Repertoire for a visitor': _mountVisitorRepertoire,
@@ -581,6 +590,136 @@ const _account = 'user-1';
 
 /// Also picks a player and takes them out again: what the browser holds is all
 /// that brings the picks to the account.
+Future<void> _mountFavorites(WidgetTester tester, Size size) async {
+  _size(tester, size);
+  const names = {
+    1: 'Carlsen, Magnus',
+    2: 'Vachier-Lagrave, Maxime',
+    3: 'Praggnanandhaa, Rameshbabu',
+  };
+  PlayerCard card(int id) => PlayerCard(
+    name: names[id]!,
+    federation: 'NOR',
+    title: 'GM',
+    rating: 2804,
+    countryCode: 'NO',
+    team: null,
+    fideId: id,
+  );
+  StoryGame game(int id, int number, {bool playing = false}) => StoryGame(
+    isWhite: true,
+    game: GamesTourModel(
+      gameId: '$id-$number',
+      source: GameSource.supabase,
+      whitePlayer: card(id),
+      blackPlayer: card(id == 1 ? 2 : 1),
+      whiteTimeDisplay: '02:39',
+      blackTimeDisplay: '00:46',
+      whiteClockCentiseconds: 15900,
+      blackClockCentiseconds: 4600,
+      gameStatus: playing ? GameStatus.ongoing : GameStatus.draw,
+      roundId: 'round',
+      roundSlug: 'round-$number',
+      tourId: 'event',
+    ),
+  );
+  final live = game(1, 12, playing: true);
+  final container = ProviderContainer(
+    overrides: [
+      currentUserProvider.overrideWithValue(null),
+      favoritePlayersNotifierProvider.overrideWith(_Favorites.new),
+      favoriteStoriesProvider.overrideWith(
+        () => _Stories(
+          FavoriteStories(
+            stories: [
+              for (final id in names.keys)
+                FavoriteStory(
+                  player: StoryPlayer(
+                    name: names[id]!,
+                    fideId: id,
+                    federation: 'NOR',
+                    rating: 2804,
+                  ),
+                  line: const StoryLine(
+                    'Unbeaten in 11 games today',
+                    weight: 1,
+                  ),
+                  games: [
+                    for (var i = 1; i < 12; i++) game(id, i),
+                    if (id == 1) live,
+                  ],
+                  live: id == 1 ? live : null,
+                ),
+            ],
+            suggestions: const [],
+            liveBatch: LiveGamesBatchKey(scopeId: 'test', gameIds: const []),
+          ),
+        ),
+      ),
+      selectedFavoritesModeProvider.overrideWith(
+        (_) => FavoritesScreenMode.favorites,
+      ),
+      shouldStreamProvider.overrideWith((_) => false),
+      playerPhotoProvider.overrideWith((_, _) async => null),
+      boardSettingsProviderNew.overrideWith(
+        () => RecordingBoardSettings(const BoardSettingsNew()),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: AppTheme.darkTheme,
+        builder:
+            (context, child) =>
+                FTheme(data: context.chessColors.forui, child: child!),
+        home: const Scaffold(body: FavoritesPane()),
+      ),
+    ),
+  );
+  for (var i = 0; i < 3; i++) {
+    await tester.pump(const Duration(seconds: 1));
+  }
+  // Everybody is on the page, and a card opens on its games.
+  await tester.tap(find.textContaining('Carlsen').first);
+  await tester.pump(const Duration(seconds: 1));
+  await tester.pump(const Duration(seconds: 1));
+  expect(find.byType(DesktopEndgameBoard), findsWidgets);
+}
+
+class _Favorites extends FavoritePlayersNotifier {
+  @override
+  Future<FavoritePlayersState> build() async => FavoritePlayersState(
+    players: [
+      for (final (id, name) in [
+        (1, 'Carlsen, Magnus'),
+        (2, 'Vachier-Lagrave, Maxime'),
+        (3, 'Praggnanandhaa, Rameshbabu'),
+      ])
+        PlayerStandingModel(
+          countryCode: 'NOR',
+          title: 'GM',
+          name: name,
+          score: 2804,
+          scoreChange: 0,
+          matchScore: null,
+          fideId: id,
+        ),
+    ],
+  );
+}
+
+class _Stories extends FavoriteStoriesNotifier {
+  _Stories(this.stories);
+
+  final FavoriteStories stories;
+
+  @override
+  Future<FavoriteStories> build() async => stories;
+}
+
 Future<void> _mountVisitorFavorites(WidgetTester tester, Size size) async {
   _size(tester, size);
   final kept = <String, String>{};

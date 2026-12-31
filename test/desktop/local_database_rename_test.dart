@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import 'package:chessever/web/shims/local_sqlite.dart' as localsql;
 import 'package:chessever/desktop/services/local_chess_database_repository.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
+import 'package:chessever/desktop/services/local_pgn_move_native.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/my_databases_focus.dart';
 
@@ -79,6 +80,36 @@ void main() {
     },
   );
 
+  test('no way of moving a PGN replaces or loses a file', () {
+    final root = Directory.systemTemp.createTempSync('rename-ways-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    for (final move in [
+      moveLocalPgnWithoutReplacing,
+      moveLocalPgnThroughPlaceholder,
+    ]) {
+      final from = File('${root.path}/old.pgn')..writeAsStringSync('mine');
+      final to = File('${root.path}/new.pgn')..writeAsStringSync('theirs');
+      expect(
+        () => move(from.path, to.path),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(
+        (from.readAsStringSync(), to.readAsStringSync()),
+        ('mine', 'theirs'),
+      );
+      to.deleteSync();
+      move(from.path, to.path);
+      expect((from.existsSync(), to.readAsStringSync()), (false, 'mine'));
+      // A failed move leaves no empty file behind.
+      expect(
+        () => move(from.path, '${root.path}/other.pgn'),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(root.listSync(), hasLength(1));
+      to.deleteSync();
+    }
+  });
+
   test('rename preserves pin position and recency across restart', () async {
     final db = MemoryDatabase();
     final focus = MyDatabasesFocusNotifier(db);
@@ -95,6 +126,26 @@ void main() {
     expect(restored.state.lastOpenedAtByItemKey[newKey], DateTime.utc(2026));
     expect(restored.state.lastOpenedAtByItemKey.containsKey(oldKey), isFalse);
     restored.dispose();
+  });
+
+  test('a rename killed at its empty file can be tried again', () async {
+    final root = await Directory.systemTemp.createTemp('rename-killed-');
+    addTearDown(() => root.delete(recursive: true));
+    final from = File('${root.path}/old.pgn')..writeAsStringSync('mine');
+    final to = File('${root.path}/new.pgn')..createSync();
+    final db = MemoryDatabase();
+    db.values['desktop.local_libraries.v1'] = [
+      LocalLibraryEntry(path: from.path, addedAt: DateTime.utc(2026)).toJson(),
+    ];
+    db.values['desktop.local_library_rename.v1'] = {
+      'from': from.path,
+      'to': to.path,
+      'sha256': sha256.convert(from.readAsBytesSync()).toString(),
+    };
+    final registry = LocalLibraryRegistryNotifier(db);
+    expect(await registry.renamePgn(from.path, 'new'), to.path);
+    expect((from.existsSync(), to.readAsStringSync()), (false, 'mine'));
+    registry.dispose();
   });
 
   test(

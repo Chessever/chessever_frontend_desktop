@@ -535,29 +535,32 @@ void main() {
       });
     }
 
-    test('games that began at different moments are soon asked for together', () {
-      final games = [for (var i = 0; i < 25; i++) 'board-$i'];
-      onPage(games: games, started: false, (async, feed, shown, container) {
-        final catchUp = container.read(liveFeedCatchUpProvider);
-        final random = Random(5);
-        final moveAt = {for (final id in games) id: random.nextInt(60)};
-        for (var second = 0; second < 600; second++) {
-          for (final id in games) {
-            if (moveAt[id] != second) continue;
-            feed.play(id, seconds: 600, lost: true);
-            moveAt[id] = second + 5 + random.nextInt(50);
-            if (second % 5 == 0 || second < 70) catchUp.expectStart(id);
+    test(
+      'games that began at different moments are soon asked for together',
+      () {
+        final games = [for (var i = 0; i < 25; i++) 'board-$i'];
+        onPage(games: games, started: false, (async, feed, shown, container) {
+          final catchUp = container.read(liveFeedCatchUpProvider);
+          final random = Random(5);
+          final moveAt = {for (final id in games) id: random.nextInt(60)};
+          for (var second = 0; second < 600; second++) {
+            for (final id in games) {
+              if (moveAt[id] != second) continue;
+              feed.play(id, seconds: 600, lost: true);
+              moveAt[id] = second + 5 + random.nextInt(50);
+              if (second % 5 == 0 || second < 70) catchUp.expectStart(id);
+            }
+            async.elapse(const Duration(seconds: 1));
           }
-          async.elapse(const Duration(seconds: 1));
-        }
-        debugPrint(
-          'after a start under a dead feed: ${feed.lightReads} light, '
-          '${feed.fullReads} full in 10 minutes',
-        );
-        // Each at its own moment, they asked 60 times.
-        expect(feed.lightReads, lessThanOrEqualTo(32));
-      });
-    });
+          debugPrint(
+            'after a start under a dead feed: ${feed.lightReads} light, '
+            '${feed.fullReads} full in 10 minutes',
+          );
+          // Each at its own moment, they asked 60 times.
+          expect(feed.lightReads, lessThanOrEqualTo(32));
+        });
+      },
+    );
 
     test('rows read again after a hidden tab count from their time stamp', () {
       onPage((async, feed, shown, container) {
@@ -700,9 +703,7 @@ void main() {
             cancel[id]?.call();
             final question = check.ask(id, _row(id, second));
             cancel[id] = question.cancel;
-            question.answer.then(
-              (_) => answers[id] = (answers[id] ?? 0) + 1,
-            );
+            question.answer.then((_) => answers[id] = (answers[id] ?? 0) + 1);
           }
           async.elapse(const Duration(seconds: 2));
         }
@@ -734,46 +735,49 @@ void main() {
       });
     });
 
-    test('is asked about at once, also after an outage, never while hidden', () {
-      fakeAsync((async) {
-        final server = _RowServer()..down = true;
-        final check = LiveRowCheck(() => server);
-        final answers = <LiveGameUpdate>[];
-        void ask(LiveGameUpdate row) =>
-            unawaited(check.ask('a', row).answer.then(answers.add));
+    test(
+      'is asked about at once, also after an outage, never while hidden',
+      () {
+        fakeAsync((async) {
+          final server = _RowServer()..down = true;
+          final check = LiveRowCheck(() => server);
+          final answers = <LiveGameUpdate>[];
+          void ask(LiveGameUpdate row) =>
+              unawaited(check.ask('a', row).answer.then(answers.add));
 
-        // A move taken back: the server has just the row the feed brought.
-        server.now = 7;
-        ask(_row('a', 7));
-        async.elapse(const Duration(minutes: 1));
-        expect(answers, isEmpty);
-        expect(server.asked.length, inInclusiveRange(4, 6));
-        server.down = false;
-        async.elapse(LiveRowCheck.longestGap);
-        expect(answers, [_row('a', 7)]);
+          // A move taken back: the server has just the row the feed brought.
+          server.now = 7;
+          ask(_row('a', 7));
+          async.elapse(const Duration(minutes: 1));
+          expect(answers, isEmpty);
+          expect(server.asked.length, inInclusiveRange(4, 6));
+          server.down = false;
+          async.elapse(LiveRowCheck.longestGap);
+          expect(answers, [_row('a', 7)]);
 
-        async.elapse(const Duration(minutes: 5));
-        check.active = false;
-        ask(_row('a', 6));
-        server.asked.clear();
-        async.elapse(const Duration(minutes: 5));
-        expect(server.asked, isEmpty);
-        check.active = true;
-        async.elapse(const Duration(seconds: 2));
-        expect(answers, hasLength(2));
+          async.elapse(const Duration(minutes: 5));
+          check.active = false;
+          ask(_row('a', 6));
+          server.asked.clear();
+          async.elapse(const Duration(minutes: 5));
+          expect(server.asked, isEmpty);
+          check.active = true;
+          async.elapse(const Duration(seconds: 2));
+          expect(answers, hasLength(2));
 
-        // Known to be late now: asked again only when it stays for a minute.
-        server.asked.clear();
-        ask(_row('a', 6));
-        async.elapse(const Duration(seconds: 50));
-        expect(server.asked, isEmpty);
-        async.elapse(const Duration(seconds: 20));
-        expect(server.asked, hasLength(1));
-        async.elapse(const Duration(minutes: 5));
-        expect(server.asked, hasLength(1));
-        check.dispose();
-      });
-    });
+          // Known to be late now: asked again only when it stays for a minute.
+          server.asked.clear();
+          ask(_row('a', 6));
+          async.elapse(const Duration(seconds: 50));
+          expect(server.asked, isEmpty);
+          async.elapse(const Duration(seconds: 20));
+          expect(server.asked, hasLength(1));
+          async.elapse(const Duration(minutes: 5));
+          expect(server.asked, hasLength(1));
+          check.dispose();
+        });
+      },
+    );
   });
 
   group('liveGameCardProvider', () {
@@ -2052,19 +2056,36 @@ void main() {
       expect(mergeLiveRoundRow(over, LiveRoundRow(row(4))), same(over));
     });
 
-    test('a move taken back stays back when the feed brings it later', () {
+    test('a move taken back needs two reads and then stays back', () {
       fakeAsync((async) {
         var table = row(5);
-        final rows = LiveRoundRows((_) async => {'g': table});
+        var read = 0;
+        var fresh = true;
+        DateTime at() => start.add(Duration(seconds: fresh ? ++read : read));
+        final rows = LiveRoundRows((_) async => (at: at(), rows: {'g': table}));
         LiveRoundRow? held;
-        rows.watch('r', 'g', (row) => held = row);
+        final seen = <String?>[];
+        rows.watch('r', 'g', (row) {
+          held = row;
+          seen.add(row?.row.fen);
+        });
         async.elapse(const Duration(seconds: 1));
+        // One odd answer passes unseen.
         table = row(4);
-        // One older answer can come from another cache.
         async.elapse(const Duration(seconds: 3));
+        table = row(5);
+        async.elapse(const Duration(seconds: 3));
+        expect(seen, [after(5).fen]);
+        // The same read twice is still one read.
+        table = row(4);
+        async.elapse(const Duration(seconds: 3));
+        fresh = false;
+        async.elapse(const Duration(seconds: 12));
         expect(held!.row, row(5));
+        fresh = true;
         async.elapse(const Duration(seconds: 4));
         expect(held!.row, row(4));
+        // The feed brings the withdrawn move late.
         final shown = mergeLiveRoundRow(fed(5), held!);
         expect((shown.fen, shown.pgn), (after(4).fen, null));
         // Played again, it counts again.
@@ -2072,8 +2093,57 @@ void main() {
         async.elapse(const Duration(seconds: 4));
         expect(mergeLiveRoundRow(fed(5), held!).whiteClockSeconds, 90);
         expect(held!.takenBack, isEmpty);
+        // An older answer from another cache is left out.
+        read = 1;
+        table = row(6);
+        async.elapse(const Duration(seconds: 4));
+        expect(held!.row, row(5, clock: 90));
         rows.dispose();
-      }, initialTime: movedAt(5));
+      });
+    });
+
+    test('a game that was cleared or left the round leaves its card', () {
+      fakeAsync((async) {
+        const cleared = LiveGameUpdate(gameId: 'g', status: '*');
+        var table = {'g': row(4), 'x': row(4, id: 'x')};
+        final rows = LiveRoundRows((_) async => (at: null, rows: table));
+        LiveRoundRow? held;
+        rows.watch('r', 'g', (row) => held = row);
+        void read() => async.elapse(const Duration(seconds: 4));
+        read();
+        expect(rows.showsPosition('g'), isTrue);
+        table = {'g': cleared, 'x': row(4, id: 'x')};
+        async.elapse(const Duration(seconds: 10));
+        final shown = mergeLiveRoundRow(fed(3), held!);
+        expect((shown.fen, shown.pgn, shown.lastMove), (null, null, null));
+        expect(rows.showsPosition('g'), isFalse);
+        // What is played after that counts, from the feed and from the table.
+        final next = fed(5);
+        expect(mergeLiveRoundRow(next, held!), same(next));
+        table = {'g': row(1), 'x': row(4, id: 'x')};
+        read();
+        expect(held!.row, row(1));
+        // Out of the round: gone after two reads, and nobody asks for it.
+        table = {'x': row(4, id: 'x')};
+        async.elapse(const Duration(seconds: 10));
+        expect(held, isNull);
+        expect(rows.covers('g'), isTrue);
+        rows.dispose();
+      }, initialTime: movedAt(4));
+    });
+
+    test('a computer clock that is hours off changes nothing', () {
+      fakeAsync((async) {
+        var asked = 0;
+        final rows = LiveRoundRows((_) async {
+          asked++;
+          return (at: movedAt(4 + asked), rows: {'g': row(4)});
+        });
+        rows.watch('r', 'g', (_) {});
+        async.elapse(const Duration(minutes: 1));
+        expect(asked, inInclusiveRange(18, 22));
+        rows.dispose();
+      }, initialTime: movedAt(4).subtract(const Duration(hours: 9)));
     });
 
     test('one question per round, none while hidden, over or switched off', () {
@@ -2084,7 +2154,8 @@ void main() {
         };
         final rows = LiveRoundRows((_) async {
           asked++;
-          return table;
+          final answer = table;
+          return answer == null ? null : (at: null, rows: answer);
         });
         final stops = [
           for (var i = 0; i < 20; i++) rows.watch('r', 'g$i', (_) {}),
@@ -2106,10 +2177,17 @@ void main() {
         // Switched off: the next question comes after 5 minutes, give or take
         // the tenth that keeps readers apart.
         table = null;
-        expect(during(250), 1);
+        expect(during(4), 1);
         expect(rows.rowOf('r', 'g3'), isNull);
+        // Neither another round nor coming back to the app asks meanwhile.
+        final stopOther = rows.watch('other', 'x', (_) {});
+        rows
+          ..active = false
+          ..active = true;
+        expect(during(240), 0);
         table = {'g3': row(5, id: 'g3')};
         expect(during(120), greaterThan(5));
+        stopOther();
         table = {'g3': row(5, id: 'g3', status: '1-0')};
         during(20);
         expect(during(600), 0);
@@ -2127,12 +2205,13 @@ void main() {
         var table = const LiveGameUpdate(gameId: 'g', status: '*');
         final rows = LiveRoundRows((_) async {
           asked++;
-          return {'g': table};
+          return (at: null, rows: {'g': table});
         });
         LiveRoundRow? held;
         rows.watch('r', 'g', (row) => held = row);
         async.elapse(const Duration(minutes: 2));
         expect(asked, inInclusiveRange(10, 15));
+        expect(rows.covers('g'), isTrue);
         table = row(1);
         async.elapse(const Duration(seconds: 12));
         expect(held!.row, table);
@@ -2151,7 +2230,7 @@ void main() {
       );
       await withClock(onTheDay, () async {
         var table = row(4);
-        final rows = LiveRoundRows((_) async => {'g': table});
+        final rows = LiveRoundRows((_) async => (at: null, rows: {'g': table}));
         var listFinished = false;
         late StateSetter rebuild;
         late GamesTourModel shown;
@@ -2189,13 +2268,25 @@ void main() {
         table = row(6, status: '0-1');
         await tester.pump(const Duration(seconds: 4));
         await tester.pump();
-        expect((shown.fen, shown.gameStatus), (
-          after(6).fen,
-          GameStatus.blackWins,
-        ));
+        expect(
+          (shown.fen, shown.gameStatus),
+          (after(6).fen, GameStatus.blackWins),
+        );
         await tester.pumpWidget(const SizedBox.shrink());
         rows.dispose();
       });
+    });
+
+    test('the body of the endpoint, and its off switch', () {
+      expect(parseLiveRound('{"off":true}'), isNull);
+      final answer =
+          parseLiveRound(
+            '{"at":1798555259564,"games":[{"id":"a","board_nr":1,"fen":null,'
+            '"last_move":null,"last_move_time":null,"last_clock_white":5430,'
+            '"last_clock_black":5430,"status":"*"}]}',
+          )!;
+      expect(answer.at!.isUtc, isTrue);
+      expect(answer.rows['a']!.lastClockWhite, 5430);
     });
 
     test('a round that cannot be read is asked less and less', () {

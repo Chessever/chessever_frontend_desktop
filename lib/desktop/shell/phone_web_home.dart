@@ -17,6 +17,7 @@ import 'package:chessever/desktop/events/desktop_events.dart'
 import 'package:chessever/desktop/state/active_tournament.dart'
     show tournamentDetailSegmentByTabIdProvider;
 import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/screens/favorites/provider/favorites_mode_provider.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/phone_app_banner.dart';
@@ -78,7 +79,9 @@ class PhoneWebActions extends InheritedWidget {
 bool phonePaneHasFloatingSearch(TabKind? kind) =>
     kind == TabKind.rankings || kind == TabKind.playerProfile;
 
-bool _eventDock(TabKind? kind) =>
+/// Where the dock slides away with the header while the page scrolls.
+bool _slidingDock(TabKind? kind) =>
+    kind == TabKind.favorites ||
     kind == TabKind.events ||
     kind == TabKind.eventDetail ||
     kind == TabKind.tournamentDetail;
@@ -115,7 +118,7 @@ class PhoneWorkspaceColumn extends ConsumerWidget {
         compact && !keyboardVisible && !ref.watch(botvinnikDockVisibleProvider);
     final hideDock =
         browsing &&
-        _eventDock(kind) &&
+        _slidingDock(kind) &&
         !MediaQuery.accessibleNavigationOf(context);
     final enabled = hideDock || browsing && phonePaneHasFloatingSearch(kind);
     final id = tabs.activeId;
@@ -136,6 +139,7 @@ class PhoneWorkspaceColumn extends ConsumerWidget {
           );
         }),
       ),
+      TabKind.favorites => ref.watch(selectedFavoritesModeProvider),
       TabKind.tournamentDetail when id != null => ref.watch(
         tournamentDetailSegmentByTabIdProvider(id),
       ),
@@ -330,7 +334,7 @@ class PhoneWorkspaceDock extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [const PhoneAppOfferSlot(home: false), dock],
       );
-      if (!_eventDock(kind)) return group;
+      if (!_slidingDock(kind)) return group;
       // This dock is in the workspace column. Shrink its slot as it slides
       // below the screen so the list gets the room back.
       final hidden = PhoneScrollScope.hiddenOf(context);
