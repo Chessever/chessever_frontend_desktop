@@ -768,6 +768,9 @@ class PlayerCard {
   final String? gamebasePlayerId;
   final double? customPoints;
 
+  /// `Player.onlineRating`: for showing inside a chess.com event only.
+  final int? onlineRating;
+
   /// The FIDE spelling Gamebase sent for this side (`whiteCanonicalName` /
   /// `blackCanonicalName`), shown in place of [name] by [displayName]. Null
   /// for every other source and for servers that do not send it.
@@ -793,6 +796,7 @@ class PlayerCard {
     this.customPoints,
     this.canonicalName,
     this.consultationPair,
+    this.onlineRating,
   });
 
   factory PlayerCard.fromPlayer(Player player) {
@@ -810,6 +814,7 @@ class PlayerCard {
       fideId: player.fideId > 0 ? player.fideId : null,
       team: player.team,
       customPoints: player.customPoints,
+      onlineRating: player.onlineRating,
     );
   }
 
@@ -839,6 +844,7 @@ class PlayerCard {
           clearCustomPoints ? null : customPoints ?? this.customPoints,
       canonicalName: canonicalName ?? this.canonicalName,
       consultationPair: consultationPair,
+      onlineRating: onlineRating,
     );
   }
 
@@ -857,6 +863,7 @@ class PlayerCard {
       customPoints: customPoints,
       canonicalName: canonicalName,
       consultationPair: pair,
+      onlineRating: onlineRating,
     );
   }
 
@@ -883,6 +890,7 @@ class PlayerCard {
         other.gamebasePlayerId == gamebasePlayerId &&
         other.customPoints == customPoints &&
         other.canonicalName == canonicalName &&
+        other.onlineRating == onlineRating &&
         other.consultationPair == consultationPair;
   }
 

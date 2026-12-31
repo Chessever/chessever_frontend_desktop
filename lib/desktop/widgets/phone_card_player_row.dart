@@ -92,7 +92,13 @@ class PhoneCardPlayerRow extends StatelessWidget {
               title: desktopTableDisplayValue(
                 isWhite ? data.whiteTitle : data.blackTitle,
               ),
-              rating: isWhite ? data.whiteRating : data.blackRating,
+              rating: EventPlayerMarks.ratingOf(
+                context,
+                gameId: data.id,
+                fideId: fideId,
+                name: isWhite ? data.whiteName : data.blackName,
+                fide: isWhite ? data.whiteRating : data.blackRating,
+              ),
               style: nameStyle,
               locked: locked,
               form: EventPlayerMarks.formOf(

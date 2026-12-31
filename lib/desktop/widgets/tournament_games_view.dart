@@ -31,6 +31,8 @@ import 'package:forui/forui.dart' show FIcons;
 import 'package:chessever/desktop/events/event_board_timing.dart';
 import 'package:chessever/desktop/events/event_player_marks.dart';
 import 'package:chessever/desktop/events/what_to_watch.dart';
+import 'package:chessever/desktop/events/what_to_watch_games.dart'
+    show isChessComGame;
 import 'package:chessever/desktop/events/what_to_watch_provider.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
@@ -1721,6 +1723,16 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                             onFire: watch.onFire,
                             unbeaten: watch.unbeaten,
                             pool: watch.pool ?? 'standard',
+                            online:
+                                grouped.allGames.any(
+                                      (game) => isChessComGame(game.gameId),
+                                    )
+                                    ? ref.watch(
+                                      eventOnlineRatingsProvider(
+                                        widget.tournamentId,
+                                      ),
+                                    )
+                                    : null,
                             lowClock:
                                 offerWatch
                                     ? timeTroubleSeconds(

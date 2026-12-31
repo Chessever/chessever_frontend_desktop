@@ -11,6 +11,7 @@ import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/utils/fide_time_control_pool.dart';
+import 'package:chessever/utils/online_ratings.dart';
 import 'package:collection/collection.dart'
     show DeepCollectionEquality, IterableExtension, IterableIntegerExtension;
 import 'package:flutter/foundation.dart';
@@ -105,6 +106,16 @@ Set<int> chessComPlayers(Iterable<WatchGame> games) => {
       for (final side in [game.white, game.black])
         if (side.fideId > 0) side.fideId,
 };
+
+/// The chess.com ratings of a chess.com event ([onlineRatingsOf]), from the
+/// games its page holds.
+final eventOnlineRatingsProvider = Provider.autoDispose
+    .family<EventOnlineRatings?, String>((ref, tourId) {
+      final games = ref.watch(gamesTourProvider(tourId)).valueOrNull;
+      return games == null
+          ? null
+          : onlineRatingsOf(games.map(watchGameOf).nonNulls.toList());
+    });
 
 /// The reader's own side of the filters: who they follow, and their country.
 final watchReaderProvider = Provider.autoDispose<WatchReader>((ref) {
@@ -437,6 +448,7 @@ final openGameFormsProvider = FutureProvider.autoDispose
         ),
       );
       final unbeaten = unbeatenPlayers(games, shields);
+      final online = onlineRatingsOf(games);
       PlayerForm? form(WatchSide side) => PlayerForm.of(
         onFire: onFire,
         unbeaten: unbeaten,
@@ -444,6 +456,7 @@ final openGameFormsProvider = FutureProvider.autoDispose
         gameId: key.gameId,
         fideId: side.fideId,
         name: side.name,
+        online: online,
       );
       return (white: form(open.white), black: form(open.black));
     });
@@ -533,6 +546,7 @@ WatchGame? watchGameOf(Games game) {
     fideId: player.fideId,
     rating: player.rating,
     federation: player.fed,
+    onlineRating: player.onlineRating,
   );
   return WatchGame(
     id: game.id,

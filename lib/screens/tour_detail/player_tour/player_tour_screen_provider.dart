@@ -9,6 +9,10 @@ import 'package:chessever/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever/repository/local_storage/favorite/favourate_standings_player_services.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
+import 'package:chessever/desktop/events/watched_games.dart'
+    show onlineRatingsOfCards;
+import 'package:chessever/desktop/events/what_to_watch_games.dart'
+    show watchPlayerKey;
 import 'package:chessever/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -1473,16 +1477,25 @@ class PlayerTourScreenNotifier
       });
     }
 
+    final online =
+        singleTourScope ? onlineRatingsOfCards(gamesTourModels) : null;
     return publishedTableMembers(
           enrichedPlayers,
           useExternalOrder: useExternalOrder,
           singleTourScope: singleTourScope,
         )
         .map(
-          (player) => PlayerStandingModel.fromPlayer(player).copyWith(
-            overallRank:
-                useExternalOrder && singleTourScope ? player.rank : null,
-          ),
+          (player) {
+            final run = online?.runOf(
+              watchPlayerKey(fideId: player.fideId, name: player.name),
+            );
+            return PlayerStandingModel.fromPlayer(player).copyWith(
+              overallRank:
+                  useExternalOrder && singleTourScope ? player.rank : null,
+              onlineRating: run?.start,
+              onlineRatingChange: run?.change,
+            );
+          },
         )
         .toList();
   }

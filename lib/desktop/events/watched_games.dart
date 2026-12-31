@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chessever/desktop/events/what_to_watch.dart';
 import 'package:chessever/desktop/events/what_to_watch_games.dart';
 import 'package:chessever/desktop/events/what_to_watch_provider.dart';
+import 'package:chessever/utils/online_ratings.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/screens/countrymen/provider/countrymen_combined_games_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -95,6 +96,7 @@ WatchGame _watchGameOfCard(GamesTourModel game) {
     fideId: player.fideId ?? 0,
     rating: player.rating,
     federation: player.federation,
+    onlineRating: player.onlineRating,
   );
   return WatchGame(
     id: game.gameId,
@@ -107,6 +109,12 @@ WatchGame _watchGameOfCard(GamesTourModel game) {
     lastMoveAt: game.lastMoveTime,
   );
 }
+
+/// [onlineRatingsOf] for the games of an event as its lists hold them.
+EventOnlineRatings? onlineRatingsOfCards(Iterable<GamesTourModel> games) =>
+    games.any((game) => isChessComGame(game.gameId))
+        ? onlineRatingsOf([for (final game in games) _watchGameOfCard(game)])
+        : null;
 
 typedef _RoundResults = Map<String, ({String status, bool played})>;
 

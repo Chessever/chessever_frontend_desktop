@@ -147,7 +147,7 @@ class _StandingLine extends StatelessWidget {
     final p = ShareCardPalette.of(context);
     final (score, outOf) =
         showRating
-            ? (player.score > 0 ? '${player.score}' : '', null)
+            ? (player.shownRating > 0 ? '${player.shownRating}' : '', null)
             : shareScoreParts(player);
     return SizedBox(
       height: 28,

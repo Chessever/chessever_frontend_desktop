@@ -228,9 +228,9 @@ class _DesktopPlayerCardState extends ConsumerState<DesktopPlayerCard> {
                             ),
                             const SizedBox(width: 10),
                           ],
-                          if (p.score > 0) ...[
+                          if (p.shownRating > 0) ...[
                             Text(
-                              '${p.score}',
+                              '${p.shownRating}',
                               style: TextStyle(
                                 color: colors.foreground,
                                 fontSize: 14,
