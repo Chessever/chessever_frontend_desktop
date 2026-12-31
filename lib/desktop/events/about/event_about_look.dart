@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart';
 import 'package:chessever/desktop/events/about/event_games.dart';
-import 'package:chessever/desktop/events/about/shirt_color.dart';
+import 'package:chessever/desktop/head_to_head/shirt_color.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
