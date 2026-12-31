@@ -149,6 +149,7 @@ final _festival = Tour.fromJson({
   'id': 'festival',
   'name': 'Festival',
   'slug': 'festival',
+  'url': '',
   'info': {'format': '9-round Swiss'},
   'created_at': '2026-01-01T00:00:00Z',
   'dates': ['2026-01-01T10:00:00Z', '2026-01-09T10:00:00Z'],
