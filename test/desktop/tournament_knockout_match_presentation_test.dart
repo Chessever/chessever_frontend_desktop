@@ -388,6 +388,40 @@ void main() {
       expect(game.timeStart, '11:40:00');
       expect(header.startsAt, DateTime.utc(2026, 8, 15, 11, 40));
     });
+
+    test('a match starts when it is played, not when it was put online', () {
+      GamesTourModel game(DateTime online, DateTime round, DateTime lastMove) =>
+          _game('g', 'White', 'Black', roundStartsAt: round).copyWith(
+            dateStart: online,
+            timeStart: online.toIso8601String().substring(11, 19),
+            lastMoveTime: lastMove,
+          );
+      final round = DateTime.utc(2026, 12, 28, 9);
+      final evening = round.subtract(const Duration(hours: 13));
+      final over = round.add(const Duration(hours: 3));
+      final tiebreak = over.add(const Duration(hours: 1));
+
+      expect(
+        firstGameStart([
+          game(tiebreak, tiebreak, tiebreak),
+          game(evening, round, over),
+        ]),
+        round,
+      );
+      // Played the evening before the planned start.
+      expect(
+        firstGameStart([
+          game(evening, round, evening.add(const Duration(hours: 2))),
+        ]),
+        evening,
+      );
+      // No time of its own, only its day.
+      final day = DateTime(2026, 12, 28);
+      expect(
+        firstGameStart([game(evening, round, day).copyWith(gameDay: day)]),
+        round,
+      );
+    });
   });
 }
 

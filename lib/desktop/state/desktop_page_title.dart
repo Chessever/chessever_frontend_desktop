@@ -64,6 +64,7 @@ final desktopPageTitleProvider = Provider.autoDispose<String?>((ref) {
   );
   final section = location?.section;
   if (location?.coverage == 'standings') return '${tab.title} Standings';
+  if (location?.coverage == 'bracket') return '${tab.title} Bracket';
   if (location != null &&
       section == EventSection.players &&
       !location.isPlayerList) {

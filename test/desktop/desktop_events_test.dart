@@ -7,6 +7,8 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:clock/clock.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -462,6 +464,89 @@ void main() {
     expect(shown(last.add(const Duration(seconds: 1))), isEmpty);
   });
 
+  // Zamenhof Memorial, 31 Dec 2026: "Runda 8 · in 1h 1m" stood on an event
+  // whose Runda 8 was played the day before and Runda 9 that morning.
+  test('a round that was played before its planned start is not next', () async {
+    final now = DateTime.utc(2026, 12, 31, 14);
+    Round round(int number, Duration untilStart) => Round(
+      id: 'r$number',
+      slug: 'runda-$number',
+      tourId: 'tour',
+      tourSlug: 'tour',
+      name: 'Runda $number',
+      createdAt: now,
+      startsAt: now.add(untilStart),
+      url: '',
+    );
+    final asked = <List<String>>[];
+    Future<String?> next(List<Round> rounds, Set<String> played) async {
+      asked.clear();
+      final begun = await begunBeforeNext(
+        rounds,
+        now: now,
+        read: (ids) async {
+          asked.add(ids);
+          return ids.toSet().intersection(played);
+        },
+      );
+      return pickNextRound(rounds, begunRoundIds: begun!, now: now)?.name;
+    }
+
+    final rounds = [
+      round(7, const Duration(hours: -24)),
+      round(9, const Duration(hours: -5)),
+      round(8, const Duration(hours: 1)),
+      round(10, const Duration(hours: 20)),
+    ];
+    expect(await next(rounds, {'r7', 'r8', 'r9'}), 'Runda 10');
+    expect(await next(rounds.sublist(0, 3), {'r7', 'r8', 'r9'}), isNull);
+    expect(await next(rounds, {'r7', 'r9'}), 'Runda 8');
+    expect(asked, [
+      ['r9', 'r8'],
+    ], reason: 'one read tells of the late round and of the next');
+    // Nothing is read for an event that is yet to start.
+    expect(await next(rounds.sublist(2), const {}), 'Runda 8');
+    expect(asked, isEmpty);
+    expect(
+      await begunBeforeNext(
+        rounds,
+        now: now,
+        read: (_) async => throw StateError('offline'),
+      ),
+      isNull,
+    );
+  });
+
+  test('an event is not over while its last round is late', () {
+    // Athens Open 2026: Home said "Completed", Events "Round 9 · starting
+    // soon". The planned end of an event is the start of its last round.
+    final now = DateTime.utc(2026, 12, 31, 14);
+    bool counts(TourEventCategory category, Duration sinceEnd) =>
+        canHaveNextRound(
+          GroupEventCardModel(
+            id: 'athens',
+            title: 'Athens Open',
+            dates: '',
+            maxAvgElo: 0,
+            timeUntilStart: '',
+            tourEventCategory: category,
+            timeControl: '',
+            startDate: now.subtract(const Duration(days: 6)),
+            endDate: now.subtract(sinceEnd),
+          ),
+          now,
+        );
+    const completed = TourEventCategory.completed;
+    expect(counts(completed, const Duration(minutes: 30)), isTrue);
+    expect(counts(completed, const Duration(hours: 7)), isFalse);
+    // A season with a planned end far ahead, in Past.
+    expect(counts(completed, const Duration(days: -30)), isFalse);
+    expect(
+      counts(TourEventCategory.live, const Duration(minutes: 30)),
+      isFalse,
+    );
+  });
+
   test('round buckets use local midnight and include the entire next day', () {
     final now = DateTime(2026, 12, 31, 22);
     EventCardData event(String title, DateTime? next, {bool live = false}) =>
@@ -711,6 +796,12 @@ void main() {
     expect(container.read(desktopTabsProvider).activeId, event);
     expect(container.read(desktopPageTitleProvider), 'Winter Open Schedule');
 
+    openEventLocation(
+      container,
+      parseEventLocation(Uri.parse('/events/winter-open/bracket'))!,
+    );
+    expect(container.read(desktopPageTitleProvider), 'Winter Open Bracket');
+
     tabs.open(TabKind.players);
     expect(container.read(desktopPageTitleProvider), 'Prep');
     tabs.activate(directory);
@@ -870,6 +961,34 @@ void main() {
       container.read(desktopWebLocationProvider),
       '/events/new-open/standings?edition=2026&tour=TourId&round=R1',
     );
+  });
+
+  testWidgets('countdowns are right at once on returning to the tab', (
+    tester,
+  ) async {
+    late DateTime shown;
+    late DateTime now;
+    Future<void> tab({required bool inFront}) => tester.pumpWidget(
+      TickerMode(
+        enabled: inFront,
+        child: HookBuilder(
+          builder: (_) {
+            shown = usePageMinute();
+            now = clock.now();
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    await tab(inFront: true);
+    final opened = shown;
+    await tester.pump(const Duration(minutes: 1));
+    expect(shown.difference(opened), const Duration(minutes: 1));
+    await tab(inFront: false);
+    await tester.pump(const Duration(minutes: 19));
+    await tab(inFront: true);
+    expect(shown, now);
+    expect(shown.difference(opened), const Duration(minutes: 20));
   });
 
   testWidgets('a slower older search never overwrites the directory', (

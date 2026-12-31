@@ -647,10 +647,24 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       collapseAll: _collapseAllVariations,
       expandAll: _expandAllVariations,
     );
-    // Opened again with the notation it was left with.
-    if (widget.movesOnly && widget.activePointer.isNotEmpty) {
+    // Opened on a move: a live game stands on its last one, and the list
+    // stayed at move 1.
+    if (widget.activePointer.isNotEmpty) _scrollActiveIntoView();
+  }
+
+  /// The list still stands where it opened: nobody scrolled it or took a move.
+  bool _asOpened = true;
+
+  /// Panels around the list settle after its first frame, and one that takes
+  /// its lower half would cover the move it opened on.
+  bool _onScrollNotification(Notification notification) {
+    if (notification is UserScrollNotification) _asOpened = false;
+    if (_asOpened &&
+        notification is ScrollMetricsNotification &&
+        widget.activePointer.isNotEmpty) {
       _scrollActiveIntoView();
     }
+    return false;
   }
 
   @override
@@ -677,6 +691,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
     }
     if (!_pointersEqual(old.activePointer, widget.activePointer)) {
       _activeKey = GlobalKey();
+      _asOpened = false;
       _scrollActiveIntoView();
     }
     if (old.game.gameId != widget.game.gameId ||
@@ -828,8 +843,11 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       final duration =
           !widget.phoneLayout && MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
+              : _asOpened
+              ? Duration.zero
               : const Duration(milliseconds: 180);
-      if (widget.keepParentScrollPosition) {
+      // Opening never moves the page around the list.
+      if (widget.keepParentScrollPosition || _asOpened) {
         final box = ctx.findRenderObject();
         if (box != null && box.attached && _scroll.hasClients) {
           _scroll.position.ensureVisible(
@@ -1079,11 +1097,14 @@ class _NotationLadderViewState extends State<NotationLadderView> {
     }) =>
         pageScroll
             ? Padding(padding: padding, child: child)
-            : SingleChildScrollView(
-              controller: _scroll,
-              physics: physics,
-              padding: padding,
-              child: child,
+            : NotificationListener<Notification>(
+              onNotification: _onScrollNotification,
+              child: SingleChildScrollView(
+                controller: _scroll,
+                physics: physics,
+                padding: padding,
+                child: child,
+              ),
             );
 
     final rootComments =

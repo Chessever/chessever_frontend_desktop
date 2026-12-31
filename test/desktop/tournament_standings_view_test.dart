@@ -26,6 +26,7 @@ import 'package:chessever/screens/standings/score_card_screen.dart'
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
+import 'package:chessever/utils/round_stage.dart';
 import 'support/current_broadcast_games.dart';
 import 'package:chessever/services/official_round_results.dart';
 
@@ -165,6 +166,87 @@ void main() {
       }
     },
   );
+
+  // World Blitz Championship Knockout, 30 Dec 2026: the "1" of a semifinal, a
+  // tiebreak and the final shared one column, with three opponents in it.
+  test('knockout games have a column each, in the order they were played', () {
+    final player = _standing(name: 'Player', fideId: 1, rating: 2500, rank: 1);
+    final white = _card('Player', 1, 2500);
+    var minute = 0;
+    GamesTourModel played(String slug, String opponent) => _game(
+      id: 'game-${30 - minute}',
+      round: slug,
+      white: white,
+      black: _card(opponent, opponent.hashCode, 2400),
+      status: GameStatus.whiteWins,
+    ).copyWith(lastMoveTime: DateTime.utc(2026, 12, 30, 15, minute++));
+    final games = [
+      played('semifinals-game-1', 'Semifinalist'),
+      played('semifinals-game-2', 'Semifinalist'),
+      // The feed gave this one no time: it has its day there, and the start of
+      // its round says when it was.
+      played('tiebreak-1', 'Semifinalist').copyWith(
+        roundStartsAt: DateTime.utc(2026, 12, 30, 15, 2),
+        lastMoveTime: DateTime(2026, 12, 30),
+        gameDay: DateTime(2026, 12, 30),
+      ),
+      played('finals-game-1', 'Finalist'),
+    ];
+    for (final knockout in [true, false]) {
+      final table = buildTournamentStandingsRoundTable(
+        standings: [player],
+        games: games.reversed.toList(),
+        allowMultipleGamesPerStage: knockout,
+      );
+      expect(table.columns.map((column) => column.label), [
+        'Semifinals · 1',
+        'Semifinals · 2',
+        'Tiebreak 1',
+        'Finals · 1',
+      ]);
+      final cells = table.cellsFor(player);
+      expect(cells.map((cell) => cell.game.gameId), [
+        for (final game in games) game.gameId,
+      ]);
+      expect(cells.any((cell) => cell.isConflicted), isFalse);
+    }
+  });
+
+  test('numbered rounds in any language stay numbered, before the playoff', () {
+    final stages = [
+      for (final slug in [
+        'playoff-1',
+        'runda-10',
+        '3-rodada',
+        'round-3-tiebreaks',
+        'round-9-1-match-held-early',
+        'week-2',
+        'game-5',
+      ])
+        RoundStage(slug),
+    ]..sort();
+    expect(stages.map((stage) => stage.shortLabel), [
+      '2',
+      '3',
+      '3 TB',
+      '5',
+      '9',
+      '10',
+      'TB 1',
+    ]);
+  });
+
+  test('an unread roster never reads as no standings', () {
+    const read = AsyncValue<Object?>.data([]);
+    final failed = AsyncValue<Object?>.error('offline', StackTrace.empty);
+    expect(
+      whyStandingsEmpty([const AsyncValue<Object?>.loading()]),
+      EmptyStandings.loading,
+    );
+    expect(whyStandingsEmpty([read, failed]), EmptyStandings.failed);
+    expect(whyStandingsEmpty([read]), EmptyStandings.none);
+    expect(whyStandingsEmpty(const []), EmptyStandings.none);
+  });
 
   test('Brazil Round 5 conflicting pairings never synthesize round columns', () {
     final cards = [

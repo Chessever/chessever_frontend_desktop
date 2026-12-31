@@ -289,6 +289,7 @@ Map<String, dynamic>? mergeRecognizedLiveStatusMetadata({
     GameStatus.whiteWins => '1-0',
     GameStatus.blackWins => '0-1',
     GameStatus.draw => '1/2-1/2',
+    GameStatus.bothLost => '0-0',
     GameStatus.unknown => throw StateError('Unknown status was filtered'),
   };
   final currentResult = currentMetadata['Result']?.toString().trim() ?? '';
@@ -9607,6 +9608,7 @@ DesktopBoardPlayerResult? boardPlayerResultForSide(
     GameStatus.blackWins =>
       isWhite ? DesktopBoardPlayerResult.lost : DesktopBoardPlayerResult.won,
     GameStatus.draw => DesktopBoardPlayerResult.draw,
+    GameStatus.bothLost => DesktopBoardPlayerResult.lost,
     GameStatus.ongoing || GameStatus.unknown => null,
   };
 }

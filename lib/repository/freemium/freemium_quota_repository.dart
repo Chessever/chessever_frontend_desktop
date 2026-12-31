@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/repository/freemium/freemium_quota.dart';
 import 'package:chessever/repository/freemium/freemium_quota_queue.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -23,9 +24,38 @@ class FreemiumQuotaNoSessionException implements Exception {
 
 final freemiumQuotaRepositoryProvider = Provider<FreemiumQuotaRepository>(
   (ref) => FreemiumQuotaRepository(
-    fallbackIsSubscribed: () => ref.read(subscriptionProvider).isSubscribed,
+    fallbackIsPremium: ref.watch(settledPremiumProvider),
   ),
 );
+
+/// Whether the account has Premium, or null while that cannot be read. Waits
+/// for a membership check that is still under way: right after the page opens
+/// a member looks like a free user.
+final settledPremiumProvider = Provider<Future<bool?> Function()>(
+  (ref) => () => _settledPremium(ref),
+);
+
+Future<bool?> _settledPremium(Ref ref) async {
+  if (ref.read(subscriptionProvider).isLoading) {
+    final settled = Completer<void>();
+    final listener = ref.listen(subscriptionProvider, (_, next) {
+      if (!next.isLoading && !settled.isCompleted) settled.complete();
+    });
+    try {
+      await settled.future.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () {},
+      );
+    } finally {
+      listener.close();
+    }
+  }
+  return switch (desktopPremiumAccess(ref.read(subscriptionProvider))) {
+    DesktopAccess.allowed => true,
+    DesktopAccess.premiumRequired => false,
+    _ => null,
+  };
+}
 
 /// The most recent storage denial that is about to open the paywall.
 ///
@@ -49,11 +79,11 @@ class FreemiumQuotaRepository {
   FreemiumQuotaRepository({
     FreemiumQuotaRpc? rpc,
     FreemiumQuotaUsageCounter? fallbackUsage,
-    bool Function()? fallbackIsSubscribed,
+    Future<bool?> Function()? fallbackIsPremium,
     FreemiumQuotaQueue? queue,
   }) : _rpc = rpc ?? _supabaseRpc,
        _fallbackUsage = fallbackUsage ?? _supabaseFallbackUsage,
-       _fallbackIsSubscribed = fallbackIsSubscribed ?? _notSubscribed,
+       _fallbackIsPremium = fallbackIsPremium ?? _notPremium,
        _queue = queue ?? sharedQueue;
 
   /// The server function this repository calls.
@@ -65,7 +95,7 @@ class FreemiumQuotaRepository {
 
   final FreemiumQuotaRpc _rpc;
   final FreemiumQuotaUsageCounter _fallbackUsage;
-  final bool Function() _fallbackIsSubscribed;
+  final Future<bool?> Function() _fallbackIsPremium;
   final FreemiumQuotaQueue _queue;
 
   /// Whether [additions] more records of [kind] may be stored.
@@ -95,7 +125,9 @@ class FreemiumQuotaRepository {
       if (isMissingFreemiumQuotaFunction(error)) {
         return _temporaryClientFallback(kind, additions);
       }
-      debugPrint('[FreemiumQuota] $rpcName failed for ${kind.wireName}: $error');
+      debugPrint(
+        '[FreemiumQuota] $rpcName failed for ${kind.wireName}: $error',
+      );
       return FreemiumQuotaResult.unavailable(
         kind,
         additions,
@@ -123,7 +155,8 @@ class FreemiumQuotaRepository {
       '[FreemiumQuota] $rpcName is not deployed; using the temporary client '
       'count for ${kind.wireName}',
     );
-    if (_fallbackIsSubscribed()) {
+    final premium = await _fallbackIsPremium();
+    if (premium == true) {
       return FreemiumQuotaResult(
         kind: kind,
         outcome: FreemiumQuotaOutcome.allowed,
@@ -168,6 +201,14 @@ class FreemiumQuotaRepository {
     } else if (used + additions <= limit) {
       outcome = FreemiumQuotaOutcome.allowed;
       reason = 'within_limit';
+    } else if (premium == null) {
+      // Never offer Premium to somebody who may already have it.
+      return FreemiumQuotaResult.unavailable(
+        kind,
+        additions,
+        reason: 'membership_unverified',
+        source: FreemiumQuotaSource.clientFallback,
+      );
     } else {
       outcome = FreemiumQuotaOutcome.quotaExceeded;
       reason = 'quota_exceeded';
@@ -190,7 +231,7 @@ Future<Object?> _supabaseRpc(String kind, int additions) =>
       params: <String, dynamic>{'p_kind': kind, 'p_additions': additions},
     );
 
-bool _notSubscribed() => false;
+Future<bool?> _notPremium() async => false;
 
 /// TEMPORARY CLIENT FALLBACK counter. See [FreemiumQuotaRepository].
 Future<int> _supabaseFallbackUsage(FreemiumQuotaKind kind) async {

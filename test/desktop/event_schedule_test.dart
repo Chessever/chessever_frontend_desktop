@@ -248,6 +248,26 @@ void main() {
       'Blitz | Women',
     ]);
     expect(eventSectionLabels(['Only one | Open']), ['Only one | Open']);
+    // Real names of December 2026. Whole, the box cut them all to the same.
+    expect(
+      eventSectionLabels([
+        'XLV Memoriał Szachowy Ludwika Zamenhofa 2026, Grupa A',
+        'XLV Memoriał Szachowy Ludwika Zamenhofa 2026, Grupa B',
+      ]),
+      ['Grupa A', 'Grupa B'],
+    );
+    expect(
+      eventSectionLabels([
+        'Bringas Chess Monterrey 2026|Libre',
+        'Bringas Chess Monterrey 2026|Sub 12',
+      ]),
+      ['Libre', 'Sub 12'],
+    );
+    const bengbu = [
+      'Chess Open (Bengbu, Anhui) 2026 Group A',
+      'Chess Open (Bengbu, Anhui) 2026 Group B',
+    ];
+    expect(eventSectionLabels(bengbu), bengbu);
     // Every way organizers join the two names.
     expect(
       eventSectionLabels([

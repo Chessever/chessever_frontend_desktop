@@ -43,7 +43,7 @@ import 'package:chessever/widgets/persistent_tab_state.dart';
 
 void main() {
   test(
-    'a bare Games link follows play to Blitz and a Rapid link stays there',
+    'a bare event link follows play to Blitz and a Rapid link stays there',
     () async {
       const path = '/events/fide-world-rapid-blitz-2026/games';
       final client = MockClient((request) async {
@@ -55,7 +55,7 @@ void main() {
               'title': 'World Rapid & Blitz',
               'state': 'live',
             },
-            'sections': ['games'],
+            'sections': ['about', 'games', 'players'],
             'initialSection': 'games',
             'tours': [
               {'id': 'rapid'},
@@ -79,7 +79,7 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      Future<EventDetails?> open(String suffix) {
+      Future<EventDetails?> open(String suffix, {String path = path}) {
         final location = parseEventLocation(Uri.parse('$path$suffix'))!;
         return container.read(
           eventDetailsProvider(detailsForEvent(location)).future,
@@ -89,6 +89,16 @@ void main() {
       final games = await open('');
       expect(games?.tour, 'blitz');
       expect(games?.rounds.single['id'], 'blitz-1');
+      // Standings opened the first section while Games opened this one.
+      final standings = path.replaceFirst('games', 'standings');
+      expect((await open('', path: standings))?.tour, 'blitz');
+      expect(
+        (await open(
+          '',
+          path: '${path.replaceFirst('/games', '')}?tab=home',
+        ))?.tour,
+        'blitz',
+      );
       expect((await open('?tour=rapid'))?.tour, 'rapid');
       expect((await open('?round=rapid-1'))?.tour, 'rapid');
     },

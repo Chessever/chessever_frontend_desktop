@@ -1391,7 +1391,12 @@ class GamebaseRepository {
         .toList(growable: false);
   }
 
+  /// A broadcast's own game number: the games database does not know it and
+  /// answers every request for one with an error (900 a day).
+  static final RegExp _broadcastGameId = RegExp(r'^[A-Za-z0-9]{8}$');
+
   Future<GamebaseGame?> getGameById(String id) async {
+    if (_broadcastGameId.hasMatch(id)) return null;
     try {
       final response = await _dio.get(
         '$_baseUrl/api/game/$id',
@@ -1407,6 +1412,7 @@ class GamebaseRepository {
   /// Fetch a game by ID with full PGN included.
   /// Returns a [GamebaseGameWithPgn] containing the game data and raw PGN.
   Future<GamebaseGameWithPgn?> getGameWithPgn(String id) async {
+    if (_broadcastGameId.hasMatch(id)) return null;
     if (kDebugMode) {
       debugPrint('[GamebaseRepository] getGameWithPgn called with id: $id');
     }

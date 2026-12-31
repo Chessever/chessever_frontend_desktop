@@ -4,6 +4,8 @@ import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
+import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
+import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/utils/date_time_provider.dart';
@@ -947,5 +949,63 @@ void main() {
         );
       },
     );
+  });
+
+  // Rilton Cup, 31 Dec 2026: a live game opened at move 82 on the board and at
+  // move 1 in the list beside it, until the reader pressed a key.
+  testWidgets('a live game opens with its last move in the move list', (
+    tester,
+  ) async {
+    const shuffle = ['Nf3', 'Nf6', 'Ng1', 'Ng8'];
+    final moves = [for (var i = 0; i < 160; i++) shuffle[i % 4], 'a4'];
+    final live = ChessGame.fromPgn('live', '${moves.join(' ')} *');
+    final lastMove = find.textContaining('a4', findRichText: true);
+    final height = ValueNotifier(500.0);
+    addTearDown(height.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: ValueListenableBuilder(
+                valueListenable: height,
+                builder:
+                    (_, height, child) =>
+                        SizedBox(width: 340, height: height, child: child),
+                child: NotationLadderView(
+                  game: live,
+                  activePointer: [live.mainline.length - 1],
+                  onJump: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> expectLastMoveShown() async {
+      await tester.pump();
+      await tester.pump();
+      expect(
+        tester.getRect(lastMove).bottom,
+        lessThanOrEqualTo(height.value),
+      );
+      expect(tester.getRect(lastMove).top, greaterThan(0));
+    }
+
+    await expectLastMoveShown();
+    // The opening explorer below it opened after the first frame.
+    height.value = 220;
+    await expectLastMoveShown();
+
+    // Where the reader scrolls it, it stays.
+    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, 600));
+    await tester.pump();
+    final scrolled = tester.getRect(lastMove).top;
+    height.value = 260;
+    await tester.pump();
+    await tester.pump();
+    expect(tester.getRect(lastMove).top, scrolled);
   });
 }

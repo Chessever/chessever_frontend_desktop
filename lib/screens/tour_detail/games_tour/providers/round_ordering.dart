@@ -274,6 +274,47 @@ int _compareByStart(
   resolveDate: resolveDate,
 );
 
+/// When a game with this [lastMove] started: at [online], when the feed put
+/// its board online, unless that was days ahead.
+DateTime startNearLastMove(DateTime? online, DateTime lastMove) =>
+    online != null &&
+            online.isBefore(lastMove) &&
+            lastMove.difference(online) < const Duration(hours: 12)
+        ? online
+        : lastMove;
+
+/// What a round's own games say about when they were played.
+typedef RoundGameTime = ({
+  DateTime? dateStart,
+  String? timeStart,
+  DateTime? lastMoveTime,
+});
+
+/// When a round started: as planned, unless all its games were played well
+/// before that. Zamenhof Memorial 2026 played Runda 8 the evening before its
+/// planned start, and the list had it above Runda 9 as "Today".
+DateTime? roundStartFromGames(
+  DateTime? planned,
+  Iterable<RoundGameTime> games,
+) {
+  if (planned == null || games.isEmpty) return planned;
+  DateTime? first;
+  for (final game in games) {
+    final last = game.lastMoveTime?.toUtc();
+    // Midnight is a day without a time. An hour early is an early start.
+    if (last == null ||
+        last == DateTime.utc(last.year, last.month, last.day) ||
+        planned.difference(last) < const Duration(hours: 1)) {
+      return planned;
+    }
+    final day = game.dateStart?.toIso8601String().split('T').first;
+    final began = DateTime.tryParse('${day}T${game.timeStart}Z');
+    final start = startNearLastMove(began, last);
+    if (first == null || start.isBefore(first)) first = start;
+  }
+  return first;
+}
+
 /// Compares two rounds of an event by start, for every round list (Games
 /// tab, round picker, For You). Same rule as the phone.
 ///

@@ -616,10 +616,12 @@ List<String> distinctCategoryLabels(List<String> names, {String? eventName}) {
 /// The opening every category's name shares. The event's page may spell its
 /// title another way ("and" for "&"), so this comes before that title.
 String? _sharedEventName(List<String> names) {
-  for (final separator in const [' | ', ': ', ' - ']) {
+  for (final separator in const [' | ', '|', ': ', ' - ', ', ']) {
     for (final name in names) {
       final head = name.split(separator).first.trim();
+      // "Chess Open (Bengbu, Anhui) 2026" does not end inside its brackets.
       if (head.isNotEmpty &&
+          head.lastIndexOf('(') <= head.lastIndexOf(')') &&
           names.any((name) => name.contains(separator)) &&
           names.every(
             (name) => name.toLowerCase().startsWith(head.toLowerCase()),
@@ -660,7 +662,7 @@ List<String> eventSectionLabels(List<String> names, {String? eventName}) {
 String tournamentCategoryLabel(String tourName) {
   final name = tourName.trim();
   if (name.isEmpty) return 'Category';
-  for (final sep in const [' | ', ' : ', ' - ', ' — ']) {
+  for (final sep in const [' | ', '|', ' : ', ' - ', ' — ']) {
     final idx = name.lastIndexOf(sep);
     if (idx > 0 && idx + sep.length < name.length) {
       return name.substring(idx + sep.length).trim();

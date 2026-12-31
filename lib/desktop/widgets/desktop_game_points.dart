@@ -13,6 +13,7 @@ double? desktopGamePoints(
         GameStatus.whiteWins => isWhite ? 1.0 : 0.0,
         GameStatus.blackWins => isWhite ? 0.0 : 1.0,
         GameStatus.draw => 0.5,
+        GameStatus.bothLost => 0.0,
         _ => null,
       };
 }

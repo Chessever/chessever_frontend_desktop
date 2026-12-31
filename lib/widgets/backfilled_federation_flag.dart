@@ -46,7 +46,12 @@ class BackfilledFederationFlag extends ConsumerWidget {
     // '?' is unknown/missing. FID/FIDE is often a placeholder for "no national
     // federation known", so we still try country backfill first and only fall
     // back to the FIDE mark when nothing resolves.
-    return upper == '?' || _isFideMarker(value);
+    if (upper == '?' || _isFideMarker(value)) return true;
+    // Colombian events send departments: "CES", but also "ANT" (Antioquia) and
+    // "BOL" (Bolívar), which are countries elsewhere.
+    return value.length == 3 &&
+        (const {'ANT', 'BOL'}.contains(upper) ||
+            CountryUtils.toIso2Code(value).length != 2);
   }
 
   @override
@@ -69,6 +74,8 @@ class BackfilledFederationFlag extends ConsumerWidget {
       } else if (_isFideMarker(raw)) {
         // No national federation resolved for an explicit FIDE marker: show the
         // bundled FIDE mark rather than hiding it.
+        resolved = raw;
+      } else if (const {'ANT', 'BOL'}.contains(raw.toUpperCase())) {
         resolved = raw;
       } else {
         return const SizedBox.shrink();

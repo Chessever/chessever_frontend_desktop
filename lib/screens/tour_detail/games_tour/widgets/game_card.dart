@@ -712,6 +712,8 @@ String _displayTextSupporter(MatchWithComparison game) {
         return '0-1';
       case GameStatus.draw:
         return '½-½';
+      case GameStatus.bothLost:
+        return '0-0';
       case GameStatus.ongoing:
         return '*';
       case GameStatus.unknown:
@@ -725,6 +727,8 @@ String _displayTextSupporter(MatchWithComparison game) {
         return '1-0';
       case GameStatus.draw:
         return '½-½';
+      case GameStatus.bothLost:
+        return '0-0';
       case GameStatus.ongoing:
         return '*';
       case GameStatus.unknown:

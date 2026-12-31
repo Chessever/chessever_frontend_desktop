@@ -894,6 +894,8 @@ class ScoreCardScreen extends ConsumerWidget {
         return isWhite ? '0' : '1';
       case GameStatus.draw:
         return '½';
+      case GameStatus.bothLost:
+        return '0';
       case GameStatus.ongoing:
         return '–';
       case GameStatus.unknown:

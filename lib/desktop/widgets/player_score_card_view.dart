@@ -81,6 +81,8 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provid
 import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/theme/app_theme.dart';
 
+import 'package:chessever/utils/repeated_games.dart';
+import 'package:chessever/utils/round_stage.dart';
 import 'package:chessever/utils/consultation_pairs.dart';
 import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/utils/fide_time_control_pool.dart';
@@ -494,6 +496,8 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         return isWhite ? '0' : '1';
       case GameStatus.draw:
         return '½';
+      case GameStatus.bothLost:
+        return '0';
       case GameStatus.ongoing:
         return '–';
       case GameStatus.unknown:
@@ -501,32 +505,8 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     }
   }
 
-  int? _extractRound(String? source) {
-    if (source == null || source.isEmpty) return null;
-    const pats = [
-      r'round[-\s]?(\d+)',
-      r'rapid[-\s]?(\d+)',
-      r'blitz[-\s]?(\d+)',
-      r'^(\d+)$',
-      r'r(\d+)',
-      r'game[-\s]?(\d+)',
-      r'tiebreak[-\s]?(\d+)',
-      r'losers[-\s]?r?(\d+)',
-    ];
-    for (final pat in pats) {
-      final m = RegExp(pat, caseSensitive: false).firstMatch(source);
-      if (m != null && m.groupCount >= 1) {
-        final n = m.group(1);
-        if (n != null && n.isNotEmpty) return int.tryParse(n);
-      }
-    }
-    return null;
-  }
-
-  String? _roundLabel(GamesTourModel game) {
-    final r = _extractRound(game.roundSlug) ?? _extractRound(game.roundId);
-    return r == null ? null : '$r';
-  }
+  String? _roundLabel(GamesTourModel game) =>
+      RoundStage(_roundSlug(game)).shortLabel;
 
   // ---------------------------------------------------------------------
   // Open / activate flows.
@@ -1393,28 +1373,37 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         if (score(opp) > score(exOpp)) byId[g.gameId] = g;
       }
     }
-    final result = byId.values.toList();
+    final result = withoutRepeatedCards([...byId.values]);
 
     final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     if (hasEventContext) {
+      final stages = roundStages(
+        result,
+        slug: _roundSlug,
+        playedAt: (game) => game.playedAt,
+      );
       result.sort((a, b) {
-        final ar =
-            _extractRound(a.roundSlug) ?? _extractRound(a.roundId) ?? 9999;
-        final br =
-            _extractRound(b.roundSlug) ?? _extractRound(b.roundId) ?? 9999;
-        if (ar != br) return ar.compareTo(br);
-        final ab = a.boardNr ?? 9999;
-        final bb = b.boardNr ?? 9999;
-        if (ab != bb) return ab.compareTo(bb);
-        return (a.lastMoveTime ?? epoch).compareTo(b.lastMoveTime ?? epoch);
+        for (final order in [
+          stages[_roundSlug(a)]!.compareTo(stages[_roundSlug(b)]!),
+          (a.playedAt ?? epoch).compareTo(b.playedAt ?? epoch),
+          (a.boardNr ?? 9999).compareTo(b.boardNr ?? 9999),
+        ]) {
+          if (order != 0) return order;
+        }
+        return 0;
       });
     } else {
       result.sort(
-        (a, b) => (b.lastMoveTime ?? epoch).compareTo(a.lastMoveTime ?? epoch),
+        (a, b) => (b.playedAt ?? epoch).compareTo(a.playedAt ?? epoch),
       );
     }
     return result;
   }
+}
+
+String _roundSlug(GamesTourModel game) {
+  final slug = game.roundSlug?.trim() ?? '';
+  return slug.isNotEmpty ? slug : game.roundId.trim();
 }
 
 /// The event named on the card and its share picture. Games of one section

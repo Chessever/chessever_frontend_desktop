@@ -810,6 +810,7 @@ class PremiumGamesNotifier
       GameStatus.whiteWins => '1-0',
       GameStatus.blackWins => '0-1',
       GameStatus.draw => '1/2-1/2',
+      GameStatus.bothLost => '0-0',
       GameStatus.ongoing => '*',
       GameStatus.unknown => '*',
     };

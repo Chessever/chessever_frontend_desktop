@@ -103,6 +103,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_gr
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_screen_mode_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/round_ordering.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
@@ -2268,7 +2269,12 @@ class _RoundSliverSection extends ConsumerWidget {
             groupId: round.id,
             onSelect: onSelectHeader,
             child: RoundHeaderCard(
-              round: round,
+              // A knockout stage is ordered by its latest round. Its heading
+              // says when it began, as the matches under it do.
+              round:
+                  round.id.startsWith(kKnockoutStagePrefix)
+                      ? round.copyWith(startsAt: firstGameStart(games))
+                      : round,
               gameCount: games.length,
               expanded: expanded,
               selected: selectedHeader,

@@ -6335,9 +6335,11 @@ List<T> _orderEventRailRounds<T>(
   );
   return List<T>.of(rounds)..sort((a, b) {
     if (numbered) {
-      return _eventRailRoundNumber(
+      final order = _eventRailRoundNumber(
         name(b),
       )!.compareTo(_eventRailRoundNumber(name(a))!);
+      // "Round 4 Game 1" and "Round 4 Game 2": the later one first.
+      if (order != 0) return order;
     }
     final aAt = date(a);
     final bAt = date(b);
@@ -6367,10 +6369,14 @@ List<_EventRoundGroup> _catalogOrderedRoundGroups({
     if (!seen.add(key)) continue;
     catalogRounds.add(round);
   }
+  // A round without a time beside rounds that have one was not played yet, or
+  // never will be: when its row was created says nothing. "Finals | Game 4"
+  // of the World Blitz 2026 stood between Game 2 and Game 1.
+  final anyDated = catalogRounds.any((round) => round.startsAt != null);
   final orderedRounds = _orderEventRailRounds(
     catalogRounds,
     name: (round) => round.name,
-    date: (round) => round.startsAt ?? round.createdAt,
+    date: (round) => anyDated ? round.startsAt : round.createdAt,
   );
 
   final ordered = <_EventRoundGroup>[];
@@ -7264,6 +7270,7 @@ String? _eventGamePlayerResult(GameStatus status, {required bool isWhite}) {
     GameStatus.whiteWins => isWhite ? '1' : '0',
     GameStatus.blackWins => isWhite ? '0' : '1',
     GameStatus.draw => '½',
+    GameStatus.bothLost => '0',
     _ => null,
   };
 }
@@ -7699,6 +7706,7 @@ String _resultForSummary(GameStatus status) => switch (status) {
   GameStatus.whiteWins => '1-0',
   GameStatus.blackWins => '0-1',
   GameStatus.draw => '½-½',
+  GameStatus.bothLost => '0-0',
   _ => '',
 };
 
