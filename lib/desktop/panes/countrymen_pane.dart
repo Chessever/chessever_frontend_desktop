@@ -87,8 +87,7 @@ class CountrymenPane extends HookConsumerWidget {
     // below still shows the full browsable history with its own per-day counts.
     final todayGames = state.games.where(isCountrymenGameToday).toList();
     final totalCount = todayGames.length;
-    final liveCount =
-        todayGames.where((g) => !g.effectiveGameStatus.isFinished).length;
+    final liveCount = todayGames.where(isCountrymenGameLive).length;
 
     final searchFocus = _useModeFocusNodes();
     final activeSearchFocus = searchFocus[selectedMode]!;

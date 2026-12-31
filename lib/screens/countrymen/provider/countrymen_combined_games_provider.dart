@@ -65,7 +65,7 @@ class CountrymenCombinedGamesState {
       );
     }
     if (liveOnly) {
-      result = result.where(_isUnfinishedGame).toList();
+      result = result.where(isCountrymenGameLive).toList();
     }
     return result;
   }
@@ -678,15 +678,15 @@ class CountrymenCombinedGamesNotifier
   }
 }
 
-/// A game counts as "live" for the countrymen pane only if it is unfinished
-/// AND belongs to today. Broadcasts routinely leave finished games with a
-/// null / '*' status (no result stamped), so a purely status-based check
-/// treats games that actually ended on a previous day as live forever. Those
-/// stale rows were leaking into today's live count / live filter, mixing
-/// "yesterday's leftover games" into today. Gating on the day removes them.
-bool _isUnfinishedGame(GamesTourModel game) {
-  return !game.effectiveGameStatus.isFinished && isCountrymenGameToday(game);
-}
+/// A game counts as "live" for the countrymen pane only if it has a move, is
+/// unfinished AND belongs to today. Broadcasts routinely leave finished games
+/// with a null / '*' status (no result stamped), so a purely status-based
+/// check treats games that actually ended on a previous day as live forever,
+/// and a pairing whose round starts tonight as live now.
+bool isCountrymenGameLive(GamesTourModel game) =>
+    game.hasStarted &&
+    !game.effectiveGameStatus.isFinished &&
+    isCountrymenGameToday(game);
 
 /// True when the game's bucket day (PGN date → last-move day → pairing day)
 /// is the local calendar today.
