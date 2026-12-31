@@ -82,6 +82,7 @@ class LocalLibraryEntry {
     this.groupId,
     this.groupLabel,
     this.playerWorkspaceSource,
+    this.hiddenFromSaveList = false,
   });
 
   factory LocalLibraryEntry.fromJson(Map<String, dynamic> json) {
@@ -98,6 +99,7 @@ class LocalLibraryEntry {
       groupId: explicitGroupId ?? inferredGroup?.id,
       groupLabel: explicitGroupLabel ?? inferredGroup?.label,
       playerWorkspaceSource: _stringOrNull(json['playerWorkspaceSource']),
+      hiddenFromSaveList: json['hiddenFromSaveList'] == true,
     );
   }
 
@@ -108,6 +110,10 @@ class LocalLibraryEntry {
   final String? groupId;
   final String? groupLabel;
   final String? playerWorkspaceSource;
+
+  /// The user took it out of the places offered when saving a game. It stays
+  /// in the Library.
+  final bool hiddenFromSaveList;
 
   String get displayName {
     return localChessDatabaseDisplayNameForPath(path);
@@ -121,6 +127,7 @@ class LocalLibraryEntry {
     Object? groupId = _localLibraryUnset,
     Object? groupLabel = _localLibraryUnset,
     Object? playerWorkspaceSource = _localLibraryUnset,
+    bool? hiddenFromSaveList,
   }) {
     return LocalLibraryEntry(
       path: path ?? this.path,
@@ -145,6 +152,7 @@ class LocalLibraryEntry {
           identical(playerWorkspaceSource, _localLibraryUnset)
               ? this.playerWorkspaceSource
               : playerWorkspaceSource as String?,
+      hiddenFromSaveList: hiddenFromSaveList ?? this.hiddenFromSaveList,
     );
   }
 
@@ -158,6 +166,7 @@ class LocalLibraryEntry {
       if (groupLabel != null) 'groupLabel': groupLabel,
       if (playerWorkspaceSource != null)
         'playerWorkspaceSource': playerWorkspaceSource,
+      if (hiddenFromSaveList) 'hiddenFromSaveList': true,
     };
   }
 
@@ -171,7 +180,8 @@ class LocalLibraryEntry {
             indexedAt == other.indexedAt &&
             groupId == other.groupId &&
             groupLabel == other.groupLabel &&
-            playerWorkspaceSource == other.playerWorkspaceSource;
+            playerWorkspaceSource == other.playerWorkspaceSource &&
+            hiddenFromSaveList == other.hiddenFromSaveList;
   }
 
   @override
@@ -183,6 +193,7 @@ class LocalLibraryEntry {
     groupId,
     groupLabel,
     playerWorkspaceSource,
+    hiddenFromSaveList,
   );
 }
 
@@ -423,6 +434,24 @@ class LocalLibraryRegistryNotifier
     state = state.copyWith(entries: next);
     await _persist(next);
   }
+
+  /// Stop offering [path] when saving a game, or offer it again. The file and
+  /// its place in the Library do not change.
+  Future<void> setHiddenFromSaveList(String path, {required bool hidden}) =>
+      _queue(() async {
+        await _hydration;
+        final normalized = _canonical(path);
+        final index = state.entries.indexWhere(
+          (e) => _canonical(e.path) == normalized,
+        );
+        if (index < 0 || state.entries[index].hiddenFromSaveList == hidden) {
+          return;
+        }
+        final next = [...state.entries];
+        next[index] = next[index].copyWith(hiddenFromSaveList: hidden);
+        state = state.copyWith(entries: next);
+        await _persist(next);
+      });
 
   /// Drop every registered local database that belongs to a Players workspace.
   ///

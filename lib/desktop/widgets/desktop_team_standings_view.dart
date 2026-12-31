@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/repository/supabase/tour/published_tiebreak.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -87,9 +88,8 @@ class DesktopTeamStandingsSection extends ConsumerWidget {
               ref.read(teamStandingsModeByTabIdProvider(tabId).notifier).state =
                   next,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    return CollapsingHeaderToolbar(
+      controls: [
         Padding(
           padding:
               phone
@@ -109,16 +109,14 @@ class DesktopTeamStandingsSection extends ConsumerWidget {
             sections != null &&
             sections.isNotEmpty)
           PlayerStandingSectionSelect(tourId: tourId, sections: sections),
-        Expanded(
-          child:
-              mode == DesktopTeamStandingsMode.players
-                  ? playersView
-                  : DesktopTeamStandingsTable(
-                    key: phone ? PageStorageKey((tabId, tourId)) : null,
-                    phoneQuery: phoneQuery,
-                  ),
-        ),
       ],
+      body:
+          mode == DesktopTeamStandingsMode.players
+              ? playersView
+              : DesktopTeamStandingsTable(
+                key: phone ? PageStorageKey((tabId, tourId)) : null,
+                phoneQuery: phoneQuery,
+              ),
     );
   }
 }
@@ -211,7 +209,7 @@ class DesktopTeamStandingsTable extends ConsumerWidget {
                   width: width,
                   height: constraints.maxHeight,
                   child: DesktopScrollHost(
-                    child: ListView.separated(
+                    child: CollapsingHeaderScrollView.builder(
                       physics: const DesktopScrollPhysics(),
                       padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
                       itemCount: teams.length + lead,

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
@@ -67,7 +68,7 @@ class EventNewsView extends StatelessWidget {
       alignment: AlignmentDirectional.topStart,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 880),
-        child: ListView.builder(
+        child: CollapsingHeaderScrollView.builder(
           primary: false,
           padding: EdgeInsets.fromLTRB(side, 14, side, phone ? 100 : 32),
           itemCount:

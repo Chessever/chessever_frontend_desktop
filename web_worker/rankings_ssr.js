@@ -81,6 +81,8 @@ export async function rankingTable(site, page) {
   if (!memorial && !countries) {
     if (page.source.searchParams.get('scope') === 'all') url.searchParams.set('scope', 'all');
     url.searchParams.set('limit', '50');
+    // Without this the rows have no address: the app opens a player itself.
+    url.searchParams.set('profiles', '1');
   }
   const response = await site.fetch(new Request(url, {
     headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(1800), redirect: 'manual',

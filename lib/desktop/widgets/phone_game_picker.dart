@@ -23,6 +23,7 @@ class PhoneGamePicker extends StatelessWidget {
     this.loading = false,
     this.onChangeSource,
     this.event = true,
+    this.emptyLabel = 'No other games in this round',
   });
 
   final List<TournamentGameSummary> games;
@@ -36,16 +37,24 @@ class PhoneGamePicker extends StatelessWidget {
   final bool loading;
   final VoidCallback? onChangeSource;
   final bool event;
+  final String emptyLabel;
+
+  /// The panel under the title is as high as what it holds: this, and the
+  /// event's section above it where there is a choice.
+  static const double height = 276;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      SizedBox(height: height, child: _content(context));
+
+  Widget _content(BuildContext context) {
     if (games.isEmpty) {
       return Center(
         child:
             loading
                 ? const Text('Loading games…')
                 : onLoadMore == null
-                ? const Text('No other games in this round')
+                ? Text(emptyLabel)
                 : FTheme(
                   data: context.chessColors.forui,
                   child: FButton(

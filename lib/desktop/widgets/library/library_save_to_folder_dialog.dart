@@ -7,7 +7,6 @@ import 'dart:math' as math;
 import '../../services/board_save_boundary.dart';
 import '../../state/active_board_game.dart';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart'
     show PaywallGame, paywallPlayer;
@@ -18,13 +17,12 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:chessever/desktop/services/desktop_open_dialog.dart';
 import 'package:chessever/desktop/services/library_folder_create_guard.dart';
-import 'package:chessever/desktop/services/local_chess_database_repository.dart';
 import 'package:chessever/desktop/services/local_database_save_source.dart';
 import 'package:chessever/desktop/services/library_save_destination_recency.dart';
 import 'package:chessever/desktop/services/local_library_game_updater.dart';
 import 'package:chessever/desktop/services/local_library_writer.dart';
-import 'package:chessever/desktop/services/local_source_deletion.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/local_library_registry.dart';
 import 'package:chessever/desktop/state/my_databases_focus.dart';
@@ -463,7 +461,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
   int _savedRows = 0;
   int _localWritten = 0;
   bool _isUpdatingOriginal = false;
-  bool _isDeletingLocalDestination = false;
+  bool _isPickingLocalFile = false;
 
   /// Cloud databases this dialog's own save created, by id and by name.
   ///
@@ -673,62 +671,48 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
   }
 
   Future<void> _onAddLocalPgnFile() async {
-    if (_isSaving) return;
-    final file = await FilePicker.pickFile(
-      dialogTitle: 'Choose PGN file',
-      type: FileType.custom,
-      allowedExtensions: const ['pgn'],
-      windowsOptions: const WindowsOptions(lockParentWindow: true),
-      linuxOptions: const LinuxOptions(lockParentWindow: true),
-    );
-    final filePath = file?.path;
-    if (filePath == null || filePath.isEmpty || !mounted) return;
-    final registry = ref.read(localLibraryRegistryProvider.notifier);
-    final registeredPath = await registry.register(filePath);
-    if (!mounted) return;
-    setState(() {
-      _selectedLocalPaths.add(_normalizeLocalPath(registeredPath));
-    });
-  }
-
-  Future<void> _deleteLocalDestination(LocalLibraryEntry entry) async {
-    if (_isSaving || _isUpdatingOriginal || _isDeletingLocalDestination) {
-      return;
-    }
-    final key = _normalizeLocalPath(entry.path);
-    setState(() => _isDeletingLocalDestination = true);
+    if (_isSaving || _isPickingLocalFile) return;
+    setState(() => _isPickingLocalFile = true);
     try {
-      final sourceDeleted = await deleteLocalSourcePath(entry.path);
-      ref
-          .read(localChessDatabaseRepositoryProvider)
-          .scheduleCachedSourceDelete(sourcePath: entry.path);
-      await ref
-          .read(localLibraryRegistryProvider.notifier)
-          .unregister(entry.path);
-      final activeSource = ref.read(localChessLibraryProvider).source;
-      if (activeSource != null && activeSource.paths.contains(entry.path)) {
-        ref.read(localChessLibraryProvider.notifier).clear();
-      }
+      final paths = await pickDesktopFiles(
+        title: 'Choose PGN file',
+        extensions: const ['pgn'],
+        multiple: false,
+      );
+      if (paths.isEmpty || !mounted) return;
+      final registry = ref.read(localLibraryRegistryProvider.notifier);
+      final registeredPath = await registry.register(paths.first);
+      await registry.setHiddenFromSaveList(registeredPath, hidden: false);
       if (!mounted) return;
       setState(() {
-        _selectedLocalPaths.remove(key);
+        _selectedLocalPaths.add(_normalizeLocalPath(registeredPath));
       });
-      _showToast(
-        sourceDeleted
-            ? 'Local database deleted from this computer.'
-            : 'Local database removed. Source files were already gone.',
-      );
-    } catch (e) {
-      if (!mounted) return;
-      _showToast(
-        'Could not delete local database from this computer: $e',
-        error: true,
-      );
-    } finally {
+    } catch (_) {
       if (mounted) {
-        setState(() => _isDeletingLocalDestination = false);
+        _showToast('Could not open that file. Please try again.', error: true);
       }
+    } finally {
+      if (mounted) setState(() => _isPickingLocalFile = false);
     }
+  }
+
+  /// The X on a row: stop offering this database here. It never touches the
+  /// file; only the Library's own "Delete from computer" does, after asking.
+  void _hideLocalDestination(LocalLibraryEntry entry) {
+    final registry = ref.read(localLibraryRegistryProvider.notifier);
+    unawaited(registry.setHiddenFromSaveList(entry.path, hidden: true));
+    setState(() {
+      _selectedLocalPaths.remove(_normalizeLocalPath(entry.path));
+    });
+    showDesktopToast(
+      context,
+      'Removed from this list. The file was not deleted.',
+      actionLabel: 'Undo',
+      onAction:
+          () => unawaited(
+            registry.setHiddenFromSaveList(entry.path, hidden: false),
+          ),
+    );
   }
 
   Future<void> _onCreateFolder(List<LibraryFolder> writableFolders) async {
@@ -1389,7 +1373,11 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
 
     final unsortedLocalEntries =
         librarySaveAllowsLocalDestinations(widget.destinationMode)
-            ? ref.watch(localLibraryRegistryProvider).entries
+            ? ref
+                .watch(localLibraryRegistryProvider)
+                .entries
+                .where((entry) => !entry.hiddenFromSaveList)
+                .toList(growable: false)
             : const <LocalLibraryEntry>[];
     final localEntries =
         orderLibrarySaveDestinationsByRecent<LocalLibraryEntry>(
@@ -1437,9 +1425,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
 
     final destinationCount = selectedFolders.length + selectedLocalPaths.length;
     final saveLabel =
-        _isDeletingLocalDestination
-            ? 'Deleting'
-            : _isSaving
+        _isSaving
             ? 'Saving'
             : widget.updateTarget != null
             ? 'Save a copy'
@@ -1448,8 +1434,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
             : 'Save to $destinationCount destination'
                 '${destinationCount == 1 ? '' : 's'}';
     final updateTarget = widget.updateTarget;
-    final busy =
-        _isSaving || _isUpdatingOriginal || _isDeletingLocalDestination;
+    final busy = _isSaving || _isUpdatingOriginal;
 
     final content = FTheme(
       data: context.chessColors.forui,
@@ -1629,6 +1614,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                                               top: 4,
                                             ),
                                             child: _AddLocalFolderTile(
+                                              opening: _isPickingLocalFile,
                                               onTap:
                                                   busy
                                                       ? null
@@ -1852,7 +1838,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
           () => setState(() {
             if (!_selectedLocalPaths.add(key)) _selectedLocalPaths.remove(key);
           }),
-      onForget: busy ? null : () => unawaited(_deleteLocalDestination(entry)),
+      onRemove: busy ? null : () => _hideLocalDestination(entry),
     );
   }
 
@@ -1938,10 +1924,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                 const SizedBox(height: 6),
                 FTextField(
                   controller: ctrl,
-                  enabled:
-                      !_isSaving &&
-                      !_isUpdatingOriginal &&
-                      !_isDeletingLocalDestination,
+                  enabled: !_isSaving && !_isUpdatingOriginal,
                   hint: 'Database name',
                   onChange: (_) => setState(() {}),
                 ),
@@ -2361,8 +2344,10 @@ class _EmptyHint extends StatelessWidget {
 const Duration _rowHoverFade = Duration(milliseconds: 120);
 
 class _AddLocalFolderTile extends StatefulWidget {
-  const _AddLocalFolderTile({required this.onTap});
+  const _AddLocalFolderTile({required this.onTap, required this.opening});
 
+  /// The system's file window was asked for and has not answered yet.
+  final bool opening;
   final VoidCallback? onTap;
 
   @override
@@ -2412,7 +2397,19 @@ class _AddLocalFolderTileState extends State<_AddLocalFolderTile>
               ),
               child: Row(
                 children: [
-                  Icon(Icons.add_rounded, color: fg, size: 16),
+                  if (widget.opening)
+                    SizedBox.square(
+                      dimension: 16,
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: DesktopSpinner(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation(fg),
+                        ),
+                      ),
+                    )
+                  else
+                    Icon(Icons.add_rounded, color: fg, size: 16),
                   const SizedBox(width: 8),
                   Icon(Icons.description_outlined, color: fg, size: 16),
                   const SizedBox(width: 10),
@@ -2442,14 +2439,14 @@ class _LocalFolderRow extends StatefulWidget {
     required this.selected,
     required this.disabled,
     required this.onToggle,
-    required this.onForget,
+    required this.onRemove,
   });
 
   final LocalLibraryEntry entry;
   final bool selected;
   final bool disabled;
   final VoidCallback onToggle;
-  final VoidCallback? onForget;
+  final VoidCallback? onRemove;
 
   @override
   State<_LocalFolderRow> createState() => _LocalFolderRowState();
@@ -2543,11 +2540,12 @@ class _LocalFolderRowState extends State<_LocalFolderRow>
                       ],
                     ),
                   ),
-                  if (widget.onForget != null)
+                  if (widget.onRemove != null)
                     DesktopDialogIconButton(
+                      key: ValueKey('save-list-remove-${widget.entry.path}'),
                       icon: Icons.close_rounded,
-                      tooltip: 'Delete local database',
-                      onPress: widget.onForget,
+                      tooltip: 'Remove from this list',
+                      onPress: widget.onRemove,
                     ),
                 ],
               ),

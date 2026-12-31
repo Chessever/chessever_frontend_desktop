@@ -715,7 +715,7 @@ test('browser tournament header uses only the matching public event and keeps th
     assert.match(html, /<link rel="preload" href="ssr\.css" as="style">/);
     assert.match(preview, /^<link rel="stylesheet" href="ssr\.css"><main>/);
     assert.match(preview, /<h1>World \$&amp; &lt;Open&gt;<\/h1>/);
-    assert.match(preview, /<p>2026-11-22 – 2026-12-13 · Geneva &amp; &lt;Hall&gt;<\/p>/);
+    assert.match(preview, /<p>Nov 22–Dec 13, 2026 · Geneva &amp; &lt;Hall&gt;<\/p>/);
     assert.match(preview, /href="events">All events<\/a>/);
     assert.doesNotMatch(preview, /events-bootstrap|Round 17|1-0|Winner|EventScheduled|photo\.jpg|<Open>|<Hall>/);
   }
@@ -742,7 +742,7 @@ test('tournament header rejects mismatched metadata, invalid dates and unsupport
     '/games?tour=qfkdt8mn&code=private', '/games?tour=qfkdt8mn&tour=qfkdt8mn', '/games?tour=bad',
   ]) assert.equal(summary(suffix), '', suffix);
   const single = summary('/about', [{ ...tournament, endDate: null, location: { name: 'Unverified' } }]);
-  assert.match(single, /<p>2026-11-22<\/p>/);
+  assert.match(single, /<p>Nov 22, 2026<\/p>/);
   assert.doesNotMatch(single, /Unverified/);
 });
 
@@ -1000,14 +1000,84 @@ test('pre-event standings require context, and later-only panels wait for play',
   announced = true;
   const preview = await readTab(env, 'standings');
   assert.equal(preview.robots, null);
-  assert.match(preview.main, /2026-11-22.*Standings will be available.*Round robin.*Announced field.*12:00 UTC/s);
-  assert.match(preview.head, /starts on 2026-11-22/);
+  assert.match(preview.main, /Nov 22, 2026.*Standings will be available.*Round robin.*Announced field.*12:00 UTC/s);
+  assert.match(preview.head, /starts on Nov 22, 2026/);
   for (const view of ['results', 'player-standings', 'board-prizes']) {
     const tab = await readTab(env, view);
     assert.equal(tab.robots, null);
     assert.doesNotMatch(tab.main, /Old winner/);
   }
   assert.equal(direct.mock.calls.length, 0);
+});
+
+// Seven of eight events under way told search engines "Upcoming", with their
+// times as raw timestamps and every player as plain text (December 2026).
+test('an event between two rounds is in progress, and its players lead to their profiles', async t => {
+  const now = Date.parse('2026-12-28T09:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const RealDate = Date;
+  t.mock.method(globalThis, 'Date', class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+  });
+  const card = { slug: 'world-championship', title: 'Karlstad Open', state: 'upcoming', location: 'Karlstad',
+    start: '2026-12-27T14:00:00.000Z', end: '2026-12-30T09:00:00.000Z' };
+  const { calls, env } = fixture(request => Response.json({ ...publishedEvent, card, entries: {
+    results: [
+      { title: 'Carlsen, Magnus', group: 'standings', cells: ['1', 'Carlsen, Magnus', '2'], profile: '/player/magnus-carlsen/1503014' },
+      { title: 'Removed', group: 'standings', cells: ['2', 'Removed', '1'] },
+      { title: 'Bad', group: 'standings', cells: ['3', 'Bad', '0'], profile: 'javascript:bad()' },
+    ],
+  }[new URL(request.url).searchParams.get('section')] ?? [
+    { title: 'Winner', description: 'GM Magnus Carlsen · 2/2', group: 'facts', profile: '/player/magnus-carlsen/1503014' },
+  ] }), true);
+  const standings = (await readTab(env, 'standings')).main;
+  assert.match(standings, /<p>In progress · Dec 27–30, 2026 · Karlstad<\/p>/);
+  assert.match(standings, /<td><a href="player\/magnus-carlsen\/1503014">Carlsen, Magnus<\/a><\/td>/);
+  assert.match(standings, /<td>Removed<\/td>.*<td>Bad<\/td>/s);
+  assert.doesNotMatch(standings, /will be available|T14:00|javascript/);
+  assert.match((await readTab(env, 'about')).main, /<a href="player\/magnus-carlsen\/1503014">GM Magnus Carlsen · 2\/2<\/a>/);
+  assert.match(calls.api.at(-1).url, /&wait=1$/, 'the winner may still have to be worked out');
+  card.start = '2026-12-28T14:00:00.000Z';
+  assert.match((await readTab(env, 'standings')).main, /<p>Upcoming · .*will be available/s);
+});
+
+// One in five Standings pages went to search engines without their table (December 2026).
+test('a slow standings table still reaches the search engine page', async t => {
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, 'timeout', ms => timeout.call(AbortSignal, ms / 50));
+  const { env } = fixture(async request => {
+    const results = new URL(request.url).searchParams.get('section') === 'results';
+    if (results) await new Promise((resolve, reject) => {
+      setTimeout(resolve, 60);
+      request.signal.addEventListener('abort', () => reject(request.signal.reason));
+    });
+    return Response.json({ ...publishedEvent, card: { ...publishedEvent.card, state: 'past' },
+      entries: results ? [{ title: 'Carlsen, Magnus', group: 'standings', cells: ['1', 'Carlsen, Magnus', '9'] }] : [] });
+  }, true);
+  assert.match((await readTab(env, 'standings')).main, /<td>Carlsen, Magnus<\/td><td>9<\/td>/);
+});
+
+test('a match shows every game, a tournament keeps to three rounds', async t => {
+  const rounds = Array.from({ length: 13 }, (_, i) => ({ id: 'G' + i, title: 'Game ' + (i + 1) }));
+  const pair = [{ name: 'Sindarov' }, { name: 'Gukesh' }];
+  let boards = 1;
+  const catalog = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url).includes('/rest/v1/games')) {
+      catalog.push(new URL(url).searchParams.get('tour_id'));
+      return Response.json(rounds.map(round => ({ round_id: round.id, board_nr: 1, status: '1/2-1/2', players: pair })));
+    }
+    const id = String(url).split('/').at(-1);
+    return Response.json({ tour: { id: 'Open' }, round: { id }, games: Array(boards).fill({ players: pair, status: '1-0', boardNr: 1 }) });
+  });
+  const { env } = fixture(() => Response.json({ ...publishedEvent, card: { ...publishedEvent.card, state: 'past' }, rounds }), true);
+  env.CATALOG_SUPABASE_URL = 'https://catalog.supabase.co';
+  env.CATALOG_ANON_KEY = 'public';
+  const count = async () => (await readTab(env, 'games')).main.match(/<h3>Game \d+<\/h3>/g).length;
+  assert.equal(await count(), 13);
+  boards = 5;
+  assert.equal(await count(), 3);
+  assert.deepEqual(catalog, ['eq.Open']);
 });
 
 test('unavailable rankings and news do not trigger a new noindex decision', async t => {

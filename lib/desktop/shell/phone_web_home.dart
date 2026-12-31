@@ -12,6 +12,10 @@ import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/auth/web_visitor.dart';
+import 'package:chessever/desktop/events/desktop_events.dart'
+    show eventDirectoryByTabProvider, eventLocationByTabProvider;
+import 'package:chessever/desktop/state/active_tournament.dart'
+    show tournamentDetailSegmentByTabIdProvider;
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
@@ -74,6 +78,13 @@ class PhoneWebActions extends InheritedWidget {
 bool phonePaneHasFloatingSearch(TabKind? kind) =>
     kind == TabKind.rankings || kind == TabKind.playerProfile;
 
+bool _eventDock(TabKind? kind) =>
+    kind == TabKind.events ||
+    kind == TabKind.eventDetail ||
+    kind == TabKind.tournamentDetail;
+
+const _dockSlideDuration = Duration(milliseconds: 210);
+
 double _phoneSearchSize(Size size) =>
     (52.0 * math.min(size.width / 393, size.height / 852)).clamp(50.0, 58.0);
 
@@ -102,9 +113,32 @@ class PhoneWorkspaceColumn extends ConsumerWidget {
     final kind = tabs.active?.kind;
     final browsing =
         compact && !keyboardVisible && !ref.watch(botvinnikDockVisibleProvider);
-    final enabled = browsing && phonePaneHasFloatingSearch(kind);
+    final hideDock =
+        browsing &&
+        _eventDock(kind) &&
+        !MediaQuery.accessibleNavigationOf(context);
+    final enabled = hideDock || browsing && phonePaneHasFloatingSearch(kind);
     final id = tabs.activeId;
     final page = switch (enabled ? kind : null) {
+      TabKind.events => ref.watch(
+        eventDirectoryByTabProvider.select((pages) => pages[id]),
+      ),
+      TabKind.eventDetail => ref.watch(
+        eventLocationByTabProvider.select((pages) {
+          final location = pages[id];
+          // Round changes can follow the boards while the reader scrolls.
+          return (
+            location?.slug,
+            location?.section,
+            location?.coverage,
+            location?.tour,
+            location?.edition,
+          );
+        }),
+      ),
+      TabKind.tournamentDetail when id != null => ref.watch(
+        tournamentDetailSegmentByTabIdProvider(id),
+      ),
       TabKind.rankings => ref.watch(
         rankingsLocationByTabProvider.select((pages) => pages[id]),
       ),
@@ -137,17 +171,26 @@ class PhoneWorkspaceColumn extends ConsumerWidget {
     // Keep the workspace mounted when a tab changes. The phone board owns
     // its own reading order, independent of the surrounding browsing UI.
     final landmark = !compact || kind != TabKind.board;
-    return PhoneScrollScope(
-      enabled: enabled && !history,
-      page: (id, kind, page),
-      child: PhoneAppOfferHost(
-        page: canOffer ? kind : null,
-        child: Semantics(
-          container: landmark,
-          explicitChildNodes: landmark,
-          role: landmark ? SemanticsRole.main : null,
-          child: Column(children: children),
-        ),
+    final workspace = Semantics(
+      container: landmark,
+      explicitChildNodes: landmark,
+      role: landmark ? SemanticsRole.main : null,
+      child: Column(children: children),
+    );
+    return PhoneAppOfferHost(
+      page: canOffer ? kind : null,
+      child: Builder(
+        builder: (context) {
+          // Like Home, reveal a newly arrived invitation with its dock once.
+          final offer =
+              hideDock &&
+              PhoneAppOfferHost.bannerOf(context, home: false) != null;
+          return PhoneScrollScope(
+            enabled: enabled && !history,
+            page: (id, kind, page, offer),
+            child: workspace,
+          );
+        },
       ),
     );
   }
@@ -283,9 +326,39 @@ class PhoneWorkspaceDock extends ConsumerWidget {
     if (page?.isHistory == true ||
         !phonePaneHasFloatingSearch(kind) ||
         !_searchBesideDock(MediaQuery.sizeOf(context))) {
-      return Column(
+      final group = Column(
         mainAxisSize: MainAxisSize.min,
         children: [const PhoneAppOfferSlot(home: false), dock],
+      );
+      if (!_eventDock(kind)) return group;
+      // This dock is in the workspace column. Shrink its slot as it slides
+      // below the screen so the list gets the room back.
+      final hidden = PhoneScrollScope.hiddenOf(context);
+      return ExcludeFocus(
+        excluding: hidden,
+        child: ExcludeSemantics(
+          excluding: hidden,
+          child: IgnorePointer(
+            ignoring: hidden,
+            child: TweenAnimationBuilder<double>(
+              duration:
+                  MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : _dockSlideDuration,
+              curve: Curves.easeOutCubic,
+              tween: Tween(end: hidden ? 0.0 : 1.0),
+              child: group,
+              builder:
+                  (_, value, child) => ClipRect(
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      heightFactor: value,
+                      child: child,
+                    ),
+                  ),
+            ),
+          ),
+        ),
       );
     }
     return Stack(
@@ -631,7 +704,7 @@ class _PhoneWebHomeState extends ConsumerState<PhoneWebHome> {
     final duration =
         MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
-            : const Duration(milliseconds: 210);
+            : _dockSlideDuration;
     // History (Back to a Home page) and arrivals select a page from outside.
     ref.listen(phoneHomePageProvider, (_, next) {
       if (next != _page && _pages.hasClients) _pages.jumpToPage(next.index);

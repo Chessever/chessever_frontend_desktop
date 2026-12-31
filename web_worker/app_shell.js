@@ -90,7 +90,9 @@ export function profileHeader(person, canonical, active, links, { showPhoto = tr
   // Drawn as a 68 px circle: ask for 136 px, not the 300 px source.
   const memorial = base === 'player/eva-karakas/704660' || base === 'player/eva-karakas/704660-reused'
     ? '/images/memorial/players/eva-karakas.webp' : null;
-  const photo = showPhoto && memorial ? 'https://chessever.com' + memorial : fide && showPhoto ? `https://oelbsuggrzyqwzmvidju.supabase.co/storage/v1/render/image/public/player-photos/fide/${id}.jpg?width=136&height=136&resize=cover&quality=80` : null;
+  // Legends have their own pictures, with the credit in the same record.
+  const legend = String(person.image?.url).startsWith('https://chessever.com/images/memorial/players/') ? person.image : null;
+  const photo = !showPhoto ? null : memorial ? 'https://chessever.com' + memorial : legend ? legend.url : fide && !person.deathDate ? `https://oelbsuggrzyqwzmvidju.supabase.co/storage/v1/render/image/public/player-photos/fide/${id}.jpg?width=136&height=136&resize=cover&quality=80` : null;
   const initials = person.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('');
   const meta = [typeof person.nationality === 'string' && person.nationality,
     fide && `FIDE ${id}`, person.birthDate && `Born ${person.birthDate}`].filter(Boolean);
@@ -108,7 +110,9 @@ export function profileHeader(person, canonical, active, links, { showPhoto = tr
     return available ? `<a href="${path}"${key === active ? ' aria-current="page"' : ''}>${label}</a>` : '';
   }).join('');
   links.delete('/' + base);
-  const credit = photo && photoCredits[memorial ?? id];
+  const credit = photo && (memorial || !legend ? photoCredits[memorial ?? id] : {
+    credit: String(legend.creditText), license: String(legend.copyrightNotice), licenseUrl: legend.license, source: legend.acquireLicensePage,
+  });
   const avatar = cover(photo, initials);
   const portrait = credit
     ? `<button type="button" class="photo-open" popovertarget="portrait-${id}" aria-label="Enlarge photo of ${escape(name)}">${avatar}</button>` +

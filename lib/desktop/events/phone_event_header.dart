@@ -74,12 +74,12 @@ class PhoneEventHeader extends ConsumerWidget {
         shell != null;
     void choose() {
       onChoicesOpen?.call();
-      showPhoneEventSheet(context, [_SheetTitle(title), ...choices]);
+      showPhoneEventSheet(context, [PhoneEventSheetTitle(title), ...choices]);
     }
 
     void menu() {
       showPhoneEventSheet(context, [
-        menuHeading ?? _SheetTitle(title),
+        menuHeading ?? PhoneEventSheetTitle(title),
         if (canSelect)
           PhoneEventAction(
             label: 'Switch competition',
@@ -624,8 +624,8 @@ void showPhoneEventSheet(BuildContext context, List<Widget> children) {
   );
 }
 
-class _SheetTitle extends StatelessWidget {
-  const _SheetTitle(this.title);
+class PhoneEventSheetTitle extends StatelessWidget {
+  const PhoneEventSheetTitle(this.title, {super.key});
   final String title;
 
   @override

@@ -15,12 +15,35 @@
 namespace {
 
 using flutter::EncodableList;
+using flutter::EncodableMap;
 using flutter::EncodableValue;
 using Microsoft::WRL::ComPtr;
 
+struct Request {
+  std::wstring title;
+  std::wstring pattern;
+  bool multiple = false;
+  bool folder = false;
+};
+
+// Titles and extension patterns are the app's own ASCII text.
+std::wstring TextArgument(const EncodableMap& arguments, const char* key) {
+  const auto it = arguments.find(EncodableValue(key));
+  if (it == arguments.end()) return {};
+  const auto* text = std::get_if<std::string>(&it->second);
+  return text ? std::wstring(text->begin(), text->end()) : std::wstring();
+}
+
+bool FlagArgument(const EncodableMap& arguments, const char* key) {
+  const auto it = arguments.find(EncodableValue(key));
+  if (it == arguments.end()) return false;
+  const auto* flag = std::get_if<bool>(&it->second);
+  return flag && *flag;
+}
+
 // Run on the window's own STA (initialized by wWinMain). The shell pumps that
 // thread's messages while the dialog is modal, including focus changes.
-HRESULT PickFiles(HWND owner, const std::wstring& pattern, EncodableList& paths) {
+HRESULT Pick(HWND owner, const Request& request, EncodableList& paths) {
   ComPtr<IFileOpenDialog> dialog;
   HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr,
                                 CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog));
@@ -29,14 +52,22 @@ HRESULT PickFiles(HWND owner, const std::wstring& pattern, EncodableList& paths)
   FILEOPENDIALOGOPTIONS options;
   hr = dialog->GetOptions(&options);
   if (FAILED(hr)) return hr;
-  hr = dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR |
-                          FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT |
-                          FOS_DONTADDTORECENT);
+  options = options | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR |
+            FOS_DONTADDTORECENT;
+  if (request.folder) {
+    options = options | FOS_PICKFOLDERS;
+  } else {
+    options = options | FOS_FILEMUSTEXIST;
+  }
+  if (request.multiple) options = options | FOS_ALLOWMULTISELECT;
+  hr = dialog->SetOptions(options);
   if (FAILED(hr)) return hr;
-  const COMDLG_FILTERSPEC filter{L"Files", pattern.c_str()};
-  hr = dialog->SetFileTypes(1, &filter);
-  if (FAILED(hr)) return hr;
-  hr = dialog->SetTitle(L"Import chess files");
+  if (!request.folder) {
+    const COMDLG_FILTERSPEC filter{L"Files", request.pattern.c_str()};
+    hr = dialog->SetFileTypes(1, &filter);
+    if (FAILED(hr)) return hr;
+  }
+  hr = dialog->SetTitle(request.title.c_str());
   if (FAILED(hr)) return hr;
   hr = dialog->Show(owner);
   if (FAILED(hr)) return hr;
@@ -72,12 +103,17 @@ void RegisterLibraryImport(flutter::FlutterViewController* controller) {
   channel.SetMethodCallHandler(
       [view](const flutter::MethodCall<EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<EncodableValue>> result) {
-        if (call.method_name() != "pickFiles") {
+        const auto* arguments = std::get_if<EncodableMap>(call.arguments());
+        if (call.method_name() != "open" || !arguments) {
           result->NotImplemented();
           return;
         }
-        const auto* pattern = std::get_if<std::string>(call.arguments());
-        if (!pattern || pattern->empty()) {
+        Request request;
+        request.title = TextArgument(*arguments, "title");
+        request.pattern = TextArgument(*arguments, "pattern");
+        request.multiple = FlagArgument(*arguments, "multiple");
+        request.folder = FlagArgument(*arguments, "folder");
+        if (!request.folder && request.pattern.empty()) {
           result->Error("invalid_filter", "Missing chess file filter.");
           return;
         }
@@ -87,10 +123,8 @@ void RegisterLibraryImport(flutter::FlutterViewController* controller) {
           result->NotImplemented();
           return;
         }
-        // The filter consists only of the app's ASCII extension patterns.
         EncodableList paths;
-        const HRESULT hr = PickFiles(
-            owner, std::wstring(pattern->begin(), pattern->end()), paths);
+        const HRESULT hr = Pick(owner, request, paths);
         if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
           result->Success();
         } else if (FAILED(hr)) {

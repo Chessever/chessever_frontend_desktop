@@ -63,6 +63,9 @@ import 'package:chessever/desktop/reports/saved_game_report.dart'
     show hasSavedGameReport;
 import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/board_event_sections.dart';
+import 'package:chessever/desktop/state/combined_tournament.dart'
+    show combinedTournamentCategoryId;
 import 'package:chessever/desktop/state/event_rail_games.dart';
 import 'package:chessever/desktop/state/live_round_board_follow.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
@@ -73,6 +76,7 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_underline_tab.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
@@ -109,6 +113,9 @@ import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/event_rail_search.dart';
+import 'package:chessever/desktop/widgets/tournament_category_switcher.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart'
+    show PhoneEventAction, PhoneEventSheetTitle, showPhoneEventSheet;
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:chessever/widgets/atomic_countdown_text.dart';
@@ -311,6 +318,62 @@ final _boardEventRailViewProvider = StateProvider.autoDispose
     .family<_BoardEventRailView, String>(
       (ref, tabId) => _BoardEventRailView.games,
     );
+
+/// Another section of the open game's event, picked for the games list. The
+/// board keeps its game. [ownTourId] is the section that game was in then;
+/// the choice ends when a game of another one opens.
+typedef _EventRailSection = ({String tourId, String title, String ownTourId});
+
+final _eventRailSectionProvider = StateProvider.autoDispose
+    .family<_EventRailSection?, String>((ref, tabId) => null);
+
+String _eventRailOwnTourId(BoardTabGameArgs? args) => _eventRailStandingsTourId(
+  activeArgs: args,
+  games: args?.eventGames ?? const <TournamentGameSummary>[],
+  keyedTourId: args?.eventGamesKey?.tourId,
+);
+
+bool _eventRailIsCombined(BoardTabGameArgs? args) =>
+    hasCombinedTournamentSources(
+      (args?.eventGames ?? const <TournamentGameSummary>[]).map(
+        (game) => game.tourId,
+      ),
+    );
+
+/// What the games list goes by: the open game's own args, or, while the
+/// reader has picked another section, that section with the same source list
+/// beside it. The very same [own] when no other section is shown.
+BoardTabGameArgs? _eventRailArgsFor(
+  BoardTabGameArgs? own,
+  _EventRailSection? section,
+) {
+  if (own == null || section == null) return own;
+  final ownTourId = _eventRailOwnTourId(own);
+  if (section.ownTourId != ownTourId ||
+      section.tourId == ownTourId && !_eventRailIsCombined(own)) {
+    return own;
+  }
+  return BoardTabGameArgs(
+    gameId: own.gameId,
+    gameListSelectedId: own.gameListSelectedId,
+    pgn: own.pgn,
+    label: own.label,
+    whiteName: own.whiteName,
+    blackName: own.blackName,
+    eventBroadcastId: own.eventBroadcastId,
+    tournamentTitle: section.title,
+    eventGamesKey: BoardTabEventGamesKey(tourId: section.tourId),
+    routeTitle: own.routeTitle,
+    routeGames: own.routeGames,
+    routeGamesContinuation: own.routeGamesContinuation,
+    databaseTitle: own.databaseTitle,
+    databaseGames: own.databaseGames,
+    databaseGamesPagination: own.databaseGamesPagination,
+    databaseGamesContinuation: own.databaseGamesContinuation,
+    // Its games are judged by the source this game was found in.
+    accessContext: own.sourceAccessContext,
+  );
+}
 
 final _eventRailLiveFirstProvider = StateProvider.autoDispose
     .family<bool, String>((ref, tabId) => false);
@@ -801,6 +864,17 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   final Set<String> _knownLiveRoundIds = <String>{};
   final Set<String> _userCollapsedRoundIds = <String>{};
 
+  /// Set once the reader has picked a section. From then on the header stays
+  /// while a section's games load, or when it has none yet.
+  bool _pickedSection = false;
+
+  /// The last sections read, for the moment a game of another one opens.
+  BoardEventSections? _lastSections;
+
+  /// Rounds of a picked section that turned out to have no games (a tiebreak
+  /// nobody needed). Such a round is not the one to open first.
+  final Set<String> _emptySectionRounds = <String>{};
+
   /// Ordered-row count behind the current window, so growth stops at the end
   /// of what is loaded instead of climbing forever.
   int _eventRailWindowTotal = 0;
@@ -920,6 +994,109 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     _roundAdvanceController.update(roundCatalog, now: now);
   }
 
+  /// The args the games list goes by right now ([_eventRailArgsFor]).
+  BoardTabGameArgs? _readRailArgs() => _eventRailArgsFor(
+    ref.read(boardTabGameArgsByTabIdProvider)[widget.tabId],
+    ref.read(_eventRailSectionProvider(widget.tabId)),
+  );
+
+  /// Shows another section's games and standings, or with null the list the
+  /// open game came with. The board does not change.
+  void _pickSection(_EventRailSection? section) {
+    _scheduleSearchPage(null, null);
+    setState(() {
+      _pickedSection = true;
+      _highlightedGameId = null;
+      _rangeAnchorGameId = null;
+      _highlightedGameIds = const <String>{};
+      _lastScrollSignature = null;
+      _userScrolledSelectionKey = null;
+      _emptySectionRounds.clear();
+      // Its own list is out of sight, so the board does not move on by itself
+      // when the reader comes back to it.
+      _watchedGame = watchedGameAfterHiding(_watchedGame);
+    });
+    ref.read(_eventRailSectionProvider(widget.tabId).notifier).state = section;
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+  }
+
+  /// The choice between the event's sections, or null when there is none.
+  /// [args] are the open game's own.
+  _SectionChoice? _sectionChoice(
+    BoardTabGameArgs? args,
+    _EventRailSection? section, {
+    required bool onScreen,
+  }) {
+    final ownTourId = _eventRailOwnTourId(args);
+    if (args == null || ownTourId.isEmpty) return null;
+    final provider = boardEventSectionsProvider(ownTourId);
+    if (!onScreen && !ref.exists(provider)) return null;
+    final read = ref.watch(provider).valueOrNull;
+    if (read != null) _lastSections = read;
+    final sections = read ?? _lastSections;
+    if (sections == null ||
+        sections.tours.length < 2 ||
+        !sections.contains(ownTourId)) {
+      return null;
+    }
+    final combined = _eventRailIsCombined(args);
+    final shown =
+        section?.tourId ??
+        (combined ? combinedTournamentCategoryId : ownTourId);
+    final labels = tournamentCategoryLabels(
+      sections.tours,
+      eventName: sections.eventName,
+    );
+    return _SectionChoice(
+      sections: sections,
+      labels: labels,
+      shown: shown,
+      canCombine: combined,
+      onOpen: () {
+        if (sections.shouldLookAgain(DateTime.now())) ref.invalidate(provider);
+      },
+      onPick: (tourId) {
+        if (tourId == shown) return;
+        final own = combined ? combinedTournamentCategoryId : ownTourId;
+        final tour =
+            sections.tours
+                .where((model) => model.tour.id == tourId)
+                .firstOrNull
+                ?.tour;
+        _pickSection(
+          tourId == own || tour == null
+              ? null
+              : (tourId: tourId, title: tour.name, ownTourId: ownTourId),
+        );
+      },
+    );
+  }
+
+  /// The round of a picked section to open first: the live one, else the
+  /// newest that has started and has games. Before the start, round 1.
+  _EventRoundGroup? _firstSectionRound(
+    List<_EventRoundGroup> groups,
+    EventRailGamesState? state,
+  ) {
+    for (final group in groups) {
+      if (group.games.isEmpty &&
+          state?.roundLoad(group.catalogRoundIds) == EventRailRoundLoad.empty) {
+        _emptySectionRounds.add(group.id);
+      }
+    }
+    final started = [
+      for (final group in groups)
+        if (group.status != RoundStatus.upcoming &&
+            !(group.games.isEmpty && _emptySectionRounds.contains(group.id)))
+          group,
+    ];
+    return started
+            .where((group) => group.status == RoundStatus.live)
+            .firstOrNull ??
+        started.firstOrNull ??
+        groups.lastOrNull;
+  }
+
   void _onScroll() {
     if (!mounted || !_scrollController.hasClients) return;
     final position = _scrollController.position;
@@ -956,13 +1133,14 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         !_appLifecycleAllowsStreaming) {
       return;
     }
-    final activeArgs = ref.read(boardTabGameArgsByTabIdProvider)[activeTabId];
+    final activeArgs = _readRailArgs();
     final eventKey = activeArgs?.eventGamesKey;
     if (activeArgs == null || eventKey == null) return;
 
     final rail = _resolveGameRail(
       activeArgs,
       ref.read(tournamentGamesProvider),
+      holdEvent: _pickedSection,
     );
     final selectedTab = _normalizeRailTab(
       ref.read(_gameRailTabProvider(activeTabId)),
@@ -1010,10 +1188,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           _scheduledEventRailForeground != isForeground) {
         return;
       }
-      final currentSelection =
-          ref
-              .read(boardTabGameArgsByTabIdProvider)[widget.tabId]
-              ?.eventGamesKey;
+      final currentSelection = _readRailArgs()?.eventGamesKey;
       if (currentSelection == null || currentSelection != selection) return;
       final notifier = ref.read(eventRailGamesProvider(providerKey).notifier);
       notifier.setForeground(isForeground);
@@ -1794,12 +1969,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     if (!mounted) return;
     final activeTabId = widget.tabId;
 
-    final activeArgs = ref.read(boardTabGameArgsByTabIdProvider)[activeTabId];
+    final activeArgs = _readRailArgs();
     if (activeArgs == null) return;
 
     final rail = _resolveGameRail(
       activeArgs,
       ref.read(tournamentGamesProvider),
+      holdEvent: _pickedSection,
     );
     final selectedTab = _normalizeRailTab(
       ref.read(_gameRailTabProvider(activeTabId)),
@@ -2348,9 +2524,22 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   Widget build(BuildContext context) {
     final referenceNow = ref.watch(eventRailNowProviderForTesting)();
     final activeTabId = widget.tabId;
-    final activeArgs = ref.watch(
+    final ownArgs = ref.watch(
       boardTabGameArgsByTabIdProvider.select((m) => m[activeTabId]),
     );
+    final pickedSection = ref.watch(_eventRailSectionProvider(activeTabId));
+    final activeArgs = _eventRailArgsFor(ownArgs, pickedSection);
+    final otherSection = !identical(activeArgs, ownArgs);
+    if (pickedSection != null && !otherSection) {
+      // A game of another section has opened: its list is the game's own now.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final choice = ref.read(
+          _eventRailSectionProvider(activeTabId).notifier,
+        );
+        if (choice.state == pickedSection) choice.state = null;
+      });
+    }
     // Only the main board shows its list. The boards beside it are cards, and
     // their lists, all of the same event, would each read the server again.
     final isForegroundTab = ref.watch(boardTabShowsPanelsProvider(activeTabId));
@@ -2367,7 +2556,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final requestedRailTab = ref.watch(_gameRailTabProvider(activeTabId));
     final pendingOpen = ref.watch(_localRailOpenPendingProvider(activeTabId));
     final pendingOpenLabel =
-        pendingOpen != null && identical(pendingOpen.ownerArgs, activeArgs)
+        pendingOpen != null && identical(pendingOpen.ownerArgs, ownArgs)
             ? pendingOpen.label
             : null;
     final eventRailProviderKey =
@@ -2383,7 +2572,11 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       _eventRailWasActivated = false;
     }
     if (eventRailProviderKey != null && !_eventRailWasActivated) {
-      final fallbackRail = _resolveGameRail(activeArgs, null);
+      final fallbackRail = _resolveGameRail(
+        activeArgs,
+        null,
+        holdEvent: _pickedSection,
+      );
       final fallbackResolved =
           fallbackRail.isEmpty
               ? null
@@ -2492,7 +2685,11 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     );
     final legacy =
         effectiveArgs == null ? ref.watch(tournamentGamesProvider) : null;
-    final rail = _resolveGameRail(effectiveArgs, legacy);
+    final rail = _resolveGameRail(
+      effectiveArgs,
+      legacy,
+      holdEvent: _pickedSection,
+    );
     Widget emptyPicker() {
       if (!widget.phonePicker) return const SizedBox.shrink();
       return PhoneGamePicker(
@@ -2532,7 +2729,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final railKey = activeTabId;
     final selectedTab = _normalizeRailTab(requestedRailTab, rail);
     final resolved = rail.resolve(selectedTab);
-    if (resolved == null || resolved.games.isEmpty) {
+    if (resolved == null || !resolved.isShown) {
       _scheduleRoundAdvance(
         const <EventRailRoundMetadata>[],
         now: referenceNow,
@@ -2583,6 +2780,14 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         isEventRail ? requestedEventView : _BoardEventRailView.games;
     final liveFirst =
         isEventRail && ref.watch(_eventRailLiveFirstProvider(activeTabId));
+    final sectionChoice =
+        isEventRail
+            ? _sectionChoice(
+              ownArgs,
+              otherSection ? pickedSection : null,
+              onScreen: isForegroundTab,
+            )
+            : null;
     final standingsTourId = _eventRailStandingsTourId(
       activeArgs: effectiveArgs,
       games: resolved.games,
@@ -2617,13 +2822,26 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       now: referenceNow,
     );
     if (widget.phonePicker) {
-      if (!TickerMode.valuesOf(context).enabled) return const SizedBox.shrink();
+      if (!TickerMode.valuesOf(context).enabled) {
+        return const SizedBox(height: PhoneGamePicker.height);
+      }
       final order = _navigationOrdering(
         resolved,
         effectiveArgs,
         roundCatalog: eventRoundCatalog,
         knockoutEvent: knockoutEvent,
       );
+      if (otherSection && eventRailValue != null) {
+        // The first page is any part of a big section. Read the round the
+        // strip begins with whole, as an open round is in the wide list.
+        final first = _firstSectionRound(order.groups, eventRailValue);
+        final rail = ref.read(
+          eventRailGamesProvider(eventRailProviderKey!).notifier,
+        );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) rail.setOpenRounds({...?first?.catalogRoundIds});
+        });
+      }
       final rounds = <({int start, String title})>[];
       if (isEventRail || resolved.kind == _GameListKind.favorites) {
         var start = 0;
@@ -2655,12 +2873,16 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           effectiveArgs?.databaseGamesPagination?.hasMore == true) {
         loadMore = () => _maybeLoadMoreDatabaseGames(force: true);
       }
-      return PhoneGamePicker(
+      final picker = PhoneGamePicker(
         games: order.orderedGames,
         selectedId: resolved.selectedGameId,
         title: resolved.title,
         rounds: rounds,
         event: isEventRail,
+        emptyLabel:
+            otherSection
+                ? 'No games published yet.'
+                : 'No other games in this round',
         onChangeSource:
             !rail.hasTabs
                 ? null
@@ -2696,6 +2918,11 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                 activeArgs: effectiveArgs,
               ),
             ),
+      );
+      if (sectionChoice == null) return picker;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [_PhoneSectionButton(sectionChoice), Flexible(child: picker)],
       );
     }
     // Only while the event-rail provider is genuinely in flight. Without the
@@ -2735,15 +2962,18 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         '$activeTabId:${eventRailProviderKey?.eventKey.tourId.trim() ?? eventTourId ?? resolved.title}';
     final gamesTab = isEventRail && eventView == _BoardEventRailView.games;
     final searchingGames = gamesTab && !_search.isEmpty;
-    final sawFocusedGameEnd = _sawFocusedGameEnd(
-      activeTabId: activeTabId,
-      focusedGameId: activeSelectedGameId,
-      watching: isForegroundTab,
-      eventGames: allOrderedGames,
-      activeArgs: effectiveArgs,
-    );
+    // Another section's list says nothing about the open game's next one.
+    final sawFocusedGameEnd =
+        !otherSection &&
+        _sawFocusedGameEnd(
+          activeTabId: activeTabId,
+          focusedGameId: activeSelectedGameId,
+          watching: isForegroundTab,
+          eventGames: allOrderedGames,
+          activeArgs: effectiveArgs,
+        );
     var matchPlayFollowed = false;
-    if (knockoutEvent) {
+    if (knockoutEvent && !otherSection) {
       matchPlayFollowed = _followMatchPlayFocus(
         groups: allRoundGroups,
         activeTabId: activeTabId,
@@ -2759,6 +2989,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     }
     if (!matchPlayFollowed &&
         isEventRail &&
+        !otherSection &&
         !searchingGames &&
         effectiveArgs?.eventPlayerScope == null) {
       _followLiveRoundSameBoard(
@@ -2800,7 +3031,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             ? ref.watch(_eventRailExpandedRoundsProvider(expandedRoundScope))
             : null;
     // Without a choice of the reader the selected game's round is open, or
-    // else the live one.
+    // else the live one, or in another section its newest.
     Set<String> expandedRoundIdsOf(
       List<_EventRoundGroup> groups,
     ) => _resolveExpandedEventRoundIds(
@@ -2816,7 +3047,10 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           groups
               .where((g) => g.games.isNotEmpty && liveRoundIds.contains(g.id))
               .firstOrNull
-              ?.id,
+              ?.id ??
+          (otherSection
+              ? _firstSectionRound(groups, eventRailValue)?.id
+              : null),
       orderedRoundIds: <String>[for (final group in groups) group.id],
     );
     final eventPage =
@@ -3148,39 +3382,21 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (isEventRail)
-                      Container(
-                        height: 48,
-                        // The first label stands over the rows' flags.
-                        padding: const EdgeInsets.only(left: 11, right: 12),
-                        decoration: BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(
-                              color: context.chessColors.divider,
-                            ),
-                          ),
+                      _BoardEventRailHeader(
+                        tabs: _BoardEventRailTabs(
+                          selected: eventView,
+                          onChanged:
+                              (view) =>
+                                  ref
+                                      .read(
+                                        _boardEventRailViewProvider(
+                                          activeTabId,
+                                        ).notifier,
+                                      )
+                                      .state = view,
                         ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: _BoardEventRailTabs(
-                                selected: eventView,
-                                onChanged:
-                                    (view) =>
-                                        ref
-                                            .read(
-                                              _boardEventRailViewProvider(
-                                                activeTabId,
-                                              ).notifier,
-                                            )
-                                            .state = view,
-                              ),
-                            ),
-                            if (widget.onClose != null) ...[
-                              const SizedBox(width: 8),
-                              _GameRailCloseButton(onClose: widget.onClose!),
-                            ],
-                          ],
-                        ),
+                        sections: sectionChoice,
+                        onClose: widget.onClose,
                       )
                     else
                       Row(
@@ -3332,6 +3548,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                               eventSearch: _search,
                             )
                             : TournamentStandingsView(
+                              key: ValueKey(standingsTourId),
                               tabId: activeTabId,
                               tournamentId: standingsTourId,
                               tournamentTitle: resolved.title,
@@ -3390,6 +3607,15 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                                 selectedGameId,
                               ),
                           ],
+                        )
+                        : isEventRail &&
+                            !searchingGames &&
+                            roundGroups.isEmpty &&
+                            !resolved.isLoading &&
+                            !awaitingEventRoundCatalog &&
+                            continuationLoadError == null
+                        ? const EventRailSearchMessage(
+                          'No games published yet.',
                         )
                         : searchingGames && pageGames.isEmpty
                         ? searchStatus == null
@@ -4866,10 +5092,12 @@ int _navigationNextIndex({
   return (anchor + delta).clamp(0, gameCount - 1);
 }
 
+/// [holdEvent]: an event list of its own keeps its place without games.
 _ResolvedGameRail _resolveGameRail(
   BoardTabGameArgs? activeArgs,
-  TournamentGamesState? legacy,
-) {
+  TournamentGamesState? legacy, {
+  bool holdEvent = false,
+}) {
   _ResolvedEventGames? source;
   _ResolvedEventGames? event;
 
@@ -4915,12 +5143,13 @@ _ResolvedGameRail _resolveGameRail(
     return _ResolvedGameRail(source: source);
   }
 
-  if (argsGames.isNotEmpty || activeArgs == null) {
+  final held = holdEvent && activeArgs?.eventGamesKey != null;
+  if (argsGames.isNotEmpty || activeArgs == null || held) {
     final games =
-        argsGames.isNotEmpty
+        argsGames.isNotEmpty || held
             ? argsGames
             : (legacy?.games ?? const <TournamentGameSummary>[]);
-    if (games.isNotEmpty) {
+    if (games.isNotEmpty || held) {
       final argsTitle = activeArgs?.tournamentTitle.trim() ?? '';
       final legacyTitle = legacy?.tournamentTitle.trim() ?? '';
       event = _ResolvedEventGames(
@@ -4932,6 +5161,7 @@ _ResolvedGameRail _resolveGameRail(
             activeArgs?.gameId ??
             legacy?.activeGameId,
         isLoading: activeArgs?.eventGamesLoading ?? false,
+        held: held,
       );
     }
   }
@@ -5534,13 +5764,13 @@ class _ResolvedGameRail {
 
   bool get isEmpty =>
       (source == null || source!.games.isEmpty) &&
-      (event == null || event!.games.isEmpty);
+      (event == null || !event!.isShown);
 
   bool get hasTabs =>
       source != null &&
       source!.games.isNotEmpty &&
       event != null &&
-      event!.games.isNotEmpty;
+      event!.isShown;
 
   _ResolvedEventGames? resolve(_GameRailTab tab) {
     return switch (tab) {
@@ -5556,7 +5786,7 @@ _GameRailTab _normalizeRailTab(
 ) {
   if (requested == _GameRailTab.event &&
       rail.event != null &&
-      rail.event!.games.isNotEmpty) {
+      rail.event!.isShown) {
     return _GameRailTab.event;
   }
   if (requested == _GameRailTab.source &&
@@ -5612,6 +5842,7 @@ class _ResolvedEventGames {
     required this.games,
     required this.selectedGameId,
     required this.isLoading,
+    this.held = false,
   });
 
   final _GameListKind kind;
@@ -5619,6 +5850,11 @@ class _ResolvedEventGames {
   final List<TournamentGameSummary> games;
   final String? selectedGameId;
   final bool isLoading;
+
+  /// Keeps its place while it has no games: the reader picked this section.
+  final bool held;
+
+  bool get isShown => games.isNotEmpty || held;
 }
 
 class _ContinuationSnapshot {
@@ -9053,6 +9289,177 @@ class _OwnedScrollControllersState extends State<_OwnedScrollControllers> {
   Widget build(BuildContext context) {
     return widget.builder(_verticalController, _horizontalController);
   }
+}
+
+/// The event's sections as the games list offers them.
+@immutable
+class _SectionChoice {
+  const _SectionChoice({
+    required this.sections,
+    required this.labels,
+    required this.shown,
+    required this.canCombine,
+    required this.onOpen,
+    required this.onPick,
+  });
+
+  final BoardEventSections sections;
+
+  /// Each section's name, by tour id.
+  final Map<String, String> labels;
+
+  /// The section on screen, or [combinedTournamentCategoryId].
+  final String shown;
+
+  /// The game came from the event's Combined list, which is one more choice.
+  final bool canCombine;
+  final VoidCallback onOpen;
+  final ValueChanged<String> onPick;
+
+  String get label =>
+      shown == combinedTournamentCategoryId
+          ? kCombinedCategoryLabel
+          : labels[shown] ?? sections.eventName;
+
+  Widget picker() => EventSectionPicker(
+    key: const ValueKey('board-event-section'),
+    tours: sections.tours,
+    labels: labels,
+    label: label,
+    selectedId: shown,
+    canCombine: canCombine,
+    onOpen: onOpen,
+    onPick: onPick,
+  );
+}
+
+/// The section above the phone's strip of games. Its list is the sheet the
+/// phone's event page opens for the same choice.
+class _PhoneSectionButton extends StatelessWidget {
+  const _PhoneSectionButton(this.sections);
+
+  final _SectionChoice sections;
+
+  @override
+  Widget build(BuildContext context) => DesktopTappable(
+    key: const ValueKey('board-event-section'),
+    semanticsLabel: 'Choose section, ${sections.label}',
+    onPress: () {
+      sections.onOpen();
+      showPhoneEventSheet(context, [
+        PhoneEventSheetTitle(sections.sections.eventName),
+        if (sections.canCombine)
+          PhoneEventAction(
+            label: kCombinedCategoryLabel,
+            selected: sections.shown == combinedTournamentCategoryId,
+            onPress: () => sections.onPick(combinedTournamentCategoryId),
+          ),
+        for (final model in sections.sections.tours)
+          PhoneEventAction(
+            label: sections.labels[model.tour.id] ?? model.tour.name,
+            selected: model.tour.id == sections.shown,
+            onPress: () => sections.onPick(model.tour.id),
+          ),
+      ]);
+    },
+    child: SizedBox(
+      height: 44,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                sections.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: context.chessColors.accent,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              FIcons.chevronDown,
+              size: 16,
+              color: context.chessColors.accent,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Games and Standings, and beside them the event's other sections. In a
+/// narrow list the section has a line of its own, so its name can be read.
+class _BoardEventRailHeader extends StatelessWidget {
+  const _BoardEventRailHeader({
+    required this.tabs,
+    required this.sections,
+    required this.onClose,
+  });
+
+  /// The two tabs, a section's name and the close button side by side.
+  static const double _oneLineWidth = 430;
+
+  final Widget tabs;
+  final _SectionChoice? sections;
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final sections = this.sections;
+      final oneLine = box.maxWidth >= _oneLineWidth;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 48,
+            // The first label stands over the rows' flags.
+            padding: const EdgeInsets.only(left: 11, right: 12),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: context.chessColors.divider),
+              ),
+            ),
+            child: Row(
+              children: [
+                if (sections != null && oneLine) ...[
+                  tabs,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: sections.picker(),
+                    ),
+                  ),
+                ] else
+                  Expanded(child: tabs),
+                if (onClose case final onClose?) ...[
+                  const SizedBox(width: 8),
+                  _GameRailCloseButton(onClose: onClose),
+                ],
+              ],
+            ),
+          ),
+          if (sections != null && !oneLine)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: sections.picker(),
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }
 
 class _BoardEventRailTabs extends StatelessWidget {

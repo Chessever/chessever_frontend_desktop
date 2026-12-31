@@ -1,6 +1,7 @@
 import { boardPrizes, pairings, playerStandings } from './event_coverage.js';
 import { liveBoards } from './board_ssr.js';
 import { appShell, boundedJson, cover, escape, sized } from './app_shell.js';
+import { days } from './phone_screen.js';
 
 const IDENTITY = /^[a-z\d_~-]{1,200}$/i;
 const SECTIONS = {
@@ -13,8 +14,9 @@ const GAME_PANELS = new Map([
 ]);
 const coverageTab = view => view === 'player-standings' ? 'players' : view;
 const FILTERS = { all: 'Major Events', fide: 'All Events' };
-const STATES = { live: 'Live', upcoming: 'Upcoming', past: 'Past' };
+const STATES = { live: 'Live', running: 'In progress', upcoming: 'Upcoming', past: 'Past' };
 const PUBLIC_SITE = 'https://chessever.com';
+const PROFILE = /^\/player\/[a-z0-9-]{1,120}\/[1-9]\d{0,15}$/;
 
 export function eventDocument(request, url) {
   const accept = request.headers.get('Accept');
@@ -88,7 +90,20 @@ const eventPath = (slug) => typeof slug === 'string' && IDENTITY.test(slug) && s
   ? `events/${slug}` : '';
 const link = (href, title, selected = false) =>
   `<a href="${escape(href)}"${selected ? ' aria-current="page"' : ''}>${escape(title)}</a>`;
+// "Dec 18–23, 2026". Always with the year: the page outlives it.
+const dates = (start, end) => days(start, end, new Date(0));
 const scriptJson = (value) => JSON.stringify(value).replaceAll('<', '\\u003c');
+
+// The catalog calls an event live only while games are on. Between two rounds
+// it still says upcoming, days after the start.
+function phase(card) {
+  if (card.state !== 'upcoming') return card.state;
+  const today = new Date().toISOString().slice(0, 10);
+  const start = card.startsAt || card.start || '';
+  const started = start.includes('T') ? Date.parse(start) <= Date.now() : start && start <= today;
+  return started && (card.end || start).slice(0, 10) >= today ? 'running' : 'upcoming';
+}
+const notStarted = card => !['live', 'running', 'past'].includes(phase(card));
 
 function hasStandings(data) {
   return list(data.sections).includes('games') && (list(data.coverage).includes('standings') ||
@@ -96,7 +111,7 @@ function hasStandings(data) {
 }
 
 function participantsLabel(data) {
-  return hasStandings(data) && ['live', 'past'].includes(data.card.state) ? 'Standings' : 'Players';
+  return hasStandings(data) && !notStarted(data.card) ? 'Standings' : 'Players';
 }
 
 function eventBreadcrumbs(data, event) {
@@ -140,7 +155,7 @@ export function eventCards(data, period) {
       const path = eventPath(card?.slug);
       return path ? `<li>${cover(sized(card.image, 216), card.title?.slice(0, 1))}<div>${link(path, card.title)}${eventFacts(card, false)}` +
         (card.round ? `<p>${escape(card.round)}</p>` : '') +
-        (card.state === 'upcoming' && list(card.groupIds).length
+        (notStarted(card) && list(card.groupIds).length
           ? link(`${path}/standings`, 'Event standings') : '') + '</div></li>' : '';
     }).join('');
     return cards ? `<section><h2>${escape(group.title === 'Playing later today' ? 'Scheduled rounds' : group.title)}</h2><ul class="grid">${cards}</ul></section>` : '';
@@ -182,9 +197,9 @@ function directory(data, query) {
 }
 
 function eventFacts(card, showState = true) {
-  const start = card.start || card.startsAt?.slice(0, 10);
-  const dates = card.end && card.end !== start ? [start, card.end].filter(Boolean).join(' – ') : start;
-  const facts = [showState && Object.hasOwn(STATES, card.state) && STATES[card.state], dates, card.location].filter(Boolean);
+  const state = showState && phase(card);
+  const facts = [Object.hasOwn(STATES, state) && STATES[state],
+    dates(card.start || card.startsAt, card.end), card.location].filter(Boolean);
   return facts.length ? `<p>${facts.map(escape).join(' · ')}</p>` : '';
 }
 
@@ -235,6 +250,7 @@ function eventRows(entries, path, query) {
     if (typeof item?.title !== 'string') continue;
     if (list(item.cells).length) {
       rows += '<tr>' + item.cells.map(cell => {
+        if (cell === item.title && PROFILE.test(item.profile)) return `<td>${link(item.profile.slice(1), cell)}</td>`;
         if (cell !== item.title || !IDENTITY.test(item.round ?? '')) return `<td>${escape(cell)}</td>`;
         const next = new URLSearchParams(query);
         next.set('round', item.round);
@@ -245,10 +261,12 @@ function eventRows(entries, path, query) {
     flush();
     const url = item.href && URL.parse(item.href, PUBLIC_SITE);
     const title = url?.protocol === 'https:' && !url.username && !url.password
-      ? link(url.origin === PUBLIC_SITE && url.pathname.startsWith('/news/') ? url.pathname.slice(1) : url.href, item.title)
+      ? link(url.origin === PUBLIC_SITE && (url.pathname.startsWith('/news/') || PROFILE.test(url.pathname))
+        ? url.pathname.slice(1) : url.href, item.title)
       : escape(item.title);
-    body += `<section class="panel"><strong>${title}</strong>` +
-      (item.description ? `<p>${escape(item.description)}</p>` : '') + '</section>';
+    const description = item.description && (PROFILE.test(item.profile)
+      ? link(item.profile.slice(1), item.description) : escape(item.description));
+    body += `<section class="panel"><strong>${title}</strong>` + (description ? `<p>${description}</p>` : '') + '</section>';
   }
   flush();
   return body;
@@ -267,7 +285,8 @@ async function relatedSection(site, event, data, section) {
   try {
     const response = await site.fetch(new Request(endpoint, {
       headers: { Accept: 'application/json' }, redirect: 'manual',
-      signal: AbortSignal.timeout(section === 'games' ? 5000 : 1500),
+      // A table that nobody opened for a while takes one to three seconds.
+      signal: AbortSignal.timeout({ games: 5000, results: 6000 }[section] ?? 1500),
     }));
     if (!response.ok) {
       await response.body?.cancel();
@@ -288,7 +307,7 @@ function roster(data) {
   const players = data?.players;
   const entries = list(players?.sections).flatMap(section => {
     const people = list(section?.players).filter(player => player?.name).map(player => ({
-      title: player.name, description: [player.title, player.rating, player.federation].filter(Boolean).join(' · '),
+      title: player.name, href: player.href, description: [player.title, player.rating, player.federation].filter(Boolean).join(' · '),
     }));
     return section?.name && people.length ? [{ title: section.name }, ...people] : people;
   });
@@ -315,12 +334,12 @@ async function standingsPreview(site, event, data, render) {
   };
 }
 
-async function tabContent(site, event, data, selection, ctx) {
+async function tabContent(site, event, data, selection, ctx, env) {
   const { view } = event;
   const path = eventPath(data.card.slug);
   const render = rows => eventRows(rows, path, selection);
   const entries = list(data.entries).filter(row => row?.title);
-  const upcoming = !['live', 'past'].includes(data.card.state);
+  const upcoming = notStarted(data.card);
   if (!view) {
     const boards = data.initialSection === 'games' ? await liveBoards(site, data, event) : '';
     return { html: boards + render(entries) };
@@ -366,16 +385,16 @@ async function tabContent(site, event, data, selection, ctx) {
       }
       break;
     case 'bracket':
-      if (list(data.coverage).includes('bracket')) html = await pairings(data, event, ctx);
+      if (list(data.coverage).includes('bracket')) html = await pairings(data, event, ctx, env);
       break;
     case 'games':
-      html = await liveBoards(site, data, event) || await pairings(data, event, ctx);
+      html = await liveBoards(site, data, event) || await pairings(data, event, ctx, env);
       break;
   }
   return { html: html ?? '' };
 }
 
-async function detail(data, event, site, ctx) {
+async function detail(data, event, site, ctx, env) {
   const path = eventPath(data?.card?.slug);
   if (!path || typeof data.card.title !== 'string' || !Array.isArray(data.sections)) return {};
   const sections = data.sections.filter(key => Object.hasOwn(SECTIONS, key));
@@ -396,12 +415,12 @@ async function detail(data, event, site, ctx) {
     ? 'standings' : selected;
   const participantView = label === 'Standings' ? 'standings' : 'players';
   const records = [];
-  const upcoming = !['live', 'past'].includes(data.card.state);
+  const upcoming = notStarted(data.card);
   const pendingStandings = event.view === 'standings' && upcoming;
   const hasGames = sections.includes('games');
   // The landing page can name just some panels. Supplement those links
   // from the same edition and tour without changing the visible tabs.
-  const content = tabContent(site, event, data, selection, ctx);
+  const content = tabContent(site, event, data, selection, ctx, env);
   const available = new Set(coverage);
   let gamesData;
   if (hasGames && event.section !== 'games' &&
@@ -478,9 +497,12 @@ async function detail(data, event, site, ctx) {
   return { body, seo };
 }
 
-export async function loadEventDocument(site, event, document, ctx) {
+export async function loadEventDocument(site, event, document, ctx, env) {
   try {
-    const response = await site.fetch(new Request(event.endpoint, {
+    // A reader gets a finished event before its winner has been worked out.
+    const endpoint = new URL(event.endpoint);
+    if (event.section === 'about' || event.section === undefined) endpoint.searchParams.set('wait', '1');
+    const response = await site.fetch(new Request(endpoint, {
       headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(8000),
     }));
     if (!response.ok) {
@@ -489,7 +511,7 @@ export async function loadEventDocument(site, event, document, ctx) {
     }
     const data = await boundedJson(response, 4_000_000);
     const preview = event.endpoint.pathname.endsWith('/directory')
-      ? { body: directory(data, event.endpoint.searchParams) } : await detail(data, event, site, ctx);
+      ? { body: directory(data, event.endpoint.searchParams) } : await detail(data, event, site, ctx, env);
     if (!preview.body) return {};
 
     // Filtered directories intentionally omit JSON-LD. Only synthesize
@@ -529,7 +551,7 @@ export function eventTabHead(event, result, card, seo) {
     slug.replaceAll('-', ' ').replace(/\b[a-z]/g, c => c.toUpperCase());
   const label = GAME_PANELS.get(event.view) ?? SECTIONS[event.view];
   const title = name + ' – ' + label;
-  const start = seo?.start || item?.startDate;
+  const start = dates(seo?.start || item?.startDate);
   // About is the event page itself, so it keeps the website's description:
   // the approved overview, already escaped. The other tabs describe themselves.
   const overview = event.view === 'about' && /<meta name="description" content="([^"]+)">/.exec(result.head ?? '')?.[1];

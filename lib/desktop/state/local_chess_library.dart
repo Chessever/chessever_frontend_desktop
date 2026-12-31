@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:io';
 import 'package:chessever/desktop/services/cbh_conversion_origin.dart';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:chessever/desktop/services/cbh_conversion_service.dart';
+import 'package:chessever/desktop/services/desktop_open_dialog.dart';
 import 'package:chessever/desktop/services/local_pgn_rename.dart';
 import 'package:chessever/desktop/services/local_chess_diagnostics.dart';
 import 'package:chessever/desktop/services/local_chess_file_access.dart';
@@ -265,13 +265,10 @@ class LocalChessLibraryNotifier extends StateNotifier<LocalChessLibraryState> {
         return false;
       }
     }
-    final directoryUri = await FilePicker.pickDirectory(
-      dialogTitle: 'Browse local chess folder',
-      windowsOptions: const WindowsOptions(lockParentWindow: true),
-      linuxOptions: const LinuxOptions(lockParentWindow: true),
+    final directory = await pickDesktopFolder(
+      title: 'Browse local chess folder',
     );
-    final directory = directoryUri?.toFilePath();
-    if (directory == null || directory.isEmpty) return false;
+    if (directory == null) return false;
     return openPaths(<String>[directory]);
   }
 
@@ -299,19 +296,10 @@ class LocalChessLibraryNotifier extends StateNotifier<LocalChessLibraryState> {
         return false;
       }
     }
-    final files = await FilePicker.pickFiles(
-      dialogTitle: 'Open chess files',
-      type: FileType.custom,
-      allowedExtensions: extensions,
-      windowsOptions: const WindowsOptions(lockParentWindow: true),
-      linuxOptions: const LinuxOptions(lockParentWindow: true),
+    final paths = await pickDesktopFiles(
+      title: 'Open chess files',
+      extensions: extensions,
     );
-    if (files.isEmpty) return false;
-    final paths = files
-        .map((file) => file.path)
-        .whereType<String>()
-        .where((path) => path.isNotEmpty)
-        .toList(growable: false);
     if (paths.isEmpty) return false;
     return openPaths(paths, sourceLabel: paths.length == 1 ? null : 'Files');
   }

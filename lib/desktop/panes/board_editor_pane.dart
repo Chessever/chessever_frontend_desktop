@@ -3,7 +3,6 @@ import 'package:chessground/chessground.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:dartchess/dartchess.dart' hide Board;
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +12,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/services/board_editor_pgn_import.dart';
+import 'package:chessever/desktop/services/desktop_open_dialog.dart';
 import 'package:chessever/desktop/services/local_chess_drop_zone.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/desktop/services/play/play_from_here.dart';
@@ -625,19 +625,10 @@ class _BoardEditorPaneState extends ConsumerState<BoardEditorPane> {
       }
       return;
     }
-    final files = await FilePicker.pickFiles(
-      dialogTitle: 'Open chess files in Board Editor',
-      type: FileType.custom,
-      allowedExtensions: localChessPickerExtensions,
-      windowsOptions: const WindowsOptions(lockParentWindow: true),
-      linuxOptions: const LinuxOptions(lockParentWindow: true),
+    final paths = await pickDesktopFiles(
+      title: 'Open chess files in Board Editor',
+      extensions: localChessPickerExtensions,
     );
-    if (files.isEmpty) return;
-    final paths = files
-        .map((file) => file.path)
-        .whereType<String>()
-        .where((path) => path.isNotEmpty)
-        .toList(growable: false);
     if (paths.isEmpty) return;
     await _openLocalChessPaths(
       paths,
@@ -658,13 +649,10 @@ class _BoardEditorPaneState extends ConsumerState<BoardEditorPane> {
       }
       return;
     }
-    final directoryUri = await FilePicker.pickDirectory(
-      dialogTitle: 'Open chess folder in Board Editor',
-      windowsOptions: const WindowsOptions(lockParentWindow: true),
-      linuxOptions: const LinuxOptions(lockParentWindow: true),
+    final directory = await pickDesktopFolder(
+      title: 'Open chess folder in Board Editor',
     );
-    final directory = directoryUri?.toFilePath();
-    if (directory == null || directory.isEmpty) return;
+    if (directory == null) return;
     await _openLocalChessPaths(<String>[directory]);
   }
 
