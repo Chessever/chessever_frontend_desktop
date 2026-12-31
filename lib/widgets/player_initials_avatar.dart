@@ -566,7 +566,9 @@ class _CompactInitialsPlaceholder extends StatelessWidget {
 
 /// Helper function to extract initials from a player name.
 /// Handles common chess player name formats like "Lastname, Firstname".
-String getPlayerInitials(String name) {
+String getPlayerInitials(String fullName) {
+  // A team's "[TAG]" and a "nickname" have no bracket or quote for an initial.
+  final name = fullName.replaceAll(RegExp(r'[\[\](){}"“”„]'), '').trim();
   if (name.isEmpty) return '?';
 
   // Handle "Lastname, Firstname" format

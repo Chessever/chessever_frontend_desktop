@@ -796,6 +796,12 @@ void main() {
     expect(container.read(desktopTabsProvider).activeId, event);
     expect(container.read(desktopPageTitleProvider), 'Winter Open Schedule');
 
+    openEventLocation(
+      container,
+      parseEventLocation(Uri.parse('/events/winter-open/bracket'))!,
+    );
+    expect(container.read(desktopPageTitleProvider), 'Winter Open Bracket');
+
     tabs.open(TabKind.players);
     expect(container.read(desktopPageTitleProvider), 'Prep');
     tabs.activate(directory);
