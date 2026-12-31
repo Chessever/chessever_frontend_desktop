@@ -27,6 +27,45 @@ void main() {
     return container;
   }
 
+  test('every game of a blitz match shows, a copied one once', () async {
+    Games game(String id, {required String end, bool swapped = false}) {
+      final base = _game('USA', day);
+      return base.copyWith(
+        id: id,
+        fen: end,
+        players: swapped ? base.players!.reversed.toList() : base.players,
+      );
+    }
+
+    final country = StateProvider<AsyncValue<Country>>(
+      (_) => AsyncValue.data(us),
+    );
+    final container = containerFor(
+      country,
+      _FakeGameRepository(
+        catalog: [day],
+        games: [
+          game('game-1', end: 'mate'),
+          game('game-2', end: 'resigned', swapped: true),
+          game('game-3', end: 'flag'),
+          game('game-3-in-another-event', end: 'flag'),
+        ],
+      ),
+    );
+    container.listen(countrymenCombinedGamesProvider, (_, _) {});
+    await _waitUntil(
+      () => container.read(countrymenCombinedGamesProvider).games.isNotEmpty,
+    );
+    expect(
+      {
+        for (final game
+            in container.read(countrymenCombinedGamesProvider).games)
+          game.gameId,
+      },
+      {'game-1', 'game-2', 'game-3'},
+    );
+  });
+
   test(
     'a country that resolves after the first read starts the load',
     () async {
@@ -116,9 +155,10 @@ void main() {
 }
 
 class _FakeGameRepository implements GameRepository {
-  _FakeGameRepository({required this.catalog});
+  _FakeGameRepository({required this.catalog, this.games});
 
   final List<DateTime> catalog;
+  final List<Games>? games;
   final List<DateTime?> dateCalls = [];
 
   @override
@@ -140,7 +180,7 @@ class _FakeGameRepository implements GameRepository {
     int minElo = 2000,
     String? eco,
   }) async {
-    return [_game(countryCode, date)];
+    return games ?? [_game(countryCode, date)];
   }
 
   @override

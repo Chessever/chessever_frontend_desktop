@@ -553,27 +553,21 @@ class CountrymenCombinedGamesNotifier
     );
   }
 
-  /// Generate a dedupe key based on game content, not IDs.
-  /// Uses: sorted player names + date + result
-  String _generateDedupeKey(GamesTourModel game) {
-    // Normalize player names: lowercase, trim, remove extra spaces
-    final white = _normalizePlayerName(game.whitePlayer.name);
-    final black = _normalizePlayerName(game.blackPlayer.name);
-
-    // Sort players alphabetically so Carlsen|Caruana == Caruana|Carlsen
-    // This handles reversed board orientation between sources
-    final players = [white, black]..sort();
-
-    // Use date if available
-    final date =
-        game.lastMoveTime != null
-            ? '${game.lastMoveTime!.year}-${game.lastMoveTime!.month.toString().padLeft(2, '0')}-${game.lastMoveTime!.day.toString().padLeft(2, '0')}'
-            : 'unknown';
-
-    final result = game.gameStatus.displayText;
-
-    return '${players[0]}|${players[1]}|$date|$result';
-  }
+  /// One game, also when two events carry it: the same players and colours,
+  /// day, result and moves. By players, day and result alone a blitz match
+  /// showed one win of each kind (Speed Chess Championship 2026: 223 games of
+  /// December were missing).
+  String _generateDedupeKey(GamesTourModel game) => [
+    _normalizePlayerName(game.whitePlayer.name),
+    _normalizePlayerName(game.blackPlayer.name),
+    '${game.bucketDate?.toIso8601String().split('T').first}',
+    game.gameStatus.displayText,
+    // A game being played changes; two players have only one at a time.
+    if (game.gameStatus.isFinished && game.hasStarted) ...[
+      game.fen ?? '',
+      game.lastMove!,
+    ],
+  ].join('|');
 
   /// Normalize player name for deduplication.
   /// Handles variations like "Carlsen, Magnus" vs "Magnus Carlsen"
