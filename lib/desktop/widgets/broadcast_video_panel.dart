@@ -626,6 +626,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     });
   }
 
+  late DesktopTabsNotifier _tabs;
+  bool get _tabIsOpen =>
+      _tabId == null || _tabs.currentState.tabs.any((tab) => tab.id == _tabId);
+
   /// True when another page took this one's place. False for a tab the viewer
   /// picked themselves: there the stream plays on, and the speaker on its tab
   /// says so.
@@ -877,6 +881,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     _tabId = DesktopTabScope.maybeOf(context);
     _streamsLeft = ref.read(streamsLeftProvider);
     _tabSound = ref.read(tabStreamSoundProvider.notifier);
+    _tabs = ref.read(desktopTabsProvider.notifier);
     if (leftTab != null && leftTab != _tabId) _moveSoundFrom(leftTab);
     // The overview starts with the stream closed, except on the way back to
     // one that was open.
@@ -1399,8 +1404,9 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   @override
   void dispose() {
     if (_preview case final preview?) _endPreview(preview, restore: false);
-    // A page of the same tab took its place, or the tab closed.
-    if (widget.active) _rememberLeft();
+    // A page of the same tab took its place. A closed tab has nothing to go
+    // back to.
+    if (widget.active && _tabIsOpen) _rememberLeft();
     openMenusOverVideo.removeListener(_onMenusOverVideo);
     widget.toolbarHost?._release(_shownToolbar);
     _continueTimer?.cancel();
