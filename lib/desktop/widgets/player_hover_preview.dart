@@ -24,6 +24,7 @@ import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
 import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
 import 'package:chessever/utils/consultation_pairs.dart';
+import 'package:chessever/utils/round_stage.dart';
 
 const playerHoverIntentDelay = Duration(milliseconds: 260);
 const playerHoverGraceDelay = Duration(milliseconds: 450);
@@ -514,14 +515,40 @@ List<TournamentGameSummary> playerHoverPreviewGames(
       if (_playerSide(player, game) != null && seen.add(game.id)) game,
   ];
   final indexed = filtered.indexed.toList(growable: false);
+  final byRound = _byRound(filtered);
   indexed.sort((left, right) {
-    final roundOrder = _compareRoundParts(
-      _roundSortParts(right.$2),
-      _roundSortParts(left.$2),
-    );
+    final roundOrder = byRound(right.$2, left.$2);
     return roundOrder != 0 ? roundOrder : left.$1.compareTo(right.$1);
   });
   return [for (final entry in indexed) entry.$2];
+}
+
+/// Numbered rounds by their number, then the stages of a knockout in the order
+/// they were played: the "1" of "Semifinals | Game 1" is no round.
+Comparator<Object> _byRound(Iterable<TournamentGameSummary> games) {
+  final stages = roundStages(
+    games,
+    slug: (game) => game.roundSlug.trim(),
+    playedAt: (game) => game.lastMoveTime ?? game.roundStartsAt,
+  );
+  RoundStage? stageOf(Object row) {
+    if (row is! TournamentGameSummary || row.roundSlug.trim().isEmpty) {
+      return null;
+    }
+    final stage = stages[row.roundSlug.trim()]!;
+    return stage.number == null ? stage : null;
+  }
+
+  List<int> parts(Object row) =>
+      row is OfficialRoundResult
+          ? [row.roundNumber]
+          : _roundSortParts(row as TournamentGameSummary);
+  return (left, right) {
+    final stage = stageOf(left), otherStage = stageOf(right);
+    if (stage != null && otherStage != null) return stage.compareTo(otherStage);
+    if (stage != null || otherStage != null) return stage != null ? 1 : -1;
+    return _compareRoundParts(parts(left), parts(right));
+  };
 }
 
 List<int> _roundSortParts(TournamentGameSummary game) => [
@@ -574,13 +601,10 @@ class _PlayerPreviewCard extends StatelessWidget {
     final roundLabels = playerHoverRoundLabels(rounds);
     final rows = <Object>[...games, ...officialResults];
     if (officialResults.isNotEmpty) {
-      List<int> order(Object row) =>
-          row is OfficialRoundResult
-              ? [row.roundNumber]
-              : _roundSortParts(row as TournamentGameSummary);
+      final byRound = _byRound(games);
       final indexed = rows.indexed.toList();
       indexed.sort((a, b) {
-        final cmp = _compareRoundParts(order(b.$2), order(a.$2));
+        final cmp = byRound(b.$2, a.$2);
         return cmp != 0 ? cmp : a.$1.compareTo(b.$1);
       });
       rows
