@@ -12,7 +12,7 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/utils/fide_time_control_pool.dart';
 import 'package:collection/collection.dart'
-    show DeepCollectionEquality, IterableExtension;
+    show DeepCollectionEquality, IterableExtension, IterableIntegerExtension;
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -74,6 +74,37 @@ Future<Map<int, int>> readUnbeatenShields(
     return const {};
   }
 }
+
+/// The highest FIDE rating of each of [fideIds], over classical, rapid and
+/// blitz. Throws when it cannot be read.
+Future<Map<int, int>> readBestFideRatings(Iterable<int> fideIds) async => {
+  // The ids go into the address, so not all of a big event at once.
+  for (final some in fideIds.slices(200))
+    for (final row in await Supabase.instance.client
+        .from('chess_players')
+        .select('fideid,rating,rapid_rating,blitz_rating')
+        .inFilter('fideid', some)
+        .timeout(const Duration(seconds: 10)))
+      if (row['fideid'] case final num id)
+        id.toInt():
+            [
+              for (final list in const [
+                'rating',
+                'rapid_rating',
+                'blitz_rating',
+              ])
+                if (row[list] case final num rating) rating.toInt() else 0,
+            ].max,
+};
+
+/// The FIDE ids of everybody in a chess.com event; nobody of another event,
+/// whose flames need no other ratings.
+Set<int> chessComPlayers(Iterable<WatchGame> games) => {
+  if (isChessComEvent(games))
+    for (final game in games)
+      for (final side in [game.white, game.black])
+        if (side.fideId > 0) side.fideId,
+};
 
 /// The reader's own side of the filters: who they follow, and their country.
 final watchReaderProvider = Provider.autoDispose<WatchReader>((ref) {
@@ -146,49 +177,66 @@ class WhatToWatchState {
   );
 }
 
-final whatToWatchProvider = StateNotifierProvider.autoDispose
-    .family<WhatToWatchNotifier, WhatToWatchState, WhatToWatchKey>((ref, key) {
-      final notifier = WhatToWatchNotifier();
-      ProviderSubscription<AsyncValue<Map<int, int>>>? unbeaten;
-      UnbeatenKey? unbeatenKey;
-      void readUnbeaten(List<Games> games) {
-        final players = {
-          for (final game in games)
-            for (final player in game.players ?? const <Player>[])
-              if (player.fideId > 0) player.fideId,
-        };
-        final next = (
-          pool: _poolOf(games.first),
-          players: (players.toList()..sort()).join(','),
-        );
-        if (players.isEmpty || next == unbeatenKey) return;
-        unbeatenKey = next;
-        unbeaten?.close();
-        unbeaten = ref.listen(unbeatenShieldsProvider(next), (_, shields) {
-          if (shields.valueOrNull case final found?) notifier.setShields(found);
-        }, fireImmediately: true);
-      }
+final whatToWatchProvider = StateNotifierProvider.autoDispose.family<
+  WhatToWatchNotifier,
+  WhatToWatchState,
+  WhatToWatchKey
+>((ref, key) {
+  final notifier = WhatToWatchNotifier();
+  ProviderSubscription<AsyncValue<Map<int, int>>>? unbeaten;
+  UnbeatenKey? unbeatenKey;
+  void readUnbeaten(List<Games> games) {
+    final players = {
+      for (final game in games)
+        for (final player in game.players ?? const <Player>[])
+          if (player.fideId > 0) player.fideId,
+    };
+    final next = (
+      pool: _poolOf(games.first),
+      players: (players.toList()..sort()).join(','),
+    );
+    if (players.isEmpty || next == unbeatenKey) return;
+    unbeatenKey = next;
+    unbeaten?.close();
+    unbeaten = ref.listen(unbeatenShieldsProvider(next), (_, shields) {
+      if (shields.valueOrNull case final found?) notifier.setShields(found);
+    }, fireImmediately: true);
+  }
 
-      ref
-        ..listen(
-          watchReaderProvider,
-          (_, reader) => notifier.setReader(reader),
-          fireImmediately: true,
-        )
-        ..listen(gamesTourProvider(key.tourId), (_, next) {
-          final games = next.valueOrNull ?? const <Games>[];
-          notifier.setGames(
-            games,
-            // The first look at an event may hold one round of it.
-            complete:
-                ref
-                    .read(gamesTourProvider(key.tourId).notifier)
-                    .isCatalogComplete,
-          );
-          if (games.isNotEmpty && notifier.isCurrent) readUnbeaten(games);
-        }, fireImmediately: true);
-      return notifier;
-    });
+  // Everybody's best rating is read once; who joins later is asked for then.
+  final asked = <int>{};
+  Future<void> readBestRatings() async {
+    final players = notifier.chessComEventPlayers.difference(asked);
+    if (players.isEmpty) return;
+    asked.addAll(players);
+    try {
+      notifier.addBestRatings(await readBestFideRatings(players));
+    } catch (error) {
+      // No flames until the games are read again.
+      asked.removeAll(players);
+      debugPrint('What to watch: ratings not read: $error');
+    }
+  }
+
+  ref
+    ..listen(
+      watchReaderProvider,
+      (_, reader) => notifier.setReader(reader),
+      fireImmediately: true,
+    )
+    ..listen(gamesTourProvider(key.tourId), (_, next) {
+      final games = next.valueOrNull ?? const <Games>[];
+      notifier.setGames(
+        games,
+        // The first look at an event may hold one round of it.
+        complete:
+            ref.read(gamesTourProvider(key.tourId).notifier).isCatalogComplete,
+      );
+      unawaited(readBestRatings());
+      if (games.isNotEmpty && notifier.isCurrent) readUnbeaten(games);
+    }, fireImmediately: true);
+  return notifier;
+});
 
 class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
   WhatToWatchNotifier({DateTime Function()? now})
@@ -207,6 +255,7 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
   String _pool = 'standard';
   WatchReader _reader = const WatchReader();
   Map<int, int> _shields = const {};
+  Map<int, int>? _bestRatings;
   Map<int, int> _unbeaten = const {};
   Map<WatchFilter, Set<String>> _gameMatches = const {};
   Map<String, Map<String, int>> _onFire = const {};
@@ -236,6 +285,15 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
     _readGames();
   }
 
+  /// As [chessComPlayers] gives it, of the whole event.
+  Set<int> get chessComEventPlayers =>
+      _complete ? chessComPlayers(_games) : const {};
+
+  void addBestRatings(Map<int, int> ratings) {
+    _bestRatings = {...?_bestRatings, ...ratings};
+    _readGames();
+  }
+
   /// Puts the clocks in order again now and then while the tab is on screen.
   void setActive(bool active) {
     if (active == (_ticker != null)) return;
@@ -252,7 +310,9 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
   void _readGames() {
     if (!mounted) return;
     final onFire =
-        _complete ? playersOnFire(_games) : const <String, Map<String, int>>{};
+        _complete
+            ? playersOnFire(_games, bestRatings: _bestRatings)
+            : const <String, Map<String, int>>{};
     // The cards below follow this map, so it changes only with its content.
     if (!const DeepCollectionEquality().equals(onFire, _onFire)) {
       _onFire = onFire;
@@ -368,7 +428,14 @@ final openGameFormsProvider = FutureProvider.autoDispose
                   players: players.join(','),
                 )).future,
               );
-      final onFire = playersOnFire(games);
+      final onFire = playersOnFire(
+        games,
+        bestRatings: await ref.watch(
+          _bestRatingsReadProvider(
+            (chessComPlayers(games).toList()..sort()).join(','),
+          ).future,
+        ),
+      );
       final unbeaten = unbeatenPlayers(games, shields);
       PlayerForm? form(WatchSide side) => PlayerForm.of(
         onFire: onFire,
@@ -394,6 +461,25 @@ Future<List<Games>> _gamesOfEvent(Ref ref, OpenGameKey key) async {
   // Read before this round was paired.
   return hasGame(games) ? games : ref.refresh(read.future);
 }
+
+/// The best ratings of these FIDE ids (in order, with commas between them),
+/// shared by the boards opened from an event; null when they were not read.
+final _bestRatingsReadProvider = FutureProvider.autoDispose
+    .family<Map<int, int>?, String>((ref, players) async {
+      final kept = ref.keepAlive();
+      final over = Timer(const Duration(minutes: 5), kept.close);
+      ref.onDispose(over.cancel);
+      try {
+        return await readBestFideRatings([
+          for (final id in players.split(','))
+            if (int.tryParse(id) case final id?) id,
+        ]);
+      } catch (error) {
+        kept.close();
+        debugPrint('What to watch: ratings not read: $error');
+        return null;
+      }
+    });
 
 final _eventGamesReadProvider = FutureProvider.autoDispose
     .family<List<Games>, String>((ref, tourId) async {

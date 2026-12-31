@@ -70,6 +70,7 @@ final countrymenWatchProvider = StateNotifierProvider.autoDispose
         },
         readRounds: repository.getRoundResults,
         readShields: readUnbeatenShields,
+        readBestRatings: readBestFideRatings,
       );
       ref
         ..listen(
@@ -114,6 +115,7 @@ class WatchedGamesNotifier extends StateNotifier<WatchedGamesState> {
     required this.readEvents,
     required this.readRounds,
     required this.readShields,
+    required this.readBestRatings,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now,
        super(const WatchedGamesState());
@@ -123,6 +125,7 @@ class WatchedGamesNotifier extends StateNotifier<WatchedGamesState> {
   final Future<_RoundResults> Function(Iterable<String> roundIds) readRounds;
   final Future<Map<int, int>> Function(String pool, Set<int> players)
   readShields;
+  final Future<Map<int, int>> Function(Iterable<int> players) readBestRatings;
   final DateTime Function() _now;
 
   Timer? _timer;
@@ -137,6 +140,7 @@ class WatchedGamesNotifier extends StateNotifier<WatchedGamesState> {
   final Map<String, List<WatchGame>> _events = {};
   final Set<String> _asked = {};
   final Map<String, Map<int, int>> _shields = {};
+  final Map<int, int> _bestRatings = {};
   Map<String, EventMarks> _marks = const {};
 
   void setReader(WatchReader reader) {
@@ -199,7 +203,15 @@ class WatchedGamesNotifier extends StateNotifier<WatchedGamesState> {
         for (final MapEntry(key: pool, value: ids) in players.entries)
           if (ids.isNotEmpty) pool: await readShields(pool, ids),
       };
+      final onChessCom = {
+        for (final games in events.values) ...chessComPlayers(games),
+      };
+      final bestRatings =
+          onChessCom.isEmpty
+              ? const <int, int>{}
+              : await readBestRatings(onChessCom);
       if (!mounted) return;
+      _bestRatings.addAll(bestRatings);
       _events.addAll(events);
       for (final MapEntry(key: pool, value: found) in shields.entries) {
         _shields[pool] = {...?_shields[pool], ...found};
@@ -268,7 +280,7 @@ class WatchedGamesNotifier extends StateNotifier<WatchedGamesState> {
         if (_events[tourId] case final games?)
           tourId: EventMarks(
             pool: _pools[tourId]!,
-            onFire: playersOnFire(games),
+            onFire: playersOnFire(games, bestRatings: _bestRatings),
             unbeaten:
                 isCurrentEvent(games, now)
                     ? unbeatenPlayers(

@@ -471,6 +471,29 @@ void main() {
         expect(playersOnFire(event(rounds: 6, missing: {3})), isEmpty);
       });
 
+      test('on fire in a chess.com event', () {
+        // As they are added afterwards: only the first round has a start time.
+        // Every board is there, so round 3 was sat out.
+        final games = [
+          for (final game in event(rounds: 6, missing: {3}))
+            WatchGame(
+              id: 'chess.com:${game.id}',
+              roundId: game.roundId,
+              roundStart: game.roundId == 'round-1' ? game.roundStart : null,
+              white: game.white,
+              black: game.black,
+              whitePoints: game.whitePoints,
+              lastMoveAt: game.roundStart!.add(const Duration(minutes: 9)),
+            ),
+        ];
+        Set<String> flames(Map<int, int>? best) =>
+            playersOnFire(games.reversed, bestRatings: best).keys.toSet();
+        expect(flames(const {}), {'chess.com:r5', 'chess.com:r6'});
+        // Better than the old rating beside the name says.
+        expect(flames(const {1: 3200}), isEmpty);
+        expect(flames(null), isEmpty);
+      });
+
       test('a won upset stays, and a loss takes the shield at once', () {
         Map<WatchFilter, Set<String>> matches(List<WatchGame> games) =>
             watchMatchesOfGames(
@@ -534,6 +557,7 @@ void main() {
             expect(rounds, {'a-round5', 'b-round2'});
             return {'b2': (status: '0-1', played: true)};
           },
+          readBestRatings: (_) async => const {},
           readShields:
               (pool, players) async =>
                   pool == 'standard' ? const {2: 14} : const {},
