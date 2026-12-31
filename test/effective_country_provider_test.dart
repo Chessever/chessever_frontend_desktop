@@ -52,4 +52,18 @@ void main() {
     }
     expect(RasterCountryFlag.exists('NO'), isTrue);
   });
+
+  test('every country in the player list has a flag, a name and a way back', () {
+    // Federations of the live player list that had none of the three: 890
+    // players, and Countrymen was empty for them.
+    for (final code in const [
+      'CUR', 'NCL', 'SOL', 'BIZ', 'COM', 'GRN', //
+      'KIR', 'IVB', 'TGA', 'GRL', 'MHL',
+    ]) {
+      final iso2 = CountryUtils.toIso2Code(code);
+      expect(RasterCountryFlag.exists(iso2), isTrue, reason: code);
+      expect(CountryUtils.toFideCode(iso2), code);
+      expect(CountryUtils.getCountryName(code), isNotEmpty, reason: code);
+    }
+  });
 }

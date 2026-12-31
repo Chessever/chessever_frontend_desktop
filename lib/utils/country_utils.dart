@@ -105,6 +105,17 @@ class CountryUtils {
   /// Complete mapping based on all FIDE federations.
   static String toFideCode(String iso2Code) {
     const iso2ToFide = {
+      'CW': 'CUR', // Curaçao
+      'GD': 'GRN', // Grenada
+      'BZ': 'BIZ', // Belize
+      'VG': 'IVB', // British Virgin Islands
+      'GL': 'GRL', // Greenland
+      'KM': 'COM', // Comoros
+      'NC': 'NCL', // New Caledonia
+      'SB': 'SOL', // Solomon Islands
+      'KI': 'KIR', // Kiribati
+      'TO': 'TGA', // Tonga
+      'MH': 'MHL', // Marshall Islands
       // Major chess nations
       'US': 'USA',
       'GB': 'ENG', // UK defaults to England in FIDE
@@ -158,7 +169,6 @@ class CountryUtils {
       'GY': 'GUY', // Guyana
       'AW': 'ARU', // Aruba
       'AN': 'AHO', // Netherlands Antilles (historical)
-      'CW': 'AHO', // Curaçao (part of former Neth. Antilles)
       'SX': 'AHO', // Sint Maarten (part of former Neth. Antilles)
       'BQ': 'AHO', // Caribbean Netherlands
       'KY': 'CAY', // Cayman Islands
@@ -430,6 +440,17 @@ class CountryUtils {
   /// Complete mapping based on all FIDE federations.
   static String toIso2Code(String fideCode) {
     const fideToIso2 = {
+      'CUR': 'CW', // Curaçao
+      'GRN': 'GD', // Grenada
+      'BIZ': 'BZ', // Belize
+      'IVB': 'VG', // British Virgin Islands
+      'GRL': 'GL', // Greenland
+      'COM': 'KM', // Comoros
+      'NCL': 'NC', // New Caledonia
+      'SOL': 'SB', // Solomon Islands
+      'KIR': 'KI', // Kiribati
+      'TGA': 'TO', // Tonga
+      'MHL': 'MH', // Marshall Islands
       // Major chess nations
       'USA': 'US',
       'ENG': 'GB', // England (handled specially in FederationFlag)
@@ -800,6 +821,8 @@ class CountryUtils {
   /// Gets the country name from a FIDE 3-letter federation code.
   /// Returns the full country name or empty string if not found.
   static String getCountryName(String fideCode) {
-    return fideCodeToCountryName[fideCode.toUpperCase()] ?? '';
+    return fideCodeToCountryName[fideCode.toUpperCase()] ??
+        CountryService().findByCode(toIso2Code(fideCode))?.name ??
+        '';
   }
 }
