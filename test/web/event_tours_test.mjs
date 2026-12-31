@@ -21,8 +21,8 @@ beforeEach(() => {
   Date.now = () => time;
   const entries = new Map();
   globalThis.caches = { default: {
-    async match(key) { return entries.get(key)?.clone(); },
-    async put(key, response) { entries.set(key, response); },
+    async match(key) { return entries.get(key.url ?? key)?.clone(); },
+    async put(key, response) { entries.set(key.url ?? key, response); },
   } };
   globalThis.fetch = async (url) => {
     reads.push(new URL(url));
@@ -89,5 +89,61 @@ test('odd ids and the off switch never reach the database', async () => {
     assert.equal((await ask(query)).status, 404, query);
   }
   assert.deepEqual(await (await ask('group=wrbc', { EVENT_TOURS: 'off' })).json(), { off: true });
+  assert.equal(reads.length, 0);
+});
+
+// The way all live cards take (/api/live-round).
+const round = (more = {}) => worker.fetch(
+  new Request('https://chessever.com/api/live-round/r1'),
+  { ...env, ...more }, { waitUntil: (task) => tasks.push(task) });
+const games = (ply) => () => Response.json([{ id: 'g', fen: 'position ' + ply }]);
+
+test('a round that starts costs one read, however many ask at once', async () => {
+  respond = games(1);
+  const start = time;
+  const first = await Promise.all(Array.from({ length: 50 }, () => round()));
+  for (const response of first) {
+    assert.deepEqual(await response.json(), { at: start, games: [{ id: 'g', fen: 'position 1' }] });
+  }
+  assert.equal(reads.length, 1);
+
+  // Later one reader fetches the news and the others get the last answer.
+  time += 3000;
+  respond = games(2);
+  const later = await Promise.all(Array.from({ length: 50 }, () => round()));
+  const seen = await Promise.all(later.map(async (response) => (await response.json()).games[0].fen));
+  assert.equal(reads.length, 2);
+  assert.ok(seen.includes('position 1') && seen.includes('position 2'));
+});
+
+test('a round that cannot be read: the last answer for 20 s, then 503 for all after one read', async () => {
+  respond = games(1);
+  await round();
+  respond = () => new Response('down', { status: 500 });
+  time += 10_000;
+  assert.equal((await round()).status, 200);
+  time += 15_000;
+  const before = reads.length;
+  const down = await Promise.all(Array.from({ length: 20 }, () => round()));
+  assert.deepEqual([...new Set(down.map((response) => response.status))], [503]);
+  assert.equal(reads.length, before + 1);
+  respond = games(3);
+  assert.equal((await round()).status, 200);
+});
+
+test('a read that was killed does not hold up the round', async () => {
+  respond = () => new Promise(() => {});
+  const wait = globalThis.setTimeout;
+  globalThis.setTimeout = () => 0;
+  round();
+  await new Promise(setImmediate);
+  globalThis.setTimeout = wait;
+  time += 7000;
+  respond = games(4);
+  assert.equal((await (await round()).json()).games[0].fen, 'position 4');
+});
+
+test('the off switch of the rounds never reaches the database', async () => {
+  assert.deepEqual(await (await round({ LIVE_ROUND: 'off' })).json(), { off: true });
   assert.equal(reads.length, 0);
 });

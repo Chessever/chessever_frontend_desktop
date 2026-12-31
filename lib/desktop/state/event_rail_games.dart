@@ -9,8 +9,13 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
+import 'package:chessever/repository/supabase/game/game_stream_repository.dart'
+    show LiveGameUpdate;
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
+import 'package:chessever/screens/chessboard/provider/live_round_rows.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart'
+    show GameStatus;
 
 /// The event rail deliberately stays below the live-stream batch size's third
 /// chunk while still covering substantially more rows than fit on screen.
@@ -88,6 +93,26 @@ Duration eventRailSafetyRefreshInterval(
       ? _eventRailSafetyRefreshInterval
       : _eventRailQuietRefreshInterval;
 }
+
+/// What a safety refresh could learn about a round from [answer], the reading
+/// all pages share (/api/live-round): its games, which have begun and how they
+/// ended. Null when only the refresh itself can tell: nobody has read the
+/// round just now, or no game of it is being played.
+@visibleForTesting
+Set<String>? eventRailRoundNews(Map<String, LiveGameUpdate>? answer) {
+  if (answer == null) return null;
+  var playing = false;
+  final news = <String>{};
+  for (final MapEntry(key: id, value: row) in answer.entries) {
+    final begun = row.lastMoveTime != null;
+    playing |= begun && !GameStatus.fromString(row.status).isFinished;
+    news.add('$id $begun ${row.status}');
+  }
+  return playing ? news : null;
+}
+
+/// How many safety refreshes in a row the shared reading may stand in for.
+const int _refreshesSparedAtMost = 2;
 
 /// How far the games of an opened round are.
 enum EventRailRoundLoad {
@@ -281,6 +306,11 @@ class EventRailGamesNotifier
   /// A round that could not be read is not asked for before this refresh.
   final Map<String, int> _pausedUntil = {};
   int _refreshes = 0;
+
+  /// The selected round as the shared reading had it at the last refresh, and
+  /// how many refreshes it has stood in for since.
+  Set<String>? _roundNews;
+  int _refreshesSpared = 0;
   static final _random = math.Random();
 
   /// Every question to the server has a number, and a game remembers which
@@ -320,6 +350,8 @@ class EventRailGamesNotifier
     _lastReading.clear();
     _pausedUntil.clear();
     _answeredQuestion.clear();
+    _roundNews = null;
+    _refreshesSpared = 0;
     ref.listen<bool>(liveGameStreamingLifecycleProvider, (_, next) {
       _setLifecycleAllowsStreaming(next);
     });
@@ -1559,8 +1591,41 @@ class EventRailGamesNotifier
         unawaited(_runRequestedRefresh());
         return;
       }
+      if (_roundIsUnchanged()) {
+        _refreshes++;
+        unawaited(_readOpenRounds());
+        return;
+      }
       unawaited(refreshLoadedMetadata());
     });
+  }
+
+  /// Whether the reading all pages share says that a refresh, five or six
+  /// questions to the database, would find the selected round as it was. The
+  /// cards take positions and clocks from that reading anyway.
+  bool _roundIsUnchanged() {
+    final current = state.valueOrNull;
+    final news =
+        current != null &&
+                !_selectedRoundRepeatsPairing &&
+                current.loadingRoundIds.isEmpty &&
+                current.watchedEmptyRoundIds.isEmpty &&
+                ref.exists(liveRoundRowsProvider)
+            ? eventRailRoundNews(
+              ref
+                  .read(liveRoundRowsProvider)
+                  .answerOf(_eventKey.selectedRoundId.trim()),
+            )
+            : null;
+    if (news != null &&
+        setEquals(news, _roundNews) &&
+        _refreshesSpared < _refreshesSparedAtMost) {
+      _refreshesSpared++;
+      return true;
+    }
+    _roundNews = news;
+    _refreshesSpared = 0;
+    return false;
   }
 
   void _stopSafetyRefresh() {

@@ -9,6 +9,7 @@ import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/web/visitor_computer.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +27,70 @@ void main() {
       );
     },
   );
+  group('a board on /live whose game ends', () {
+    Map<String, dynamic> event(List<int> boards, {String round = 'Round 1'}) =>
+        {
+          'slug': 'open',
+          'title': 'Open',
+          'round': round,
+          'games': [
+            for (final board in boards)
+              {'id': '$round-$board', 'board_nr': board, 'fen': 'live'},
+          ],
+        };
+    Games row(String id, String status) => Games(
+      id: id,
+      roundId: 'r',
+      roundSlug: 'r',
+      tourId: 't',
+      tourSlug: 't',
+      status: status,
+      fen: 'final',
+      pgn: '1. e4 $status',
+    );
+    late LiveBoards boards;
+    late Map<String, String> picked;
+    LiveEventBoards show(Map<String, dynamic> event) =>
+        boards.show([event], picked).single;
+    setUp(() {
+      boards = LiveBoards();
+      picked = {'open': 'Round 1-2'};
+    });
+
+    test('stays in its place with its end, until another is opened', () {
+      expect(show(event([1, 2, 3])).id, 'Round 1-2');
+      expect(boards.toRead, isEmpty);
+      var shown = show(event([1, 3]));
+      expect(shown.id, 'Round 1-2');
+      expect(shown.games.map((game) => game['board_nr']), [1, 2, 3]);
+      expect(boards.toRead, {'Round 1-2'});
+      boards.read(row('Round 1-2', '0-1'));
+      shown = show(event([1, 3]));
+      expect(boards.toRead, isEmpty);
+      expect(shown.games[1]['status'], '0-1');
+      expect(shown.games[1]['fen'], 'final');
+      picked = {'open': 'Round 1-3'};
+      shown = show(event([1, 3]));
+      expect((shown.id, shown.games.length), ('Round 1-3', 2));
+    });
+
+    test('stays when it was the last one, for a reader who chose it', () {
+      show(event([2]));
+      expect(boards.show(const [], picked).single.id, 'Round 1-2');
+      expect(boards.show(const [], const {}), isEmpty);
+    });
+
+    test('makes room for the next round, and for play that has moved on', () {
+      show(event([1, 2]));
+      show(event([1]));
+      expect(show(event([1, 2], round: 'Round 2')).id, 'Round 2-1');
+      // The board that took its place is held in the same way.
+      expect(show(event([2], round: 'Round 2')).id, 'Round 2-1');
+      boards.read(row('Round 2-1', '*'));
+      expect(show(event([2], round: 'Round 2')).id, 'Round 2-2');
+    });
+  });
+
   test(
     'the Events globe has an address of its own, and Back leaves it',
     () async {

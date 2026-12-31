@@ -1241,6 +1241,7 @@ Future<EventDetails> _openingGamesDetails(
         .read(groupBroadcastRepositoryProvider)
         .getEventSections(ids)
         .timeout(const Duration(milliseconds: 2500));
+    await ref.read(sectionPicksProvider).ready;
     if (cancelled.isCompleted || sections.length != ids.length) return data;
     final selected = sectionToOpen(
       sections,

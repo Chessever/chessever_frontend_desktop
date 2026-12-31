@@ -24,6 +24,7 @@ import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/desktop/widgets/toby/what_toby_thinks.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart'
     show GameStatus;
@@ -72,6 +73,129 @@ final liveGamesFeedProvider = StreamProvider.autoDispose<List<_Row>>((
   }
 });
 
+/// What the page shows of one event: its boards, and the open one.
+typedef LiveEventBoards =
+    ({
+      Map<String, dynamic> event,
+      List<Map<String, dynamic>> games,
+      String? id,
+    });
+
+/// Keeps the open board of each event when its game ends.
+///
+/// The feed lists only games in progress. One that has just ended would take
+/// its last move and its result along and hand its place to another game. So
+/// it stays, first as last seen and then as the database has it, until the
+/// reader opens another board or the event's next round begins.
+class LiveBoards {
+  final _open = <String, ({_Row event, _Row game, int index})>{};
+  final _ended = <String, _Row>{};
+  final _notEnded = <String>{};
+
+  /// Open games that left the feed and whose end is not known yet.
+  Set<String> get toRead => _toRead;
+  Set<String> _toRead = const {};
+
+  /// The answer of the database for one of [toRead].
+  void read(Games game) {
+    final open =
+        _open.values.where((open) => open.game['id'] == game.id).firstOrNull;
+    if (open == null) return;
+    if (!GameStatus.fromString(game.status).isFinished) {
+      // Still going on: the feed has moved to the event's next round.
+      _notEnded.add(game.id);
+      return;
+    }
+    _ended[game.id] = {
+      ...open.game,
+      'fen': game.fen ?? open.game['fen'],
+      'pgn': game.pgn,
+      'status': game.status,
+      'last_clock_white': game.lastClockWhite,
+      'last_clock_black': game.lastClockBlack,
+      'last_move_time': game.lastMoveTime?.toIso8601String(),
+    };
+  }
+
+  /// [picked] is the board the reader chose in an event, by its slug;
+  /// [focused] the event whose board they used last.
+  List<LiveEventBoards> show(
+    List<Map<String, dynamic>> feed,
+    Map<String, String> picked, {
+    String? focused,
+  }) {
+    final toRead = <String>{};
+    final shown = <LiveEventBoards>[
+      for (final event in feed)
+        _show(event, picked[event['slug']], toRead, stays: false),
+    ];
+    // Its last game has ended: the event itself has left the feed. It stays
+    // for a reader who chose or used a board in it.
+    final listed = {for (final event in feed) event['slug']};
+    for (final MapEntry(key: slug, value: open) in _open.entries.toList()) {
+      if (listed.contains(slug)) continue;
+      final kept =
+          picked.containsKey(slug) || focused == slug
+              ? _show(
+                {...open.event, 'games': const []},
+                picked[slug],
+                toRead,
+                stays: true,
+              )
+              : null;
+      if (kept?.id == null) {
+        _open.remove(slug);
+      } else {
+        shown.insert(0, kept!);
+      }
+    }
+    _toRead = toRead;
+    final open = {for (final open in _open.values) open.game['id']};
+    _ended.removeWhere((id, _) => !open.contains(id));
+    _notEnded.removeWhere((id) => !open.contains(id));
+    return shown;
+  }
+
+  LiveEventBoards _show(
+    _Row event,
+    String? picked,
+    Set<String> toRead, {
+    required bool stays,
+  }) {
+    final slug = event['slug'] as String;
+    final games = (event['games'] as List).cast<_Row>();
+    _Row? listed(Object? id) =>
+        games.where((game) => game['id'] == id).firstOrNull;
+    final open = _open[slug];
+    final openId = open?.game['id'] as String?;
+    var game = listed(picked) ?? listed(openId);
+    // A board picked since is on the page, so it is in the feed as well.
+    if (openId != null && listed(openId) == null && listed(picked) == null) {
+      final sameRound =
+          games.isEmpty
+              ? stays || picked == openId
+              : open!.event['round'] == event['round'];
+      if (sameRound && !_notEnded.contains(openId)) {
+        final ended = _ended[openId];
+        if (ended == null) toRead.add(openId);
+        return (
+          event: event,
+          games: [...games]
+            ..insert(math.min(open!.index, games.length), ended ?? open.game),
+          id: openId,
+        );
+      }
+    }
+    game ??= games.firstOrNull;
+    if (game == null) {
+      _open.remove(slug);
+    } else {
+      _open[slug] = (event: event, game: game, index: games.indexOf(game));
+    }
+    return (event: event, games: games, id: game?['id'] as String?);
+  }
+}
+
 Widget _action(
   BuildContext context,
   String title,
@@ -111,11 +235,38 @@ class LiveGames extends HookConsumerWidget {
         ref.watch(desktopTabsProvider.select((s) => s.activeId == tabId));
     final focus = useState<String?>(null);
     final selected = useState(<String, String>{});
+    final boards = useMemoized(LiveBoards.new);
+    final finalRows = useState(0);
     final colors = context.chessColors;
     final feed =
         active
             ? ref.watch(liveGamesFeedProvider)
             : const AsyncLoading<List<_Row>>();
+    final shown = switch (feed) {
+      AsyncData(:final value) => boards.show(
+        value,
+        selected.value,
+        focused: focus.value,
+      ),
+      _ => const <LiveEventBoards>[],
+    };
+    // A failed read is tried again with the feed's next answer.
+    useEffect(() {
+      for (final id in boards.toRead) {
+        unawaited(
+          ref
+              .read(gameRepositoryProvider)
+              .getGameWithPGN(id)
+              .then((game) {
+                if (!context.mounted) return;
+                boards.read(game);
+                finalRows.value++;
+              })
+              .catchError((Object _) {}),
+        );
+      }
+      return null;
+    }, [feed.valueOrNull]);
     return feed.when(
       loading: () => const Center(child: DesktopSpinner()),
       error:
@@ -131,12 +282,12 @@ class LiveGames extends HookConsumerWidget {
             events.isNotEmpty && (events.first['games'] as List).isNotEmpty;
         // Stockfish is shared across boards. Only the selected event owns a search.
         final owner =
-            events.any((e) => e['slug'] == focus.value)
+            shown.any((e) => e.event['slug'] == focus.value)
                 ? focus.value
-                : events.firstOrNull?['slug'];
+                : shown.firstOrNull?.event['slug'];
         return ListView.builder(
           padding: const EdgeInsets.all(16),
-          itemCount: events.length + 1,
+          itemCount: shown.length + 1,
           itemBuilder: (context, index) {
             if (index == 0) {
               return Column(
@@ -171,14 +322,9 @@ class LiveGames extends HookConsumerWidget {
                 ],
               );
             }
-            final event = events[index - 1];
+            final (:event, :games, :id) = shown[index - 1];
             final slug = event['slug'] as String;
-            final games = (event['games'] as List).cast<_Row>();
-            final game =
-                games
-                    .where((g) => g['id'] == selected.value[slug])
-                    .firstOrNull ??
-                games.firstOrNull;
+            final game = games.where((g) => g['id'] == id).firstOrNull;
             final start = DateTime.tryParse(event['start'] ?? '');
             final date =
                 start == null
@@ -213,7 +359,7 @@ class LiveGames extends HookConsumerWidget {
                         game == null
                             ? date
                             : [
-                              'Live',
+                              if ((event['games'] as List).isNotEmpty) 'Live',
                               event['round'],
                             ].whereType<String>().join(' · '),
                         style: TextStyle(color: colors.secondary),
@@ -261,6 +407,10 @@ class LiveGames extends HookConsumerWidget {
   }
 }
 
+/// Only the first board of an event brings its status: `*`, as all of them.
+GameStatus _statusOf(_Row game) =>
+    GameStatus.fromString(game['status'] as String? ?? '*');
+
 class _BoardList extends StatelessWidget {
   const _BoardList({
     super.key,
@@ -298,7 +448,7 @@ class _BoardList extends StatelessWidget {
             boardNumber: row['board_nr'] ?? index + 1,
             lastMoveTime: DateTime.tryParse(row['last_move_time'] ?? ''),
             fen: row['fen'],
-            status: GameStatus.ongoing,
+            status: _statusOf(row),
             hasStarted: true,
             hasPgn: row['pgn'] != null,
           );
@@ -353,6 +503,10 @@ class _Game extends HookConsumerWidget {
         cursor.value == null && game['fen'] != null
             ? game['fen'] as String
             : line.positions[ply];
+    final status = _statusOf(game);
+    // The position is newer than the moves until those are read again.
+    final movesFit =
+        fen.split(' ').first == line.positions[ply].split(' ').first;
     final panel = useMemoized(TobyPanelController.new);
     useEffect(() => panel.dispose, [panel]);
     final settings =
@@ -386,13 +540,11 @@ class _Game extends HookConsumerWidget {
     final target = resolveTobyTarget(
       foreground: focused,
       previewing: false,
-      gameOver: false,
+      gameOver: status.isFinished && cursor.value == null,
       variant: headers['Variant'],
       positionKey: fen,
       request: () {
-        if (fen.split(' ').first != line.positions[ply].split(' ').first) {
-          return null;
-        }
+        if (!movesFit) return null;
         final readable = tobyReadableLine(
           startFen: headers['FEN'],
           moves: line.uci.take(ply).toList(),
@@ -412,10 +564,15 @@ class _Game extends HookConsumerWidget {
     Widget player(String side) {
       final seconds =
           cursor.value == null ? game['last_clock_$side'] as int? : null;
-      final clock =
-          seconds == null
-              ? ''
-              : '   ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, "0")}';
+      final white = side == 'white';
+      final clock = switch (cursor.value == null ? status : null) {
+        GameStatus.draw => '   ½',
+        GameStatus.whiteWins => white ? '   1' : '   0',
+        GameStatus.blackWins => white ? '   0' : '   1',
+        _ when seconds != null =>
+          '   ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, "0")}',
+        _ => '',
+      };
       return Text(
         '${game["player_$side"] ?? side}$clock',
         maxLines: 1,
@@ -489,10 +646,13 @@ class _Game extends HookConsumerWidget {
                         size: size,
                         fen: fen,
                         orientation: flip.value ? Side.black : Side.white,
-                        status: GameStatus.ongoing,
+                        status:
+                            cursor.value == null ? status : GameStatus.ongoing,
                         settings: settings,
                         lastMove:
-                            ply > 0 ? Move.parse(line.uci[ply - 1]) : null,
+                            ply > 0 && movesFit
+                                ? Move.parse(line.uci[ply - 1])
+                                : null,
                       ),
                     ),
                   ],
@@ -513,7 +673,7 @@ class _Game extends HookConsumerWidget {
                         _action(context, '›', () => go(ply + 1)),
                         _action(
                           context,
-                          'Live',
+                          status.isFinished ? 'End' : 'Live',
                           () => go(line.moves.length),
                           selected: cursor.value == null,
                         ),

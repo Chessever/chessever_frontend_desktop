@@ -320,6 +320,15 @@ class LocalLibraryRegistryNotifier
             entries[index] = entries[index].copyWith(path: to);
             await _db.setJson(_kvKey, entries.map((e) => e.toJson()).toList());
           }
+        } else if (from != null &&
+            to != null &&
+            File(from).existsSync() &&
+            File(from).lengthSync() > 0 &&
+            File(to).existsSync() &&
+            File(to).lengthSync() == 0) {
+          // Only the empty file that takes the new name on some disks was
+          // made (local_pgn_move_native.dart). It would block the next try.
+          File(to).deleteSync();
         }
         if (pending != null && pending.isNotEmpty) {
           await _db.setJson(

@@ -160,12 +160,19 @@ function playerScreen(row, base, view) {
 }
 
 // A player's page inside an event. Its name breaks before the section.
+// The name part of a player's address: playerAddressSlug
+// (lib/desktop/state/prepare_location.dart).
+function playerSlug(name) {
+  const [last, ...given] = String(name).split(',');
+  return `${given.join(',')} ${last}`.toLowerCase().replace(/[^a-z\d]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120) || 'player';
+}
+
 function scorecardScreen(row, tour) {
   const [name, ...section] = String(tour?.name ?? '').split('|').map(part => part.trim()).filter(Boolean);
   return page(`<div class="bar"><a href="events" aria-label="Back">${BACK}</a>${flag(row.country)}` +
     `<h1 class="one">${titleOf(row)} ${escape(readable(row.name, row.country))}</h1>${HEART}</div>` +
     (name ? `<p style="text-align:center;color:var(--muted);font-weight:500;margin:4px 40px 12px">${escape(name)}${section.length ? '<br>' + section.map(escape).join(' | ') : ''}</p>` : '') +
-    `<div class="cards slim">${[row.rating, row.rapid_rating, row.blitz_rating].map(value => `<a href="player/${row.fideid}"><b>${rating(value) ?? '–'}</b></a>`).join('')}</div>` +
+    `<div class="cards slim">${[row.rating, row.rapid_rating, row.blitz_rating].map(value => `<a href="player/${playerSlug(row.name)}/${row.fideid}"><b>${rating(value) ?? '–'}</b></a>`).join('')}</div>` +
     `${waits(1)}${waits(2, true)}<h2>Tournament games</h2>${waits(6, true)}`, 'Events');
 }
 

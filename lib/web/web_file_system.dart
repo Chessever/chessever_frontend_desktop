@@ -382,10 +382,21 @@ class WebFileSystem {
   /// linked to one on the user's disk can be written back there.
   void Function(String path)? onFileChanged;
 
+  /// Called once, with the first PGN that changes in a tab that does not save
+  /// ([WebFileStorage.otherTab]): the change ends with the tab.
+  void Function()? onGamesNotSaved;
+
   void _markDirty(String key) {
     if (!_isScratch(key)) {
       _dirty.add(key);
       _scheduleFlush();
+      if (_storage == WebFileStorage.otherTab &&
+          key.toLowerCase().endsWith('.pgn') &&
+          !key.contains('/cache/')) {
+        final tell = onGamesNotSaved;
+        onGamesNotSaved = null;
+        tell?.call();
+      }
     }
     onFileChanged?.call(key);
   }

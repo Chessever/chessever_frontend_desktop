@@ -54,7 +54,6 @@ import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
-import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -1197,7 +1196,7 @@ class DesktopDeepLinkRouter {
         .getGroupBroadcastById(resolvedLink.id)
         .timeout(const Duration(seconds: 12));
 
-    await _preselectTourIfSharedLinkUsesTourId(
+    final linkedTour = await _sectionOfLink(
       container,
       linkId: resolvedLink.id,
       groupBroadcastId: broadcast.id,
@@ -1222,6 +1221,12 @@ class DesktopDeepLinkRouter {
         .read(tournamentDetailSegmentByTabIdProvider(tabId).notifier)
         .state = segment;
     container.read(selectedBroadcastModelProvider.notifier).state = broadcast;
+    // For this visit only: a link is not the reader's own pick.
+    if (linkedTour != null) {
+      container
+          .read(tourDetailScreenProvider.notifier)
+          .selectLinkedTour(linkedTour);
+    }
     container.read(selectedTourModeProvider.notifier).state =
         segment == TournamentDetailSegment.standings
             ? TournamentDetailScreenMode.standings
@@ -1247,7 +1252,8 @@ class DesktopDeepLinkRouter {
     return tabId;
   }
 
-  Future<void> _preselectTourIfSharedLinkUsesTourId(
+  /// The section a link names, when it names one and not the event.
+  Future<String?> _sectionOfLink(
     ProviderContainer container, {
     required String linkId,
     required String groupBroadcastId,
@@ -1257,17 +1263,13 @@ class DesktopDeepLinkRouter {
           .read(tourRepositoryProvider)
           .getToursByIds([linkId])
           .timeout(const Duration(seconds: 8));
-      if (tours.isEmpty) return;
-      final tour = tours.first;
-      if (tour.groupBroadcastId != groupBroadcastId) return;
-      await AppDatabase.instance.setString(
-        'selected_tour_$groupBroadcastId',
-        tour.id,
-      );
+      final tour = tours.firstOrNull;
+      return tour?.groupBroadcastId == groupBroadcastId ? tour?.id : null;
     } catch (e) {
       if (kDebugMode) {
         debugPrint('[desktop deeplink] tour preselect skipped: $e');
       }
+      return null;
     }
   }
 
