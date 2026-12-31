@@ -1738,8 +1738,10 @@ class _EventPage extends HookConsumerWidget {
         tabId: tabId,
         groupId: opening?.groupId ?? directoryGroupId,
         tour: shown,
-        // Beside the headline there is room for the whole name.
-        picker: data.tours.length > 1 ? sectionOption(width: 280) : null,
+        // Beside the headline there is room for the whole name. A phone's
+        // header has the choice already.
+        picker:
+            data.tours.length > 1 && !phone ? sectionOption(width: 280) : null,
         onStandings:
             started && data.hasStandings
                 ? () => navigate(

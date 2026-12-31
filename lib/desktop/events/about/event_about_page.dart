@@ -217,11 +217,12 @@ class _PictureState extends ConsumerState<_Picture> {
 
   int get _now => (_at ?? _last).clamp(_first, math.max(_first, _last));
 
-  EventAboutView _viewOf(EventAboutView? chosen) {
+  EventAboutView _viewOf(EventAboutView? chosen, {required bool narrow}) {
     if (_visit) return EventAboutView.players;
     final wanted =
         chosen ??
-        (_table || _data.knockoutFormat
+        // The cells of a big table are no size for a finger.
+        (_table && !(narrow && _data.players.length > 8) || _data.knockoutFormat
             ? EventAboutView.whole
             : EventAboutView.race);
     return wanted == EventAboutView.whole && !_hasWhole
@@ -978,7 +979,10 @@ class _PictureState extends ConsumerState<_Picture> {
         if (_data.cards.containsKey('${favorite.fideId}')) '${favorite.fideId}',
     };
     final nobody = _data.players.isEmpty;
-    final view = _viewOf(ref.watch(eventAboutViewProvider).valueOrNull);
+    final view = _viewOf(
+      ref.watch(eventAboutViewProvider).valueOrNull,
+      narrow: MediaQuery.sizeOf(context).width < 600,
+    );
     final (title, line) = _words(
       clock,
       loved,

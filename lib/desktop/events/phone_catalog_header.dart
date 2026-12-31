@@ -117,7 +117,10 @@ class PhoneCatalogHeader extends ConsumerWidget {
     final selectedIndex = details.tours.indexWhere(
       (item) => item['id'] == details.tour,
     );
-    final showTours = canCombine || (hasTours && details.tours.length > 1);
+    // About tells one section of the event, so it is chosen here as well.
+    final showTours =
+        canCombine ||
+        (hasTours || section == EventSection.about) && details.tours.length > 1;
     final tourName =
         selectedIndex < 0
             ? null
