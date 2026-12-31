@@ -354,35 +354,53 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   StreamPreviewPlayback? _previewPlayback;
   bool _anotherStreamStarted = false;
 
+  /// How long the main player stays quiet after a preview: on the way to the
+  /// next one, or to the stream just picked, it must not start up between.
+  static const _previewGap = Duration(milliseconds: 700);
+  Timer? _previewEnd;
+
+  /// The player changed its stream while it was quiet for a preview. If the
+  /// new one still plays muted, it is asked once more.
+  bool _owesSound = false;
+  bool get _previewing => _preview != null || _previewEnd != null;
+
+  /// The preview as it reports itself. Its own controls can unmute it.
+  StreamSoundReader _previewPlayer = StreamSoundReader();
+  bool _previewAudible = false;
+
   WebViewController _startPreview(
     BroadcastVideoStream stream,
     Uri? page,
     ValueChanged<bool> onFrameHover,
   ) {
     final controller = _createController();
-    final previous = _preview;
-    if (previous != null) _endPreview(previous);
+    _closePreview();
+    _previewEnd?.cancel();
+    _previewEnd = null;
     _preview = controller;
     final provider = _playerProvider;
-    _anotherStreamStarted = false;
-    final playback =
-        _previewPlayback =
-            provider == null
-                ? null
-                : StreamPreviewPlayback(
-                  provider,
-                  _sound,
-                  playing: _player.playing,
-                );
-    final sound = playback?.audible ?? false;
-    if (playback != null) {
-      if (provider == BroadcastVideoProvider.kick) {
-        _quietNativeKick(true);
-      } else {
-        final commands = playback.enter;
-        if (commands.isNotEmpty) _send(commands, forAnotherStream: sound);
+    var playback = _previewPlayback;
+    // Coming from another preview, the main player is quiet already.
+    if (playback == null) {
+      _anotherStreamStarted = false;
+      if (provider != null) {
+        playback =
+            _previewPlayback = StreamPreviewPlayback(
+              provider,
+              _sound,
+              playing: _player.playing,
+            );
+        if (provider == BroadcastVideoProvider.kick) {
+          _quietNativeKick(true);
+        } else {
+          final commands = playback.enter;
+          if (commands.isNotEmpty) {
+            _send(commands, forAnotherStream: playback.audible);
+          }
+        }
       }
     }
+    final sound = (playback?.audible ?? false) && !_anotherStreamStarted;
     if (kIsWeb) {
       showBrowserBroadcastVideo(
         controller,
@@ -393,7 +411,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         privacyEnhanced: stream.publication?.madeForKids == true,
         videoParameters: _videoParameters(stream),
         onFrameHover: onFrameHover,
-        onReport: (_) {},
+        onReport: (report) => _onPreviewReport(controller, report),
         onShown: () {},
       );
     } else {
@@ -417,9 +435,32 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     );
   }
 
-  void _endPreview(WebViewController controller, {bool restore = true}) {
+  /// One sound at a time over all tabs, previews included.
+  void _onPreviewReport(
+    WebViewController controller,
+    Map<Object?, Object?> report,
+  ) {
     if (controller != _preview) return;
+    _setPreviewAudible(_previewPlayer.read(report) == StreamSound.audible);
+  }
+
+  void _setPreviewAudible(bool audible) {
+    if (audible == _previewAudible) return;
+    _previewAudible = audible;
+    if (audible) {
+      _tabSound.soundStarted(this, _quiet);
+    } else if (_sound != StreamSound.audible &&
+        _playerProvider != BroadcastVideoProvider.kick) {
+      _tabSound.soundStopped(this);
+    }
+  }
+
+  void _closePreview() {
+    final controller = _preview;
+    if (controller == null) return;
     _preview = null;
+    _setPreviewAudible(false);
+    _previewPlayer = StreamSoundReader();
     releaseBrowserBroadcastVideo(controller);
     final platform = controller.platform;
     if (platform is WindowsWebViewController) {
@@ -427,8 +468,19 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     } else if (!kIsWeb) {
       _ignoreWebViewFailure(controller.loadRequest(Uri.parse('about:blank')));
     }
-    final playback = _previewPlayback;
-    _previewPlayback = null;
+  }
+
+  /// The pointer left the preview, or its stream was picked.
+  void _leavePreview(WebViewController controller) {
+    if (controller != _preview) return;
+    _closePreview();
+    if (_previewPlayback != null) _previewEnd = Timer(_previewGap, _endPreview);
+  }
+
+  /// The main player goes on at once, unless [restore] is false.
+  void _endPreview({bool restore = true}) {
+    _closePreview();
+    final playback = _takePreviewPlayback();
     if (playback == null) return;
     if (playback.provider == BroadcastVideoProvider.kick) {
       _quietNativeKick(false);
@@ -439,6 +491,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         playback.provider == _playerProvider) {
       _send(playback.leave(restoreSound: !_anotherStreamStarted));
     }
+  }
+
+  StreamPreviewPlayback? _takePreviewPlayback() {
+    _previewEnd?.cancel();
+    _previewEnd = null;
+    final playback = _previewPlayback;
+    _previewPlayback = null;
+    return playback;
   }
 
   // Native players keep the site's real embedding origin. First load the
@@ -452,6 +512,15 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   ) async {
     await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
     if (_preview != controller) return;
+    await controller.addJavaScriptChannel(
+      _soundChannel,
+      onMessageReceived: (message) {
+        if (jsonDecode(message.message) case final Map<String, dynamic> report) {
+          _onPreviewReport(controller, report);
+        }
+      },
+    );
+    if (_preview != controller) return;
     await controller.setNavigationDelegate(
       NavigationDelegate(
         onNavigationRequest: _playerNavigation,
@@ -460,15 +529,58 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
           _ignoreWebViewFailure(
             controller.runJavaScript('''
 (() => {
-  const frame = document.querySelector('iframe');
-  if (!frame || frame.dataset.preview) return;
-  frame.dataset.preview = 'true';
-  const url = new URL(frame.src);
+  const original = document.querySelector('iframe');
+  if (!original || original.dataset.preview) return;
   const youtube = ${stream.provider == BroadcastVideoProvider.youtube};
+  // A frame of its own. The page knows only the one it was made with: it can
+  // neither turn the preview's sound on, as the viewer last had it, nor
+  // remember what is done to it.
+  const frame = original.cloneNode();
+  frame.removeAttribute('id');
+  frame.dataset.preview = 'true';
+  const url = new URL(original.src);
   url.searchParams.set('autoplay', youtube ? '1' : 'true');
   url.searchParams.set(youtube ? 'mute' : 'muted',
     youtube ? '${sound ? 0 : 1}' : '${!sound}');
   frame.src = url.toString();
+  // YouTube's volume slider needs this width (EmbedVideoAudio on the site).
+  const fit = () => {
+    const narrow = youtube && innerWidth > 0 && innerWidth < 640
+      && matchMedia('(hover: hover) and (pointer: fine)').matches;
+    const scale = narrow ? innerWidth / 640 : 1;
+    frame.style.width = frame.style.height = 100 / scale + '%';
+    frame.style.transformOrigin = '0 0';
+    frame.style.transform = narrow ? 'scale(' + scale + ')' : 'translateZ(0)';
+  };
+  fit();
+  addEventListener('resize', fit);
+  let last = '';
+  addEventListener('message', (event) => {
+    if (event.source !== frame.contentWindow) return;
+    let data = event.data;
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch { return; }
+    }
+    const state = data && (data.eventName === 'UPDATE_STATE' ? data.params : data.info);
+    if (!state || typeof state !== 'object') return;
+    const report = JSON.stringify({
+      playback: state.playback,
+      playerState: state.playerState,
+      muted: state.muted,
+      volume: state.volume,
+    });
+    if (report === '{}' || report === last) return;
+    last = report;
+    $_soundChannel.postMessage(report);
+  });
+  original.replaceWith(frame);
+  // YouTube reports only to a page that says it listens.
+  let asked = 0;
+  const asking = youtube && setInterval(() => {
+    if (last || ++asked > 120) return clearInterval(asking);
+    frame.contentWindow.postMessage(
+      '{"event":"listening","id":"preview","channel":"widget"}', '*');
+  }, 250);
 })();
 '''),
           );
@@ -509,7 +621,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
 
   void _onReport(Map<Object?, Object?> report) {
     // Temporary mute / pause reports must not become the saved tab state.
-    if (_preview != null) {
+    if (_previewing) {
       if (report['muted'] == false &&
           _playerProvider != null &&
           (_previewPlayback?.audible == true ||
@@ -523,6 +635,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       return;
     }
     final sound = _player.read(report);
+    if (_owesSound && sound != null) {
+      _owesSound = false;
+      if (sound == StreamSound.muted) {
+        _send(
+          streamMuteCommands(_playerProvider!, muted: false, turnedDown: false),
+        );
+      }
+    }
     if (_quietUntil case final until? when _player.muted == false) {
       _quietUntil = null;
       if (_playerProvider case final provider?
@@ -556,6 +676,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
             ? DateTime.now().add(const Duration(seconds: 15))
             : null;
     final previous = _playerProvider;
+    _owesSound = false;
     _player = StreamSoundReader();
     _playerProvider = provider;
     _onSound(null);
@@ -571,7 +692,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   /// Another stream started with sound.
   void _quiet() {
     _anotherStreamStarted = true;
-    if (_preview case final preview?) _endPreview(preview);
+    _endPreview();
     final provider = _playerProvider;
     if (!mounted || provider == null) return;
     if (provider == BroadcastVideoProvider.kick) {
@@ -626,6 +747,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     });
   }
 
+  late DesktopTabsNotifier _tabs;
+  bool get _tabIsOpen =>
+      _tabId == null || _tabs.currentState.tabs.any((tab) => tab.id == _tabId);
+
   /// True when another page took this one's place. False for a tab the viewer
   /// picked themselves: there the stream plays on, and the speaker on its tab
   /// says so.
@@ -671,7 +796,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   void _toggleSound() {
-    if (_preview case final preview?) _endPreview(preview);
+    _endPreview();
     final sound = _sound;
     final provider = _playerProvider;
     if (sound == null || provider == null) return;
@@ -697,6 +822,13 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         forAnotherStream: forAnotherStream,
       );
     }
+    if (forAnotherStream) {
+      _ignoreWebViewFailure(
+        controller.runJavaScript(
+          'window.__chesseverQuiet = window.__chesseverQuiet || 1;',
+        ),
+      );
+    }
     for (final command in commands) {
       final message = jsonEncode(
         _playerProvider == BroadcastVideoProvider.youtube
@@ -710,19 +842,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         ),
       );
     }
-    if (forAnotherStream) {
-      // The embed page takes the mute for the viewer turning sound off.
-      _ignoreWebViewFailure(
-        controller.runJavaScript(
-          'setTimeout(() => '
-          'localStorage.setItem("ce-video-sound.v1", "on"), 1000);',
-        ),
-      );
-    }
   }
 
   void _releasePlayer(WebViewController controller) {
-    if (_preview case final preview?) _endPreview(preview, restore: false);
+    _endPreview(restore: false);
     releaseBrowserBroadcastVideo(controller);
     _newPlayer(null);
   }
@@ -732,10 +855,21 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   /// Runs in the site's own embed page, which the providers report to, and
   /// passes on what the tab's speaker icon needs. It goes in while the page
   /// still loads, because YouTube gives its full state only once.
+  ///
+  /// The page remembers sound that is turned off as the viewer's wish for all
+  /// streams. When the app did it for another stream (`__chesseverQuiet`: 1
+  /// asked, 2 done), that wish stays as it is until there is sound again.
   static const _soundScript = '''
 (() => {
   if (window.__chesseverStreamSound) return;
   window.__chesseverStreamSound = true;
+  for (const name of ['removeItem', 'setItem']) {
+    const own = Storage.prototype[name];
+    Storage.prototype[name] = function (key, value) {
+      if (key === 'ce-video-sound.v1' && value !== 'on' && window.__chesseverQuiet) return;
+      return own.apply(this, arguments);
+    };
+  }
   let last = '';
   addEventListener('message', (event) => {
     const frame = document.querySelector('iframe');
@@ -746,6 +880,11 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     }
     const state = data && (data.eventName === 'UPDATE_STATE' ? data.params : data.info);
     if (!state || typeof state !== 'object') return;
+    if (window.__chesseverQuiet && state.muted === true) {
+      window.__chesseverQuiet = 2;
+    } else if (window.__chesseverQuiet === 2 && state.muted === false) {
+      window.__chesseverQuiet = 0;
+    }
     const report = JSON.stringify({
       playback: state.playback,
       playerState: state.playerState,
@@ -801,7 +940,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     super.didUpdateWidget(oldWidget);
     _decideOpening();
     if (oldWidget.active && !widget.active) {
-      if (_preview case final preview?) _endPreview(preview);
+      _endPreview();
       _rememberLeft();
       if (_leftForAnotherPage) {
         _cancelStopGrace();
@@ -877,6 +1016,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     _tabId = DesktopTabScope.maybeOf(context);
     _streamsLeft = ref.read(streamsLeftProvider);
     _tabSound = ref.read(tabStreamSoundProvider.notifier);
+    _tabs = ref.read(desktopTabsProvider.notifier);
     if (leftTab != null && leftTab != _tabId) _moveSoundFrom(leftTab);
     // The overview starts with the stream closed, except on the way back to
     // one that was open.
@@ -1046,7 +1186,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   /// a retry instead of crashing.
   Future<void> _loadEmbed(Uri url, BroadcastVideoStream? stream) async {
     try {
-      if (_preview case final preview?) _endPreview(preview);
+      _closePreview();
+      final held = _takePreviewPlayback();
       final controller = _ensureController();
       var left = _streamsLeft.remove(_leftKey);
       if (left?.streamId != stream?.id) left = null;
@@ -1087,6 +1228,13 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         _player.nextStream();
         _onSound(null);
         _playerShown();
+        // Quiet for the preview, it takes its sound to the new stream.
+        if (held != null && held.audible && !_anotherStreamStarted) {
+          _owesSound = true;
+          _send(
+            streamMuteCommands(held.provider, muted: false, turnedDown: false),
+          );
+        }
         return;
       }
       _showLoading(stream?.label);
@@ -1096,6 +1244,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       }
       _releasePlayer(controller);
       _newPlayer(stream?.provider, quiet: quiet);
+      if (held?.provider == BroadcastVideoProvider.kick) {
+        // The webview was silenced, not the player: lift that without a word
+        // from the old stream.
+        await controller
+            .runJavaScript('document.querySelector("iframe")?.remove();')
+            .catchError((Object _) {});
+        _quietNativeKick(false);
+      }
       await controller.loadRequest(
         url.queryParameters.containsKey('autoplay')
             ? url.replace(
@@ -1398,9 +1554,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
 
   @override
   void dispose() {
-    if (_preview case final preview?) _endPreview(preview, restore: false);
-    // A page of the same tab took its place, or the tab closed.
-    if (widget.active) _rememberLeft();
+    _endPreview(restore: false);
+    // A page of the same tab took its place. A closed tab has nothing to go
+    // back to.
+    if (widget.active && _tabIsOpen) _rememberLeft();
     openMenusOverVideo.removeListener(_onMenusOverVideo);
     widget.toolbarHost?._release(_shownToolbar);
     _continueTimer?.cancel();
@@ -1432,7 +1589,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   void _selectStream(BroadcastVideoStream stream) {
-    if (_preview case final preview?) _endPreview(preview);
+    // The old stream stays quiet until the new one takes its place.
+    if (_preview case final preview?) _leavePreview(preview);
     _streamsLeft.remove(_leftKey);
     if (widget.watch case final watch?) {
       _setVisible(true);
@@ -1669,7 +1827,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     final windowVisible = ref.watch(liveGameStreamingLifecycleProvider);
     if (windowVisible != _windowVisible) {
       _windowVisible = windowVisible;
-      if (!windowVisible && _preview != null) _endPreview(_preview!);
+      if (!windowVisible) _endPreview();
       // The browser tab or window itself was left, not the page in it.
       if (widget.active) {
         windowVisible ? _continueKeptPlayer() : _rememberLeft();
@@ -2047,13 +2205,13 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
             !widget.surfaceSelected) {
           return null;
         }
-        final page = _embedPage(stream, source, play: false);
+        final page = _embedPage(stream, source, play: false, preview: true);
         if (page == null && !kIsWeb) return null;
         return _PreviewPlayer(
           key: ValueKey((this, page, stream.sourceId)),
           provider: stream.provider,
           start: () => _startPreview(stream, page, onFrameHover),
-          stop: _endPreview,
+          stop: _leavePreview,
         );
       },
       streams: streams,
@@ -2154,6 +2312,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     BroadcastVideoStream? stream,
     BroadcastVideoSourceRef? source, {
     required bool play,
+    bool preview = false,
   }) =>
       stream?.isAnalysis == true
           ? _analysisEmbedPage(stream!)
@@ -2164,6 +2323,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
             scopeId: source.id,
             streamId: stream.id,
             play: play,
+            preview: preview,
           );
 
   /// The player lives here for the whole life of the panel State: one

@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/services/stream_sound.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -70,5 +71,17 @@ class DesktopTabScope extends InheritedWidget {
 typedef StreamLeft = ({String streamId, bool playing, bool? muted});
 
 /// The streams left behind, by tab and event. Read when a player loads, so
-/// nothing rebuilds for it.
-final streamsLeftProvider = Provider<Map<String, StreamLeft>>((ref) => {});
+/// nothing rebuilds for it. A closed tab leaves none: one that was playing
+/// would hold back the website's own updates (web_auto_update_browser.dart).
+final streamsLeftProvider = Provider<Map<String, StreamLeft>>((ref) {
+  final left = <String, StreamLeft>{};
+  ref.listen(desktopTabsProvider, (before, now) {
+    if (before == null || before.tabs.length <= now.tabs.length) return;
+    final open = {for (final tab in now.tabs) tab.id};
+    for (final tab in before.tabs) {
+      if (open.contains(tab.id)) continue;
+      left.removeWhere((key, _) => key.startsWith('${tab.id}|'));
+    }
+  });
+  return left;
+});

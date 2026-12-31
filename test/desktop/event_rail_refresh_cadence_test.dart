@@ -1,6 +1,7 @@
 import 'package:chessever/desktop/state/event_rail_games.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
+import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -60,6 +61,32 @@ void main() {
       );
       expect(eventRailHasLiveActivity(state, now: now), isTrue);
     }
+  });
+
+  test('the shared reading tells what a refresh of a round would find', () {
+    LiveGameUpdate row(String id, String status, {bool begun = true}) =>
+        LiveGameUpdate(
+          gameId: id,
+          status: status,
+          fen: 'any',
+          lastMoveTime: begun ? '2026-12-07T15:00:00Z' : null,
+        );
+    Set<String>? news(List<LiveGameUpdate> rows) =>
+        eventRailRoundNews({for (final row in rows) row.gameId: row});
+    final before = news([row('a', '*'), row('b', '*', begun: false)]);
+    expect(news([row('b', '*', begun: false), row('a', '*')]), before);
+    for (final changed in [
+      [row('a', '1-0'), row('b', '*')],
+      [row('a', '*'), row('b', '*')],
+      [row('a', '*'), row('b', '*', begun: false), row('c', '*')],
+      [row('a', '*')],
+    ]) {
+      expect(news(changed), isNot(before));
+    }
+    // Before and after play, and without a reading, the rail asks itself.
+    expect(news([row('a', '1-0')]), isNull);
+    expect(news([row('a', '*', begun: false)]), isNull);
+    expect(eventRailRoundNews(null), isNull);
   });
 
   test('a decided rail with no round near its start polls quietly', () {

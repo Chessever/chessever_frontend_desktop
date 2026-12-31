@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
+import 'package:chessever/desktop/desktop_app.dart'
+    show desktopRootNavigatorKey;
+import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/web/web_file_system.dart';
 
 /// Tells the visitor when this tab is not saving local databases, which the
@@ -14,13 +18,31 @@ void watchWebFileStorage() {
   final fs = WebFileSystem.instance;
   _show(fs.storage);
   fs.onStorageChanged = _show;
+  fs.onGamesNotSaved = () => Timer.run(_tellGamesNotSaved);
+}
+
+/// The reader is at work in the app when this happens, so it is one of the
+/// app's own toasts.
+void _tellGamesNotSaved() {
+  final context = desktopRootNavigatorKey.currentContext;
+  if (context == null) {
+    Timer(const Duration(seconds: 1), _tellGamesNotSaved);
+    return;
+  }
+  showDesktopToast(
+    context,
+    'ChessEver is open in another tab, and only that tab saves local '
+    'databases. What you change here is lost when you close this tab.',
+    error: true,
+    duration: const Duration(seconds: 15),
+  );
 }
 
 const String _elementId = 'storage-notice';
 
 String? _messageFor(WebFileStorage storage) => switch (storage) {
-  // A second tab keeps its changes in memory (see WebFileSystem.mount);
-  // that is expected, not something to interrupt the visitor about.
+  // A second tab keeps its changes in memory (see WebFileSystem.mount). Its
+  // reader hears of it with the first local PGN they change.
   WebFileStorage.saved || WebFileStorage.otherTab => null,
   WebFileStorage.unavailable =>
     'This browser window does not keep site data (a private window, '

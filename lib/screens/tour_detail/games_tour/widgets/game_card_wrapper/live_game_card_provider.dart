@@ -322,7 +322,7 @@ GamesTourModel? _watchMergedLiveGame({
   late final GamesTourModel displayedGame;
   if (canUseWholeRow) {
     displayedGame = mergedGame;
-  } else if (ref.read(liveRoundRowsProvider).covers(params.gameId)) {
+  } else if (ref.read(liveRoundRowsProvider).showsPosition(params.gameId)) {
     // Only a late row of the feed: what the database has is on the card
     // already ([withLiveRoundRow]), so there is nothing to ask.
     displayedGame = baseGame;
@@ -1087,8 +1087,21 @@ GamesTourModel withLiveRoundRow(
 GamesTourModel mergeLiveRoundRow(GamesTourModel live, LiveRoundRow roundRow) {
   final row = roundRow.row;
   final fen = row.fen;
-  if (!isValidGameFen(fen)) return live;
   final status = _parseGameStatus(row.status, live.gameStatus);
+  if (!isValidGameFen(fen)) {
+    final cleared = roundRow.clearedAfter;
+    // The feed may know the first move after that already.
+    if (cleared == null || (live.lastMoveTime?.isAfter(cleared) ?? false)) {
+      return live;
+    }
+    return live.copyWith(
+      clearFen: true,
+      clearPgn: true,
+      clearLastMove: true,
+      clearLastMoveTime: true,
+      gameStatus: status,
+    );
+  }
   final movedAt = DateTime.tryParse(row.lastMoveTime ?? '');
   final shownFen = resolveFreshestGameFen(
     fen: live.fen,

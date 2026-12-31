@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -304,6 +305,7 @@ DesktopAccessContext? desktopGameEventAccessWithoutLookup(
   DesktopAccessContext access,
   GamesTourModel? game, {
   DateTime? now,
+  bool isWebApp = kIsWeb,
 }) {
   if (access.ownershipCovers || game == null) return access;
   final eventSource =
@@ -324,10 +326,24 @@ DesktopAccessContext? desktopGameEventAccessWithoutLookup(
         DesktopDiscoveryOrigin.gamebase,
         DesktopDiscoveryOrigin.twic,
       }.contains(access.origin);
-  if (!eventSource && !access.isCollectionContent) return access;
+  // On the website a game found in Favorites is judged like one found in its
+  // event: free while the event is on, Premium once it is past. The desktop
+  // app never gated Favorites.
+  final fromFavorites =
+      isWebApp &&
+      game.source == GameSource.supabase &&
+      access.origin == DesktopDiscoveryOrigin.favorites &&
+      access.feature == DesktopFeature.broadcast;
+  if (!eventSource && !fromFavorites && !access.isCollectionContent) {
+    return access;
+  }
 
   final at = now ?? DateTime.now();
-  if (desktopGameIsLiveNow(game, now: at)) return access;
+  if (desktopGameIsLiveNow(game, now: at)) {
+    return fromFavorites
+        ? desktopGameEventAccessContext(access, past: false)
+        : access;
+  }
   if (const {
         DesktopAction.view,
         DesktopAction.openContent,
@@ -344,9 +360,14 @@ Future<DesktopAccessContext> resolveDesktopGameEventAccess(
   required GamesTourModel game,
   required DesktopAccessContext access,
   String? eventBroadcastId,
+  bool isWebApp = kIsWeb,
 }) async {
   if (!container.read(desktopPastEventAccessEnabledProvider)) return access;
-  final immediate = desktopGameEventAccessWithoutLookup(access, game);
+  final immediate = desktopGameEventAccessWithoutLookup(
+    access,
+    game,
+    isWebApp: isWebApp,
+  );
   if (immediate != null) return immediate;
   final subscription = container.listen(
     desktopGameIsPastProvider(desktopGameEventKey(game, access)).future,
@@ -517,6 +538,8 @@ DesktopAccessContext desktopGameEventAccessContext(
   DesktopAccessContext access, {
   required bool past,
 }) {
+  // A past game keeps where it was found, and with it Favorites' own offer.
+  if (past && access.origin == DesktopDiscoveryOrigin.favorites) return access;
   return access.copyWith(
     feature:
         past

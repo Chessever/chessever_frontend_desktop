@@ -155,7 +155,7 @@ DesktopPaywallCopy _unavailableCopy(
 /// Prefer that origin to the current surface when naming the games.
 String _sourceTitle(DesktopAccessContext context) {
   final games = switch (context.origin) {
-    DesktopDiscoveryOrigin.favorites => 'games from Favorites',
+    DesktopDiscoveryOrigin.favorites => 'past games from Favorites',
     DesktopDiscoveryOrigin.miniatures => 'Miniatures',
     DesktopDiscoveryOrigin.countrymen => 'Countrymen games',
     DesktopDiscoveryOrigin.smartCollection => 'games in smart collections',
@@ -163,7 +163,7 @@ String _sourceTitle(DesktopAccessContext context) {
     DesktopDiscoveryOrigin.twic ||
     DesktopDiscoveryOrigin.gamebase => 'ChessEver games',
     _ => switch (context.feature) {
-      DesktopFeature.favorites => 'games from Favorites',
+      DesktopFeature.favorites => 'past games from Favorites',
       DesktopFeature.miniatures => 'Miniatures',
       DesktopFeature.countrymen => 'Countrymen games',
       DesktopFeature.smartCollection => 'games in smart collections',
