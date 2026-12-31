@@ -20,6 +20,10 @@ import 'package:chessever/desktop/events/phone_catalog_header.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_layout.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/shell/compact_web_chrome.dart'
+    show phoneHasAccountProvider;
+import 'package:chessever/desktop/shell/phone_web_home.dart'
+    show PhoneWorkspaceColumn, PhoneWorkspaceDock;
 import 'support/phone_screenshots.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
@@ -2164,24 +2168,51 @@ void main() {
       const back = ValueKey('event-back');
       final list = ScrollController();
       addTearDown(list.dispose);
+      const tabs = DesktopTabsState(
+        tabs: [
+          DesktopTab(id: 'event', kind: TabKind.eventDetail, title: 'Event'),
+        ],
+        activeId: 'event',
+      );
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: PhoneEventLayout(
-              header: GestureDetector(
-                key: back,
-                behavior: HitTestBehavior.opaque,
-                onTap: () {},
-                child: const SizedBox(height: 90),
-              ),
-              body: ListView(
-                controller: list,
-                children: const [SizedBox(height: 4000)],
+        ProviderScope(
+          overrides: [phoneHasAccountProvider.overrideWithValue(false)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: PhoneWorkspaceColumn(
+                tabs: tabs,
+                compact: true,
+                keyboardVisible: false,
+                children: [
+                  Expanded(
+                    child: PhoneEventLayout(
+                      header: GestureDetector(
+                        key: back,
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {},
+                        child: const SizedBox(height: 90),
+                      ),
+                      body: ListView(
+                        controller: list,
+                        children: const [SizedBox(height: 4000)],
+                      ),
+                    ),
+                  ),
+                  PhoneWorkspaceDock(
+                    tabs: tabs,
+                    onSearch: () {},
+                    onEvents: () {},
+                    onProfile: () {},
+                    onBotvinnik: () {},
+                  ),
+                ],
               ),
             ),
           ),
         ),
       );
+      final home = find.byKey(const ValueKey('phone-dock-Home')).hitTestable();
+      expect(home, findsOneWidget);
       final button = find.byKey(back).hitTestable();
       expect(button, findsOneWidget);
       final touch = await tester.startGesture(
@@ -2199,10 +2230,13 @@ void main() {
       await move(-350, 100);
       await tester.pumpAndSettle();
       expect(button, findsNothing);
+      expect(home, findsNothing);
       await move(40, 600);
       await move(40, 900);
       await tester.pumpAndSettle();
       expect(button, findsNothing);
+      // Home brings the dock back even on a slow reverse scroll.
+      expect(home, findsOneWidget);
       await move(40, 930);
       await move(40, 960);
       await tester.pumpAndSettle();
@@ -2214,6 +2248,7 @@ void main() {
       list.jumpTo(0);
       await tester.pumpAndSettle();
       expect(button, findsOneWidget);
+      expect(home, findsOneWidget);
 
       // Narrow browser windows can also receive wheel or trackpad input.
       list.position.pointerScroll(300);
