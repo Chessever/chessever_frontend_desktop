@@ -517,6 +517,36 @@ void main() {
     );
   });
 
+  test('an event is not over while its last round is late', () {
+    // Athens Open 2026: Home said "Completed", Events "Round 9 · starting
+    // soon". The planned end of an event is the start of its last round.
+    final now = DateTime.utc(2026, 12, 31, 14);
+    bool counts(TourEventCategory category, Duration sinceEnd) =>
+        canHaveNextRound(
+          GroupEventCardModel(
+            id: 'athens',
+            title: 'Athens Open',
+            dates: '',
+            maxAvgElo: 0,
+            timeUntilStart: '',
+            tourEventCategory: category,
+            timeControl: '',
+            startDate: now.subtract(const Duration(days: 6)),
+            endDate: now.subtract(sinceEnd),
+          ),
+          now,
+        );
+    const completed = TourEventCategory.completed;
+    expect(counts(completed, const Duration(minutes: 30)), isTrue);
+    expect(counts(completed, const Duration(hours: 7)), isFalse);
+    // A season with a planned end far ahead, in Past.
+    expect(counts(completed, const Duration(days: -30)), isFalse);
+    expect(
+      counts(TourEventCategory.live, const Duration(minutes: 30)),
+      isFalse,
+    );
+  });
+
   test('round buckets use local midnight and include the entire next day', () {
     final now = DateTime(2026, 12, 31, 22);
     EventCardData event(String title, DateTime? next, {bool live = false}) =>

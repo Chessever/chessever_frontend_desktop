@@ -3302,7 +3302,10 @@ class _CompactEventCardBody extends ConsumerWidget {
             ? switch (event.tourEventCategory) {
               TourEventCategory.live => null,
               TourEventCategory.upcoming => 'Upcoming',
-              TourEventCategory.completed => 'Completed',
+              TourEventCategory.completed =>
+                watchCardNextRound(context, ref, event) == null
+                    ? 'Completed'
+                    : null,
               TourEventCategory.ongoing => null,
             }
             : null;
@@ -3410,6 +3413,13 @@ class _EventCardStatus extends ConsumerWidget {
         child: LiveIndicator.label(),
       );
     }
+    if (watchCardNextRound(context, ref, event) != null) {
+      // "Round 7 · starts in 16h 50m", in the accent.
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: DesktopEventCountdownLine(event: event),
+      );
+    }
     switch (event.tourEventCategory) {
       case TourEventCategory.live:
         return const SizedBox.shrink();
@@ -3424,19 +3434,6 @@ class _EventCardStatus extends ConsumerWidget {
         );
       case TourEventCategory.ongoing:
       case TourEventCategory.upcoming:
-        final presentation = SignedOutEventsPresentationScope.maybeOf(context);
-        final nextRound =
-            presentation != null
-                ? presentation.data?.nextRounds[event.id]
-                : ref.watch(eventNextRoundProvider(event.id)).valueOrNull;
-        final now = presentation?.data?.capturedAt ?? DateTime.now();
-        if (nextRound != null && nextRound.isNextAt(now)) {
-          // "Round 7 · starts in 16h 50m", in the accent.
-          return Align(
-            alignment: Alignment.centerLeft,
-            child: DesktopEventCountdownLine(event: event),
-          );
-        }
         return Text(
           event.tourEventCategory == TourEventCategory.upcoming
               ? 'Upcoming'

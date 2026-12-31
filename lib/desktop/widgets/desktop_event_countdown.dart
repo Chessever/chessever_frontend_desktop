@@ -7,6 +7,36 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/widgets/event_card/event_next_round_provider.dart';
 
+/// Whether [event] can still have a next round at [now]. Its planned end is the
+/// start of its last round, so an event just past it is not over while that
+/// round is late.
+@visibleForTesting
+bool canHaveNextRound(GroupEventCardModel event, DateTime now) {
+  if (event.eventSource != EventSource.lichessBroadcast) return false;
+  final end = event.endDate;
+  return switch (event.tourEventCategory) {
+    TourEventCategory.ongoing || TourEventCategory.upcoming => true,
+    TourEventCategory.completed => end != null && isLateStart(end, now),
+    TourEventCategory.live => false,
+  };
+}
+
+/// The round an event card counts down to, if it has one now.
+NextRoundInfo? watchCardNextRound(
+  BuildContext context,
+  WidgetRef ref,
+  GroupEventCardModel event,
+) {
+  final presentation = SignedOutEventsPresentationScope.maybeOf(context);
+  final now = presentation?.data?.capturedAt ?? DateTime.now();
+  if (!canHaveNextRound(event, now)) return null;
+  final next =
+      presentation != null
+          ? presentation.data?.nextRounds[event.id]
+          : ref.watch(eventNextRoundProvider(event.id)).valueOrNull;
+  return next != null && next.isNextAt(now) ? next : null;
+}
+
 class DesktopEventCountdownLine extends ConsumerWidget {
   const DesktopEventCountdownLine({
     required this.event,
@@ -22,22 +52,11 @@ class DesktopEventCountdownLine extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (event.eventSource != EventSource.lichessBroadcast ||
-        event.tourEventCategory == TourEventCategory.completed ||
-        event.tourEventCategory == TourEventCategory.live) {
-      return const SizedBox.shrink();
-    }
-
-    final presentation = SignedOutEventsPresentationScope.maybeOf(context);
-    final nextRound =
-        presentation != null
-            ? presentation.data?.nextRounds[event.id]
-            : ref.watch(eventNextRoundProvider(event.id)).valueOrNull;
+    final nextRound = watchCardNextRound(context, ref, event);
     if (nextRound == null) return const SizedBox.shrink();
 
+    final presentation = SignedOutEventsPresentationScope.maybeOf(context);
     final now = presentation?.data?.capturedAt ?? DateTime.now();
-    if (!nextRound.isNextAt(now)) return const SizedBox.shrink();
-
     final ticking =
         presentation == null && TickerMode.valuesOf(context).enabled;
     // Ticking lines read the app's one 1 Hz clock (the live game clocks use it
