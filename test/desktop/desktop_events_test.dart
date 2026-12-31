@@ -48,6 +48,8 @@ import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart'
+    show SectionPicks, sectionPicksProvider;
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
@@ -921,6 +923,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
           desktopEventsReaderProvider.overrideWithValue(
             DesktopEventsReader(MockClient((_) => catalog.future)),
           ),
@@ -1131,6 +1134,7 @@ void main() {
     }
     final container = ProviderContainer(
       overrides: [
+        sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
         if (directory) favoriteEventsProvider.overrideWith(_Stars.new),
         desktopEventsReaderProvider.overrideWithValue(
           DesktopEventsReader(
@@ -1823,7 +1827,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     }
     expect(shimmer, findsNothing);
-    expect(find.text('About'), findsOneWidget);
+    expect(find.text('About').hitTestable(), findsOneWidget);
     expect(find.text('News'), findsNothing);
     expect(tester.element(gamesPane), same(mountedGames));
     expect(board.hitTestable(), findsOneWidget);
@@ -2208,6 +2212,23 @@ void main() {
         finder.hitTestable().evaluate().isNotEmpty;
 
     await show(playing: false);
+    await tester.pumpAndSettle();
+    final header =
+        CollapsingHeaderController.maybeOf(
+          tester.element(find.byType(CollapsingHeaderSpacer)),
+        )!;
+    // Passing the old fold threshold without a stream keeps the pickers
+    // available until the list has scrolled the whole header away.
+    list.jumpTo(40);
+    await tester.pumpAndSettle();
+    expect(header.collapsed, isFalse);
+    list.jumpTo(300);
+    await tester.pumpAndSettle();
+    expect(header.collapsed, isTrue);
+    list.jumpTo(40);
+    await tester.pumpAndSettle();
+    expect(header.collapsed, isFalse);
+    list.jumpTo(0);
     await show(playing: true);
     await tester.pumpAndSettle();
     expect(onScreen(find.text('Game 0')), isTrue);

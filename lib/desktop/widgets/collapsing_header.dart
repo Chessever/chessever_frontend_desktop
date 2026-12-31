@@ -9,7 +9,8 @@ import 'package:flutter/widgets.dart';
 /// Home's scroll-collapse, shared by every page with a large header above a
 /// scrolling body (Home v3, "the Discovery grid folds into the toolbar").
 ///
-/// What makes Home feel right, and what this keeps exactly:
+/// A list starting with [CollapsingHeaderSpacer] moves the header with its
+/// content, pixel for pixel. Other lists keep Home's original behavior:
 ///
 ///  * A threshold, not a scroll-linked tween. The header folds once the list
 ///    has moved [CollapsingHeaderPolicy.foldAfter] pixels and unfolds when it
@@ -192,9 +193,7 @@ class CollapsingHeaderAside {
 
   final Widget child;
 
-  /// Whether the page makes room for it. While open, a list that starts with
-  /// a [CollapsingHeaderSpacer] scrolls the header away with its own content
-  /// instead of folding it at once.
+  /// Whether the page makes room for it.
   final bool open;
 
   /// Its width on a page this wide.
@@ -571,7 +570,7 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
   bool _peeked = false;
 
   /// The header leaves with the list's own content, pixel for pixel.
-  bool get _linked => (widget.aside?.open ?? false) && _room.hasList;
+  bool get _linked => _room.hasList;
 
   bool _wasLinked = false;
 
@@ -616,8 +615,9 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
   /// header, a field in the list) closes the peek, as a click there does.
   /// Focus merely leaving it (dropped, or parked on an ancestor) does not.
   void _headerFocusChanged() {
-    if (_headerFocus.hasFocus ||
-        _controller.phase != CollapsingHeaderPhase.peeking) {
+    if (_headerFocus.hasFocus) return;
+    if (_controller.phase != CollapsingHeaderPhase.peeking) {
+      if (_linked) _relink();
       return;
     }
     final focused = FocusManager.instance.primaryFocus?.context;
@@ -839,9 +839,9 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
     final room = _foldRoom;
     final pixels = metrics.pixels - metrics.minScrollExtent;
     final open = room <= 0 ? 1.0 : (1 - pixels / room).clamp(0.0, 1.0);
-    if (_controller.phase == CollapsingHeaderPhase.peeking) {
-      if (!scrolled || (pixels > 0 && _headerFocus.hasFocus)) return;
-    }
+    // Keep a focused search visible. Losing focus resumes tracking the list.
+    if (_headerFocus.hasFocus && pixels > 0) return;
+    if (_controller.phase == CollapsingHeaderPhase.peeking && !scrolled) return;
     _scrolledOpen = open;
     final phase =
         open <= 0
@@ -982,9 +982,7 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
     // work, and finders and semantics see one copy of its tabs.
     // A list that scrolls the header away needs the bar's height beforehand.
     final barMounted =
-        (aside?.open ?? false) ||
-        phase != CollapsingHeaderPhase.expanded ||
-        _open.value < 1;
+        linked || phase != CollapsingHeaderPhase.expanded || _open.value < 1;
     final bar = barMounted ? widget.collapsedBar : null;
     Widget header = Focus(
       focusNode: _headerFocus,
@@ -1355,11 +1353,11 @@ class _RenderCollapsingHeader extends RenderBox
     _headerHeight = _header.size.height;
     final t = _t;
     final aside = _asideConfig;
-    final open = aside?.open ?? false;
+    final fillsViewport = (aside?.open ?? false) || _room.inLayout;
     if (_viewport case final viewport?) {
       size = Size(
         width,
-        !open && _docked && t >= 1
+        !fillsViewport && _docked && t >= 1
             ? math.max(viewport, _headerHeight + _minBodyHeight)
             : viewport,
       );
@@ -1368,7 +1366,7 @@ class _RenderCollapsingHeader extends RenderBox
     if (_barHeight > 0) _lastBarHeight = _barHeight;
     _shown =
         _barHeight + (math.max(_headerHeight, _barHeight) - _barHeight) * t;
-    final room = open ? math.max(0.0, _headerHeight - _barHeight) : 0.0;
+    final room = math.max(0.0, _headerHeight - _barHeight);
     if (room != _room.extent) {
       invokeLayoutCallback<BoxConstraints>((_) => _room.update(room));
     }
@@ -1390,9 +1388,9 @@ class _RenderCollapsingHeader extends RenderBox
       _body.layout(BoxConstraints.tight(Size(bodyWidth, _bodyHeight)));
     }
 
-    _linked = open && _room.inLayout;
+    _linked = _room.inLayout;
     layoutBody();
-    if (_linked != (open && _room.inLayout)) {
+    if (_linked != _room.inLayout) {
       // The layout itself brought the list, or took it away.
       _linked = !_linked;
       layoutBody();

@@ -395,8 +395,7 @@ class DesktopEventsPane extends HookConsumerWidget {
         ),
     ];
     // Categories, periods and search fold into one line while the list
-    // scrolls, as Home's Discovery grid folds into its toolbar. A new list
-    // (another period, filter, month or search) opens with them shown.
+    // scrolls. Changing the period, filter, month or search shows them again.
     Widget folding({
       required Widget header,
       required Widget bar,
@@ -1179,6 +1178,7 @@ class _DirectoryResults extends HookConsumerWidget {
             physics: const DesktopScrollPhysics(),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
+              if (!preview) const CollapsingHeaderSpacer(),
               SliverPadding(
                 padding: EdgeInsets.symmetric(horizontal: inset),
                 sliver: SliverMainAxisGroup(
