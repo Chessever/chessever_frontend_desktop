@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_drag_strip.dart';
+import 'package:chessever/desktop/events/phone_event_layout.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
@@ -170,20 +171,45 @@ class FavoritesPane extends HookConsumerWidget {
     // The title row, the tab's search and the player filter strip fold away
     // while the list scrolls (Home's collapse); the bar keeps the title, the
     // tabs, Live first and Filters on Games, and a search button.
+    final compact = isCompactWebLayout(context);
+    final body = Padding(
+      padding: PageGrid.sides(context, bottom: 24),
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 180),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: switch (selectedMode) {
+          FavoritesScreenMode.favorites => _FavoritePlayersListTab(
+            key: const ValueKey('favorite-players'),
+            query: favoritePlayersQuery,
+          ),
+          FavoritesScreenMode.games => const _FavoritesGamesTab(
+            key: ValueKey('games'),
+          ),
+          FavoritesScreenMode.players => const _WorldPlayersTab(
+            key: ValueKey('players'),
+          ),
+        },
+      ),
+    );
     return Container(
       color: context.chessColors.background,
-      child: CollapsingHeaderLayout(
-        resetKey: selectedMode,
-        collapsedBar: _FavoritesCollapsedBar(
-          selectedMode: selectedMode,
-          onModeChanged: selectMode,
-          searchFocus: searchFocus[selectedMode]!,
-          searchHint: _favoritesSearchHint(selectedMode),
-        ),
-        header:
-            isCompactWebLayout(context)
-                ? phoneHeader()
-                : Column(
+      child:
+          compact
+              ? PhoneEventLayout(
+                page: selectedMode,
+                header: phoneHeader(),
+                body: body,
+              )
+              : CollapsingHeaderLayout(
+                resetKey: selectedMode,
+                collapsedBar: _FavoritesCollapsedBar(
+                  selectedMode: selectedMode,
+                  onModeChanged: selectMode,
+                  searchFocus: searchFocus[selectedMode]!,
+                  searchHint: _favoritesSearchHint(selectedMode),
+                ),
+                header: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -209,27 +235,8 @@ class FavoritesPane extends HookConsumerWidget {
                       const _FavoritesPlayerStrip(wide: true),
                   ],
                 ),
-        body: Padding(
-          padding: PageGrid.sides(context, bottom: 24),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            child: switch (selectedMode) {
-              FavoritesScreenMode.favorites => _FavoritePlayersListTab(
-                key: const ValueKey('favorite-players'),
-                query: favoritePlayersQuery,
+                body: body,
               ),
-              FavoritesScreenMode.games => const _FavoritesGamesTab(
-                key: ValueKey('games'),
-              ),
-              FavoritesScreenMode.players => const _WorldPlayersTab(
-                key: ValueKey('players'),
-              ),
-            },
-          ),
-        ),
-      ),
     );
   }
 }

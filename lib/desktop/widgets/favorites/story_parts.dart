@@ -28,7 +28,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
 /// The ground of a player's card. The same player always has the same one,
-/// here and on the phone (`story_face.dart` there).
+/// here and on the phone (`story_face.dart` there); neighbours differ a
+/// little, and the photos bring the color.
 Color storyTone(BuildContext context, int? fideId) {
   const tones = [
     Color(0xFF1C2A33),
@@ -43,7 +44,7 @@ Color storyTone(BuildContext context, int? fideId) {
   final colors = context.chessColors;
   return colors.isLight
       ? Color.alphaBlend(tone.withValues(alpha: .13), colors.panel)
-      : tone;
+      : Color.lerp(tone, const Color(0xFF1A1A1C), .5)!;
 }
 
 /// The ground of a player who is not followed yet.
@@ -200,7 +201,7 @@ bool _hasFlag(String? federation) {
   return value.isNotEmpty && !CountryUtils.isWithoutCountry(value);
 }
 
-/// The flag, then "Magnus **Carlsen**".
+/// The flag, then "Magnus **Carlsen** 2804", the rating where it fits.
 class StoryName extends StatelessWidget {
   const StoryName({
     super.key,
@@ -225,6 +226,10 @@ class StoryName extends StatelessWidget {
         color: muted ? quiet : colors.foreground,
       ),
     );
+    final name = [
+      if (player.first.isNotEmpty) TextSpan(text: '${player.first} '),
+      last,
+    ];
     return Row(
       children: [
         if (_hasFlag(player.federation)) ...[
@@ -238,12 +243,21 @@ class StoryName extends StatelessWidget {
         ],
         Flexible(
           child: _FittingName(
-            whole: TextSpan(
-              children: [
-                if (player.first.isNotEmpty) TextSpan(text: '${player.first} '),
-                last,
-              ],
-            ),
+            whole: [
+              if (player.rating > 0)
+                TextSpan(
+                  children: [
+                    ...name,
+                    TextSpan(
+                      text: '  ${player.rating}',
+                      style: const TextStyle(
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              TextSpan(children: name),
+            ],
             short: last,
             style: style,
           ),
@@ -253,7 +267,7 @@ class StoryName extends StatelessWidget {
   }
 }
 
-/// A name in full, or the surname alone where the full one would be cut.
+/// The first of [whole] that fits, or the surname alone.
 class _FittingName extends StatelessWidget {
   const _FittingName({
     required this.whole,
@@ -261,7 +275,7 @@ class _FittingName extends StatelessWidget {
     required this.style,
   });
 
-  final TextSpan whole;
+  final List<TextSpan> whole;
   final TextSpan short;
   final TextStyle style;
 
@@ -269,17 +283,23 @@ class _FittingName extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final painter = TextPainter(
-        text: TextSpan(
-          style: DefaultTextStyle.of(context).style.merge(style),
-          children: [whole],
-        ),
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
         maxLines: 1,
-      )..layout(maxWidth: box.maxWidth);
-      final cut = painter.didExceedMaxLines;
+      );
+      final base = DefaultTextStyle.of(context).style.merge(style);
+      TextSpan? fits;
+      for (final span in whole) {
+        painter
+          ..text = TextSpan(style: base, children: [span])
+          ..layout(maxWidth: box.maxWidth);
+        if (painter.didExceedMaxLines) continue;
+        fits = span;
+        break;
+      }
       painter.dispose();
-      final text = Text.rich(cut ? short : whole, style: style, maxLines: 1);
+      final cut = fits == null;
+      final text = Text.rich(fits ?? short, style: style, maxLines: 1);
       return cut
           ? FittedBox(
             fit: BoxFit.scaleDown,
@@ -321,7 +341,11 @@ class StoryPhoto extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final plate = _NamePlate(player: player, muted: muted);
-    final url = ref.watch(playerPhotoProvider(player.fideId)).valueOrNull;
+    final found = ref.watch(playerPhotoProvider(player.fideId));
+    // The name stands in for a photo that is not there, not for one that is
+    // still on its way.
+    if (found.isLoading && !found.hasValue) return const SizedBox.expand();
+    final url = found.valueOrNull;
     if (url == null || url.isEmpty) return plate;
     final photo = LayoutBuilder(
       builder: (context, box) {
@@ -335,10 +359,16 @@ class StoryPhoto extends ConsumerWidget {
           fit: BoxFit.cover,
           alignment: Alignment.topCenter,
           imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
+          // Unasked, the photo server sends a large face as a PNG of half a
+          // megabyte; as WebP it is a fifteenth of that.
+          httpHeaders: const {'Accept': 'image/webp,image/*;q=0.8'},
           fadeInDuration: const Duration(milliseconds: 160),
           fadeOutDuration: Duration.zero,
           placeholder: (_, _) => const SizedBox.expand(),
           errorWidget: (_, _, _) => plate,
+          imageBuilder:
+              (context, image) =>
+                  _SharpPhoto(image: image, pixels: pixels, size: box.biggest),
         );
       },
     );
@@ -355,6 +385,89 @@ class StoryPhoto extends ConsumerWidget {
   }
 }
 
+/// A photo as large as its own pixels allow: some players only have an old
+/// thumbnail, which stays small and sharp on the card's ground.
+class _SharpPhoto extends StatefulWidget {
+  const _SharpPhoto({
+    required this.image,
+    required this.pixels,
+    required this.size,
+  });
+
+  final ImageProvider image;
+
+  /// How wide the card shows it, in the screen's own pixels.
+  final int pixels;
+  final Size size;
+
+  @override
+  State<_SharpPhoto> createState() => _SharpPhotoState();
+}
+
+class _SharpPhotoState extends State<_SharpPhoto> {
+  ImageStream? _stream;
+  late final _listener = ImageStreamListener((info, _) {
+    final width = info.image.width;
+    info.dispose();
+    if (width == _width) return;
+    // The image is loaded already, so this can come while the card builds.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _width = width);
+    });
+  }, onError: (_, _) {});
+  int? _width;
+
+  void _listen() {
+    final stream = widget.image.resolve(createLocalImageConfiguration(context));
+    if (stream.key == _stream?.key) return;
+    _stream?.removeListener(_listener);
+    _stream = stream..addListener(_listener);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _listen();
+  }
+
+  @override
+  void didUpdateWidget(_SharpPhoto oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.image != widget.image) _listen();
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = _width;
+    final Size(width: across, height: tall) = widget.size;
+    Widget photo(double width, double height) => Image(
+      image: widget.image,
+      width: width,
+      height: height,
+      fit: BoxFit.cover,
+      alignment: Alignment.topCenter,
+      excludeFromSemantics: true,
+    );
+    if (across < 100 || (width != null && width * 3.4 >= widget.pixels)) {
+      return photo(across, tall);
+    }
+    if (width == null) return const SizedBox.expand();
+    final side = math.min(across, tall) * .62;
+    return Center(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: photo(side, side),
+      ),
+    );
+  }
+}
+
 class _NamePlate extends StatelessWidget {
   const _NamePlate({required this.player, required this.muted});
 
@@ -364,8 +477,7 @@ class _NamePlate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     unawaited(loadPremiumSerif());
-    // The board's and the titles' own colors, as on the phone.
-    const plates = [Color(0xFF6B939F), Color(0xFFE9EDCC), Color(0xFFD1E9E9)];
+    final ink = context.chessColors.foreground;
     final said = player.first.isEmpty ? player.last : player.first;
     final word = said
         .split(RegExp(r'\s+'))
@@ -378,7 +490,11 @@ class _NamePlate extends StatelessWidget {
         color:
             muted
                 ? Colors.transparent
-                : plates[(player.fideId ?? 0).abs() % plates.length],
+                : // The card's own ground, a step apart from the words.
+                Color.alphaBlend(
+                  ink.withValues(alpha: .05),
+                  storyTone(context, player.fideId),
+                ),
         child: LayoutBuilder(
           builder:
               (context, box) => Center(
@@ -398,7 +514,7 @@ class _NamePlate extends StatelessWidget {
                         color:
                             muted
                                 ? context.chessColors.metadata
-                                : const Color(0xFF0C0C0E),
+                                : ink.withValues(alpha: .7),
                       ),
                     ),
                   ),
@@ -497,8 +613,9 @@ class StoryScores extends StatelessWidget {
       double sizeFor(int count) =>
           math.min(maxSize, (box.maxWidth - _gap * (count - 1)) / count);
       var row = math.max(games.length, 8);
-      if (sizeFor(row) < _smallest) row = math.max((games.length + 1) ~/ 2, 8);
-      final size = sizeFor(row);
+      // Two lines about equally long, never one game alone.
+      if (sizeFor(row) < _smallest) row = (games.length + 1) ~/ 2;
+      final size = sizeFor(math.max(row, 8));
       return MouseRegion(
         onExit: (_) => onPeek(null),
         child: Column(
@@ -597,7 +714,7 @@ class StoryPlayerLine extends StatelessWidget {
             children: [
               Flexible(
                 child: _FittingName(
-                  whole: TextSpan(text: name.fullName),
+                  whole: [TextSpan(text: name.fullName)],
                   short: TextSpan(text: name.last),
                   style: TextStyle(
                     fontSize: size,

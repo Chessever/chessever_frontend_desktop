@@ -10,7 +10,7 @@ import 'package:intl/intl.dart';
 /// How many of a player's games the page reads, and how many a card shows.
 const kStoryGamesRead = 20;
 const kStoryGamesShown = 10;
-const kStoryDayGamesShown = 13;
+const kStoryDayGamesShown = 16;
 
 enum StoryResult { win, draw, loss }
 
@@ -24,11 +24,33 @@ class StoryPlayer {
     this.federation,
     this.rating = 0,
     this.peakRating,
+    this.memorialIdentity,
   }) : name = _withoutTitle(name),
        _parts = _split(_withoutTitle(name), federation);
 
   final String name;
   final int? fideId;
+
+  /// Which Memorial record this is, for a player of the past.
+  final String? memorialIdentity;
+
+  /// Who this is, however the favorite was saved.
+  String get key =>
+      keyOf(name: name, fideId: fideId, memorialIdentity: memorialIdentity);
+
+  /// One key a person: two saves of one player ("Carlsen, Magnus" and "GM
+  /// Carlsen, Magnus") are the same one, and two Memorial records stay two,
+  /// even when they share a FIDE ID and with it a photo.
+  static String keyOf({
+    required String name,
+    int? fideId,
+    String? memorialIdentity,
+  }) {
+    final record = memorialIdentity?.trim().toLowerCase() ?? '';
+    if (record.isNotEmpty) return 'memorial:$record';
+    return (fideId ?? 0) > 0 ? 'fide:$fideId' : 'name:${_withoutTitle(name)}';
+  }
+
   final String? title;
   final String? federation;
 
@@ -263,13 +285,14 @@ class StorySuggestion {
 
   final PlayerCard player;
 
+  /// See [StoryPlayer.keyOf].
+  String get key => StoryPlayer.keyOf(name: player.name, fideId: player.fideId);
+
   /// Today's classical rating; 0 when there is none.
   final int rating;
 
   /// "Leads the World Blitz", for the player on top of the event.
   final String? standing;
-
-  String? get detail => standing ?? (rating > 0 ? 'Rated $rating' : null);
 
   /// "Drew with your Carlsen today".
   final String text;
@@ -437,7 +460,7 @@ List<StoryLine> storyLines({
     return [
       StoryLine(
         // A player of the past has a page of games, not a next round.
-        player.fideId == null
+        player.fideId == null || player.memorialIdentity != null
             ? 'See all games'
             : player.rating > 0
             ? 'Rated ${player.rating}'
@@ -682,7 +705,8 @@ List<StoryGame> storyCardGames(List<StoryGame> games, DateTime now) {
   return from.length > room ? from.sublist(from.length - room) : from;
 }
 
-/// The page, biggest news first. No two players get the same line while one
+/// The page, biggest news first. [unread] are the players whose games could
+/// not be read. No two players get the same line while one
 /// of them has another.
 List<FavoriteStory> buildFavoriteStories({
   required List<StoryPlayer> players,
@@ -690,6 +714,7 @@ List<FavoriteStory> buildFavoriteStories({
   required Map<String, StoryEvent> events,
   required bool Function(GamesTourModel game) isLive,
   required DateTime now,
+  Set<int> unread = const {},
 }) {
   final followed = {
     for (final player in players)
@@ -704,13 +729,16 @@ List<FavoriteStory> buildFavoriteStories({
     told.add((
       player: player,
       games: games,
-      lines: storyLines(
-        player: player,
-        games: games,
-        followed: {...followed}..remove(player.fideId),
-        now: now,
-        event: last == null ? null : events[last.game.tourId],
-      ),
+      lines:
+          unread.contains(player.fideId)
+              ? const [StoryLine('Games could not be loaded', weight: 1)]
+              : storyLines(
+                player: player,
+                games: games,
+                followed: {...followed}..remove(player.fideId),
+                now: now,
+                event: last == null ? null : events[last.game.tourId],
+              ),
     ));
   }
 

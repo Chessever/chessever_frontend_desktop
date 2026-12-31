@@ -1,13 +1,14 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/widgets/favorites/people_wall.dart';
 import 'package:chessever/desktop/widgets/favorites/player_card_dialog.dart';
-import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show openTournamentGameTab;
+import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever/screens/favorites/story/favorite_stories_provider.dart';
 import 'package:chessever/screens/favorites/story/favorite_story.dart';
@@ -33,7 +34,8 @@ class FavoritePeople extends ConsumerStatefulWidget {
   /// Lower case, trimmed; empty for everyone.
   final String query;
 
-  /// The plain list, when nothing about the games can be read.
+  /// The plain list: when nothing about the games can be read, and while a
+  /// long list is waited for.
   final Widget fallback;
   final Widget noMatch;
 
@@ -58,20 +60,57 @@ class _FavoritePeopleState extends ConsumerState<FavoritePeople> {
     // Providers must not change while the tree builds.
     scheduleMicrotask(() {
       if (!mounted) return;
-      ref.read(favoriteStoryLiveIdsProvider.notifier).visible = visible;
-      if (again) ref.invalidate(favoriteStoriesProvider);
+      ref.read(favoriteStoryVisibleProvider.notifier).state = visible;
+      if (again) ref.read(favoriteStoriesProvider.notifier).visit();
     });
   }
 
-  static Object _idOf(String name, int? fideId) =>
-      fideId != null && fideId > 0 ? fideId : name;
+  /// Whose heart was just pressed, until the list itself says so: saving and
+  /// reading the list again takes several requests.
+  final _leaving = <String>{};
+  final _joining = <String>{};
+
+  @override
+  void didUpdateWidget(FavoritePeople oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.players, widget.players)) return;
+    final listed = {for (final player in widget.players) storyKeyOf(player)};
+    _leaving.retainAll(listed);
+    _joining.removeAll(listed);
+  }
+
+  /// Marks [person] in [pending] while [change] runs. The mark stays when the
+  /// change was saved, and goes at once when it was not.
+  Future<void> _mark(
+    Set<String> pending,
+    String person,
+    Future<void> Function() change,
+  ) async {
+    if (!pending.add(person)) return;
+    setState(() {});
+    await change();
+    if (!mounted) return;
+    final saved = ref.read(favoritePlayersProviderNew).valueOrNull;
+    final listed =
+        saved?.any(
+          (one) =>
+              StoryPlayer.keyOf(
+                name: one.playerName,
+                fideId: int.tryParse(one.fideId ?? ''),
+                memorialIdentity:
+                    one.metadata['memorialSourceIdentity']?.toString(),
+              ) ==
+              person,
+        ) ??
+        false;
+    if (listed != identical(pending, _joining)) {
+      setState(() => pending.remove(person));
+    }
+  }
 
   PlayerStandingModel? _playerOf(FavoriteStory story) {
     for (final player in widget.players) {
-      if (_idOf(player.name, player.fideId) ==
-          _idOf(story.player.name, story.player.fideId)) {
-        return player;
-      }
+      if (storyKeyOf(player) == story.player.key) return player;
     }
     return null;
   }
@@ -122,13 +161,17 @@ class _FavoritePeopleState extends ConsumerState<FavoritePeople> {
     remove: (story) {
       final saved = _playerOf(story);
       unawaited(
-        setDesktopPlayerFavorite(
-          context,
-          ref,
-          favorite: false,
-          playerName: saved?.name ?? story.player.name,
-          fideId: story.player.fideId?.toString(),
-          memorialSourceIdentity: saved?.memorialSourceIdentity,
+        _mark(
+          _leaving,
+          story.player.key,
+          () => setDesktopPlayerFavorite(
+            context,
+            ref,
+            favorite: false,
+            playerName: saved?.name ?? story.player.name,
+            fideId: story.player.fideId?.toString(),
+            memorialSourceIdentity: story.player.memorialIdentity,
+          ),
         ),
       );
     },
@@ -148,15 +191,19 @@ class _FavoritePeopleState extends ConsumerState<FavoritePeople> {
     add: (suggestion) {
       final player = suggestion.player;
       unawaited(
-        setDesktopPlayerFavorite(
-          context,
-          ref,
-          favorite: true,
-          playerName: player.name,
-          fideId: player.fideId?.toString(),
-          countryCode: player.federation,
-          rating: suggestion.rating > 0 ? suggestion.rating : player.rating,
-          title: player.title,
+        _mark(
+          _joining,
+          suggestion.key,
+          () => setDesktopPlayerFavorite(
+            context,
+            ref,
+            favorite: true,
+            playerName: player.name,
+            fideId: player.fideId?.toString(),
+            countryCode: player.federation,
+            rating: suggestion.rating > 0 ? suggestion.rating : player.rating,
+            title: player.title,
+          ),
         ),
       );
     },
@@ -165,47 +212,54 @@ class _FavoritePeopleState extends ConsumerState<FavoritePeople> {
   @override
   Widget build(BuildContext context) {
     final loaded = ref.watch(favoriteStoriesProvider);
-    final page = loaded.valueOrNull;
-    if (page == null) {
-      return loaded.hasError
-          ? widget.fallback
-          : _PeopleSkeleton(count: widget.players.length);
-    }
+    ref.listen(favoriteStoryVisibleProvider, (_, _) {});
+    // Coming back to the tab shows the page as it was, and then the news.
+    final page =
+        loaded.valueOrNull ?? ref.read(favoriteStoryCacheProvider).page;
     final followed = {
-      for (final player in widget.players) _idOf(player.name, player.fideId),
+      for (final player in widget.players)
+        if (storyKeyOf(player) case final key when !_leaving.contains(key)) key,
     };
     final query = widget.query;
-    final stories = [
-      for (final story in page.stories)
-        if (followed.contains(_idOf(story.player.name, story.player.fideId)) &&
-            (query.isEmpty ||
-                story.player.name.toLowerCase().contains(query) ||
-                story.player.fullName.toLowerCase().contains(query)))
-          story,
+    final known = [
+      for (final story in page?.stories ?? const <FavoriteStory>[])
+        if (followed.contains(story.player.key)) story,
     ];
-    if (stories.isEmpty) {
-      return query.isEmpty
-          ? _PeopleSkeleton(count: widget.players.length)
-          : widget.noMatch;
+    if (known.isEmpty) {
+      // Everybody's games take a while for a long list, which shows its
+      // people meanwhile.
+      return loaded.hasError || followed.length > 40
+          ? widget.fallback
+          : _PeopleSkeleton(count: math.max(1, followed.length));
     }
+    final stories =
+        query.isEmpty
+            ? known
+            : [
+              for (final story in known)
+                if (story.player.name.toLowerCase().contains(query) ||
+                    story.player.fullName.toLowerCase().contains(query))
+                  story,
+            ];
+    if (stories.isEmpty) return widget.noMatch;
+    // Somebody just followed keeps their place until their own card is there.
+    final shown = {for (final story in known) story.player.key};
     return PeopleWall(
       stories: stories,
       suggestions: [
         if (query.isEmpty)
-          for (final suggestion in page.suggestions)
-            if (!followed.contains(
-              _idOf(suggestion.player.name, suggestion.player.fideId),
-            ))
-              suggestion,
+          for (final suggestion in page!.suggestions)
+            if (!shown.contains(suggestion.key)) suggestion,
       ],
-      liveBatch: page.liveBatch,
+      joining: _joining.union(followed),
+      liveBatch: page!.liveBatch,
       active: TickerMode.valuesOf(context).enabled,
       actions: _actions,
     );
   }
 }
 
-/// The page before anything is known: the same large cards, empty.
+/// The page before anything is known: the same cards, empty.
 class _PeopleSkeleton extends StatelessWidget {
   const _PeopleSkeleton({required this.count});
 
@@ -214,25 +268,36 @@ class _PeopleSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final across = box.maxWidth < 600 ? 1 : (box.maxWidth < 980 ? 3 : 4);
-      const gap = PageGrid.space3;
-      final width = (box.maxWidth - gap * (across - 1)) / across;
+      final color = context.chessColors.panel;
+      const gap = PeopleWall.gap;
+      final (columns: columns, mediumPerRow: _) = peopleWallColumns(
+        box.maxWidth,
+        few: count <= kPeopleAllLarge,
+      );
+      Widget card(double height) => Container(
+        height: height,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(16),
+        ),
+      );
+      if (columns == 0) {
+        return ListView.separated(
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: count,
+          separatorBuilder: (_, _) => const SizedBox(height: gap),
+          itemBuilder: (_, _) => card(PeopleWall.mediumHeight),
+        );
+      }
+      final width = (box.maxWidth - gap * (columns - 1)) / columns;
       return Align(
         alignment: Alignment.topLeft,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (var i = 0; i < count.clamp(1, across); i++) ...[
+            for (var i = 0; i < count.clamp(1, columns); i++) ...[
               if (i > 0) const SizedBox(width: gap),
-              Container(
-                width: width,
-                height:
-                    across == 1 ? 190.0.clamp(0, box.maxHeight) : box.maxHeight,
-                decoration: BoxDecoration(
-                  color: context.chessColors.panel,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
+              SizedBox(width: width, child: card(box.maxHeight)),
             ],
           ],
         ),

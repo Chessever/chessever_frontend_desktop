@@ -10,6 +10,7 @@ import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/favorites/people_wall.dart';
 import 'package:chessever/desktop/widgets/favorites/story_parts.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
@@ -84,8 +85,10 @@ class _PlayerCardState extends ConsumerState<_PlayerCard> {
   int? _ply;
   bool _asking = false;
 
-  static Object _idOf(FavoriteStory story) =>
-      story.player.fideId ?? story.player.name;
+  /// The game whose moves were allowed: asked once, not at every step.
+  String? _allowed;
+
+  static String _idOf(FavoriteStory story) => story.player.key;
 
   List<FavoriteStory> get _stories =>
       ref.read(favoriteStoriesProvider).valueOrNull?.stories ?? [_story];
@@ -129,21 +132,24 @@ class _PlayerCardState extends ConsumerState<_PlayerCard> {
     if (story == null || story.result == null || _asking) return;
     _asking = true;
     try {
-      final container = ProviderScope.containerOf(context, listen: false);
-      final access = await resolveDesktopGameEventAccess(
-        container,
-        game: story.game,
-        access: desktopFavoritesFeedAccessContext.copyWith(
-          action: DesktopAction.previewNavigate,
-        ),
-      );
-      if (!await requireDesktopAction(
-            container,
-            access,
-            surface: 'favorite_player_card',
-          ) ||
-          !mounted) {
-        return;
+      if (_allowed != story.game.gameId) {
+        final container = ProviderScope.containerOf(context, listen: false);
+        final access = await resolveDesktopGameEventAccess(
+          container,
+          game: story.game,
+          access: desktopFavoritesFeedAccessContext.copyWith(
+            action: DesktopAction.previewNavigate,
+          ),
+        );
+        if (!await requireDesktopAction(
+              container,
+              access,
+              surface: 'favorite_player_card',
+            ) ||
+            !mounted) {
+          return;
+        }
+        _allowed = story.game.gameId;
       }
       final line = await ref.read(_lineProvider(story.game.gameId).future);
       if (!mounted || line.length < 2 || !identical(story, _game)) return;
@@ -159,6 +165,13 @@ class _PlayerCardState extends ConsumerState<_PlayerCard> {
       });
     } catch (error) {
       debugPrint('[FavoritePlayerCard] $error');
+      if (mounted) {
+        showDesktopToast(
+          context,
+          'Could not load the moves. Please retry.',
+          error: true,
+        );
+      }
     } finally {
       _asking = false;
     }
@@ -242,7 +255,11 @@ class _PlayerCardState extends ConsumerState<_PlayerCard> {
         Navigator.of(context).pop();
         widget.actions.openProfile(_story);
       },
-      onRemove: () => widget.actions.remove(_story),
+      onRemove: () {
+        Navigator.of(context).pop();
+        widget.actions.remove(_story);
+      },
+      scrolls: !compact,
     );
     final colors = context.chessColors;
     final card = Material(
@@ -265,7 +282,7 @@ class _PlayerCardState extends ConsumerState<_PlayerCard> {
                           padding: const EdgeInsets.all(16),
                           child: stage,
                         ),
-                        SizedBox(height: 620, child: person),
+                        person,
                       ],
                     ),
                   ),
@@ -533,7 +550,12 @@ class _Stage extends StatelessWidget {
                 ],
                 Expanded(
                   child: Text(
-                    live ? storyEventLine(game) : game.game.openingName ?? '',
+                    live
+                        ? storyEventLine(game)
+                        // On a phone the opening would be three letters.
+                        : size < 400
+                        ? ''
+                        : game.game.openingName ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 13, color: colors.secondary),
@@ -571,10 +593,14 @@ class _Person extends StatelessWidget {
     required this.onPick,
     required this.onProfile,
     required this.onRemove,
+    required this.scrolls,
   });
 
   final FavoriteStory story;
   final StoryGame? game;
+
+  /// Whether the games scroll on their own; a phone scrolls the whole card.
+  final bool scrolls;
   final ValueChanged<StoryGame> onPick;
   final VoidCallback onProfile;
   final VoidCallback onRemove;
@@ -613,6 +639,29 @@ class _Person extends StatelessWidget {
       ],
     );
     final newest = story.games.reversed.toList();
+    final rows = [
+      for (final (index, one) in newest.indexed) ...[
+        if (index == 0 || newest[index - 1].eventName != one.eventName)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+            child: Text(
+              one.eventName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: colors.secondary,
+              ),
+            ),
+          ),
+        _GameRow(
+          game: one,
+          selected: one.game.gameId == game?.game.gameId,
+          onPress: () => onPick(one),
+        ),
+      ],
+    ];
     return ColoredBox(
       color: storyTone(context, story.player.fideId),
       child: Column(
@@ -679,38 +728,24 @@ class _Person extends StatelessWidget {
               ],
             ),
           ),
-          Expanded(
-            child: DesktopScrollHost(
-              child: ListView(
-                physics: const DesktopScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
-                children: [
-                  for (final (index, one) in newest.indexed) ...[
-                    if (index == 0 ||
-                        newest[index - 1].eventName != one.eventName)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
-                        child: Text(
-                          one.eventName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: colors.secondary,
-                          ),
-                        ),
-                      ),
-                    _GameRow(
-                      game: one,
-                      selected: one.game.gameId == game?.game.gameId,
-                      onPress: () => onPick(one),
-                    ),
-                  ],
-                ],
+          if (scrolls)
+            Expanded(
+              child: DesktopScrollHost(
+                child: ListView(
+                  physics: const DesktopScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+                  children: rows,
+                ),
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: rows,
               ),
             ),
-          ),
         ],
       ),
     );

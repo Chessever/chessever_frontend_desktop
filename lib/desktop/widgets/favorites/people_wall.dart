@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -76,6 +77,17 @@ class PeopleWallActions {
 /// all, or nearly.
 const kPeopleAllLarge = 6;
 
+/// How many cards stand side by side; 0 columns is a phone's one a row.
+({int columns, int mediumPerRow}) peopleWallColumns(
+  double width, {
+  required bool few,
+}) => switch (width) {
+  < 600 => (columns: 0, mediumPerRow: 1),
+  < 980 => (columns: 3, mediumPerRow: 2),
+  >= 1532 when !few => (columns: 5, mediumPerRow: 3),
+  _ => (columns: 4, mediumPerRow: 3),
+};
+
 /// The Favorites page: everyone you follow, by what they did.
 class PeopleWall extends StatefulWidget {
   const PeopleWall({
@@ -85,7 +97,11 @@ class PeopleWall extends StatefulWidget {
     required this.liveBatch,
     required this.active,
     required this.actions,
+    this.joining = const {},
   });
+
+  static const gap = PageGrid.space4;
+  static const mediumHeight = 190.0;
 
   final List<FavoriteStory> stories;
 
@@ -97,14 +113,18 @@ class PeopleWall extends StatefulWidget {
   final bool active;
   final PeopleWallActions actions;
 
+  /// Suggested people whose heart is already full: their own card is on its
+  /// way ([StorySuggestion.key]).
+  final Set<String> joining;
+
   @override
   State<PeopleWall> createState() => _PeopleWallState();
 }
 
 class _PeopleWallState extends State<PeopleWall> {
-  static const _gap = PageGrid.space3;
+  static const _gap = PeopleWall.gap;
   static const _smallHeight = 76.0;
-  static const _mediumHeight = 190.0;
+  static const _mediumHeight = PeopleWall.mediumHeight;
 
   /// The room under the full header. The header folds while the page
   /// scrolls, which must not change the cards.
@@ -120,166 +140,188 @@ class _PeopleWallState extends State<PeopleWall> {
     return _room = math.min(_room ?? height, height);
   }
 
+  /// The cards as last built, and for what room. The header slides away
+  /// while the page scrolls; that alone must not build every card again.
+  Widget? _built;
+  (double, double)? _builtFor;
+
+  @override
+  void didUpdateWidget(PeopleWall oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _built = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _built = null;
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final width = box.maxWidth;
-      final stories = widget.stories;
-      final few = stories.length <= kPeopleAllLarge;
-      final columns = switch (width) {
-        < 600 => 0,
-        < 980 => 3,
-        >= 1532 when !few => 5,
-        _ => 4,
-      };
-      final mediumPerRow = columns == 0 ? 1 : (columns == 3 ? 2 : 3);
-      final tiers = peopleWallTiers(
-        stories,
-        columns: columns,
-        mediumPerRow: mediumPerRow,
-      );
-      final large = stories.take(tiers.large).toList();
-      final medium = stories.skip(tiers.large).take(tiers.medium).toList();
-      final small = stories.skip(tiers.large + tiers.medium).toList();
-      final places = large.fold(0, (sum, s) => sum + (s.live != null ? 2 : 1));
-      final hasPlace = few && large.isNotEmpty && places < columns;
-      // Suggestions take the free places on the first row: one for a free
-      // reader's three. A full row, as while somebody plays, has them under
-      // it, small.
-      final under = few && !hasPlace && large.isNotEmpty && small.isEmpty;
-      final next =
-          widget.suggestions
-              .take(
-                hasPlace
-                    ? columns - places
-                    : (under ? large.length : (few ? 1 : 2)),
-              )
-              .toList();
-      final room = _restingRoom(context, box.maxHeight);
-      final column =
-          columns == 0 ? width : (width - _gap * (columns - 1)) / columns;
-      final portrait = _PortraitSize(
-        width: column,
-        room: room - (under && next.isNotEmpty ? _smallHeight + _gap : 0),
-        // The next row shows under the first one, so the page reads on.
-        more: few ? 0 : 92,
-      );
-
-      Widget grid(int perRow, double height, List<Widget> cards) => SliverGrid(
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: perRow,
-          mainAxisExtent: height,
-          mainAxisSpacing: _gap,
-          crossAxisSpacing: _gap,
-        ),
-        delegate: SliverChildListDelegate(cards),
-      );
-      const space = SliverToBoxAdapter(child: SizedBox(height: _gap));
-      final actions = widget.actions;
-      return DesktopScrollHost(
-        child: CustomScrollView(
-          physics: const DesktopScrollPhysics(),
-          slivers: [
-            if (large.isNotEmpty)
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: portrait.height,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final (index, story) in large.indexed) ...[
-                        if (index > 0) const SizedBox(width: _gap),
-                        SizedBox(
-                          width:
-                              story.live != null ? column * 2 + _gap : column,
-                          child: _LargeCard(
-                            key: _keyOf(story),
-                            story: story,
-                            size: portrait,
-                            batch: widget.liveBatch,
-                            active: widget.active,
-                            actions: actions,
-                          ),
-                        ),
-                      ],
-                      if (hasPlace)
-                        for (final suggestion in next) ...[
-                          const SizedBox(width: _gap),
-                          SizedBox(
-                            width: column,
-                            child: _LargeSuggestion(
-                              suggestion: suggestion,
-                              size: portrait,
-                              actions: actions,
-                            ),
-                          ),
-                        ],
-                    ],
-                  ),
-                ),
-              ),
-            if (medium.isNotEmpty) ...[
-              if (large.isNotEmpty) space,
-              grid(mediumPerRow, _mediumHeight, [
-                for (final story in medium)
-                  _MediumCard(
-                    key: _keyOf(story),
-                    story: story,
-                    batch: widget.liveBatch,
-                    active: widget.active,
-                    actions: actions,
-                  ),
-              ]),
-            ],
-            if (small.isNotEmpty ||
-                (next.isNotEmpty && !hasPlace && !under)) ...[
-              space,
-              grid(math.max(1, columns), _smallHeight, [
-                for (final story in small)
-                  _SmallCard(
-                    key: _keyOf(story),
-                    story: story,
-                    actions: actions,
-                  ),
-                if (!hasPlace && !under)
-                  for (final suggestion in next)
-                    _SmallSuggestion(suggestion: suggestion, actions: actions),
-              ]),
-            ],
-            if (under && next.isNotEmpty) ...[
-              space,
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: _smallHeight,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final (index, suggestion) in next.indexed) ...[
-                        if (index > 0) const SizedBox(width: _gap),
-                        SizedBox(
-                          width:
-                              large[index].live != null
-                                  ? column * 2 + _gap
-                                  : column,
-                          child: _SmallSuggestion(
-                            suggestion: suggestion,
-                            actions: actions,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      );
+      final room = width < 600 ? 0.0 : _restingRoom(context, box.maxHeight);
+      if (_built case final built? when _builtFor == (width, room)) {
+        return built;
+      }
+      _builtFor = (width, room);
+      return _built = _cards(context, width, room);
     },
   );
 
+  Widget _cards(BuildContext context, double width, double room) {
+    final stories = widget.stories;
+    final few = stories.length <= kPeopleAllLarge;
+    final (columns: columns, mediumPerRow: mediumPerRow) = peopleWallColumns(
+      width,
+      few: few,
+    );
+    final tiers = peopleWallTiers(
+      stories,
+      columns: columns,
+      mediumPerRow: mediumPerRow,
+    );
+    final large = stories.take(tiers.large).toList();
+    final medium = stories.skip(tiers.large).take(tiers.medium).toList();
+    final small = stories.skip(tiers.large + tiers.medium).toList();
+    final places = large.fold(0, (sum, s) => sum + (s.live != null ? 2 : 1));
+    final hasPlace = few && large.isNotEmpty && places < columns;
+    // Suggestions take the free places on the first row: one for a free
+    // reader's three. A full row, as while somebody plays, has them under
+    // it, small.
+    final under = few && !hasPlace && large.isNotEmpty && small.isEmpty;
+    final next =
+        widget.suggestions
+            .take(
+              hasPlace
+                  ? columns - places
+                  : (under ? large.length : (few ? 1 : 2)),
+            )
+            .toList();
+    final column =
+        columns == 0 ? width : (width - _gap * (columns - 1)) / columns;
+    final portrait = _PortraitSize(
+      width: column,
+      room: room - (under && next.isNotEmpty ? _smallHeight + _gap : 0),
+      // The next row shows under the first one, so the page reads on.
+      more: few ? 0 : 92,
+    );
+
+    Widget grid(int perRow, double height, List<Widget> cards) => SliverGrid(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: perRow,
+        mainAxisExtent: height,
+        mainAxisSpacing: _gap,
+        crossAxisSpacing: _gap,
+      ),
+      delegate: SliverChildListDelegate(cards),
+    );
+    const space = SliverToBoxAdapter(child: SizedBox(height: _gap));
+    final actions = widget.actions;
+    return DesktopScrollHost(
+      child: CustomScrollView(
+        physics: const DesktopScrollPhysics(),
+        slivers: [
+          if (large.isNotEmpty)
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: portrait.height,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (index, story) in large.indexed) ...[
+                      if (index > 0) const SizedBox(width: _gap),
+                      SizedBox(
+                        width: story.live != null ? column * 2 + _gap : column,
+                        child: _LargeCard(
+                          key: _keyOf(story),
+                          story: story,
+                          size: portrait,
+                          batch: widget.liveBatch,
+                          active: widget.active,
+                          actions: actions,
+                        ),
+                      ),
+                    ],
+                    if (hasPlace)
+                      for (final suggestion in next) ...[
+                        const SizedBox(width: _gap),
+                        SizedBox(
+                          width: column,
+                          child: _LargeSuggestion(
+                            suggestion: suggestion,
+                            joined: widget.joining.contains(suggestion.key),
+                            size: portrait,
+                            actions: actions,
+                          ),
+                        ),
+                      ],
+                  ],
+                ),
+              ),
+            ),
+          if (medium.isNotEmpty) ...[
+            if (large.isNotEmpty) space,
+            grid(mediumPerRow, _mediumHeight, [
+              for (final story in medium)
+                _MediumCard(
+                  key: _keyOf(story),
+                  story: story,
+                  batch: widget.liveBatch,
+                  active: widget.active,
+                  actions: actions,
+                ),
+            ]),
+          ],
+          if (small.isNotEmpty || (next.isNotEmpty && !hasPlace && !under)) ...[
+            space,
+            grid(math.max(1, columns), _smallHeight, [
+              for (final story in small)
+                _SmallCard(key: _keyOf(story), story: story, actions: actions),
+              if (!hasPlace && !under)
+                for (final suggestion in next)
+                  _SmallSuggestion(
+                    suggestion: suggestion,
+                    joined: widget.joining.contains(suggestion.key),
+                    actions: actions,
+                  ),
+            ]),
+          ],
+          if (under && next.isNotEmpty) ...[
+            space,
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: _smallHeight,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (index, suggestion) in next.indexed) ...[
+                      if (index > 0) const SizedBox(width: _gap),
+                      SizedBox(
+                        width:
+                            large[index].live != null
+                                ? column * 2 + _gap
+                                : column,
+                        child: _SmallSuggestion(
+                          suggestion: suggestion,
+                          joined: widget.joining.contains(suggestion.key),
+                          actions: actions,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   static Key _keyOf(FavoriteStory story) =>
-      ValueKey('people_${story.player.fideId ?? story.player.name}');
+      ValueKey('people_${story.player.key}');
 }
 
 /// The large card: the photo in its own shape, as far as the window allows,
@@ -878,6 +920,7 @@ class _MediumCardState extends State<_MediumCard> with _Peeking {
             ? null
             : story.games[peeked];
     final rival = shown?.opponent;
+    final touch = isCompactWebLayout(context);
     return _Card(
       label: '${story.player.fullName}. $text',
       tone: storyTone(context, story.player.fideId),
@@ -892,7 +935,14 @@ class _MediumCardState extends State<_MediumCard> with _Peeking {
               onRemove: () => actions.remove(story),
             ),
           ),
-      heart: StoryHeart(followed: true, onPress: () => actions.remove(story)),
+      // A finger points at nothing: there the opened card has the heart.
+      heart:
+          touch
+              ? null
+              : StoryHeart(
+                followed: true,
+                onPress: () => actions.remove(story),
+              ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -917,7 +967,7 @@ class _MediumCardState extends State<_MediumCard> with _Peeking {
                   Expanded(
                     child: _Words(
                       name: Padding(
-                        padding: const EdgeInsets.only(right: 30),
+                        padding: EdgeInsets.only(right: touch ? 0 : 30),
                         child: StoryName(player: story.player),
                       ),
                       text: BalancedText(
@@ -1054,9 +1104,14 @@ StoryPlayer _suggested(StorySuggestion suggestion) => StoryPlayer(
 );
 
 class _SmallSuggestion extends StatelessWidget {
-  const _SmallSuggestion({required this.suggestion, required this.actions});
+  const _SmallSuggestion({
+    required this.suggestion,
+    required this.joined,
+    required this.actions,
+  });
 
   final StorySuggestion suggestion;
+  final bool joined;
   final PeopleWallActions actions;
 
   @override
@@ -1072,7 +1127,7 @@ class _SmallSuggestion extends StatelessWidget {
         text: suggestion.text,
         muted: true,
         trailing: StoryHeart(
-          followed: false,
+          followed: joined,
           onPress: () => actions.add(suggestion),
         ),
       ),
@@ -1083,11 +1138,13 @@ class _SmallSuggestion extends StatelessWidget {
 class _LargeSuggestion extends StatelessWidget {
   const _LargeSuggestion({
     required this.suggestion,
+    required this.joined,
     required this.size,
     required this.actions,
   });
 
   final StorySuggestion suggestion;
+  final bool joined;
   final _PortraitSize size;
   final PeopleWallActions actions;
 
@@ -1118,7 +1175,7 @@ class _LargeSuggestion extends StatelessWidget {
                       suggestion.text,
                       style: _headline(context, size.headline, muted: true),
                     ),
-                    detail: _Quiet(suggestion.detail),
+                    detail: _Quiet(suggestion.standing),
                   ),
                 ),
               ),
@@ -1128,7 +1185,7 @@ class _LargeSuggestion extends StatelessWidget {
             top: 6,
             right: 6,
             child: StoryHeart(
-              followed: false,
+              followed: joined,
               onPhoto: true,
               onPress: () => actions.add(suggestion),
             ),
