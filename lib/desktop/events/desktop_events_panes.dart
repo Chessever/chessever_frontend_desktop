@@ -12,6 +12,7 @@ import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:chessever/desktop/events/phone_event_layout.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/utils/event_dates.dart';
@@ -2111,6 +2112,7 @@ class _EventPage extends HookConsumerWidget {
 
       final child = content();
       body = CollapsingHeaderLayout.wrap(
+        phone: phone,
         // A new section starts with its header open.
         resetKey: (normalized.section, normalized.coverage),
         header: buildHeader(
@@ -3121,6 +3123,7 @@ class _EventGames extends HookConsumerWidget {
           ),
     );
     return CollapsingHeaderLayout.wrap(
+      phone: isCompactWebLayout(context),
       header: buildHeader(null, null, null),
       body:
           isCompactWebLayout(context)

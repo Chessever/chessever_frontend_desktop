@@ -18,6 +18,7 @@ import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/events/phone_catalog_header.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/events/phone_event_layout.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'support/phone_screenshots.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
@@ -2156,6 +2157,75 @@ void main() {
     expect(keyed('preview-two'), findsNothing);
     await move(const Offset(760, 560));
   });
+
+  testWidgets(
+    'mobile event navigation returns on a quick swipe or at the top',
+    (tester) async {
+      const back = ValueKey('event-back');
+      final list = ScrollController();
+      addTearDown(list.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PhoneEventLayout(
+              header: GestureDetector(
+                key: back,
+                behavior: HitTestBehavior.opaque,
+                onTap: () {},
+                child: const SizedBox(height: 90),
+              ),
+              body: ListView(
+                controller: list,
+                children: const [SizedBox(height: 4000)],
+              ),
+            ),
+          ),
+        ),
+      );
+      final button = find.byKey(back).hitTestable();
+      expect(button, findsOneWidget);
+      final touch = await tester.startGesture(
+        tester.getCenter(find.byType(ListView)),
+      );
+      Future<void> move(double dy, int ms) async {
+        await touch.moveBy(
+          Offset(0, dy),
+          timeStamp: Duration(milliseconds: ms),
+        );
+        await tester.pump();
+      }
+
+      await move(-30, 10);
+      await move(-350, 100);
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      await move(40, 600);
+      await move(40, 900);
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      await move(40, 930);
+      await move(40, 960);
+      await tester.pumpAndSettle();
+      expect(button, findsOneWidget);
+      await move(-120, 1200);
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      await touch.cancel();
+      list.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(button, findsOneWidget);
+
+      // Narrow browser windows can also receive wheel or trackpad input.
+      list.position.pointerScroll(300);
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      list.position.pointerScroll(-50);
+      await tester.pump(const Duration(milliseconds: 30));
+      list.position.pointerScroll(-70);
+      await tester.pumpAndSettle();
+      expect(button, findsOneWidget);
+    },
+  );
 
   // Scrolling the games used to fold a playing stream away with the header.
   testWidgets('a playing stream stays on screen while the games scroll', (

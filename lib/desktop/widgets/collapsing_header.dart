@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/events/phone_event_layout.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -583,9 +584,18 @@ class CollapsingHeaderLayout extends StatefulWidget {
     required Widget? header,
     required Widget body,
     bool enabled = true,
+    bool phone = false,
     Object? resetKey,
     double minBodyHeight = 0,
   }) {
+    if (phone && enabled && header != null) {
+      return PhoneEventLayout(
+        key: key,
+        page: resetKey,
+        header: header,
+        body: body,
+      );
+    }
     if (header is CollapsibleHeader && enabled) {
       return CollapsingHeaderLayout(
         key: key,
