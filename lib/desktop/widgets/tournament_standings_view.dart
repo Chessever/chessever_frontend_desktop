@@ -51,6 +51,7 @@ import 'package:chessever/utils/location_service_provider.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/utils/round_stage.dart';
 
 typedef StandingsPhotoResolver = Future<String?> Function(String? fideId);
 typedef StandingsGameOpener =
@@ -92,13 +93,28 @@ TournamentStandingsRoundTable buildTournamentStandingsRoundTable({
 
   final cellsByPlayerAndStage =
       <String, Map<String, List<TournamentStandingsRoundCell>>>{};
-  final stages = <String, _TournamentStandingsStage>{};
+  final stageOf = roundStages(
+    uniqueGames.values,
+    slug: _standingsRoundSlug,
+    playedAt: (game) => game.lastMoveTime ?? game.roundStartsAt,
+  );
+  final stages = <String, RoundStage>{};
+  // Two games of one stage stand in the order they were played.
   final orderedGames =
-      uniqueGames.values.toList()..sort((a, b) => a.gameId.compareTo(b.gameId));
+      uniqueGames.values.toList()..sort((a, b) {
+        final never = DateTime.utc(9999);
+        final order = (a.lastMoveTime ?? never).compareTo(
+          b.lastMoveTime ?? never,
+        );
+        return order != 0 ? order : a.gameId.compareTo(b.gameId);
+      });
   for (final game in orderedGames) {
-    final stage = _standingsStage(game);
-    if (stage == null) continue;
-    stages.putIfAbsent(stage.key, () => stage);
+    final slug = _standingsRoundSlug(game);
+    if (slug.isEmpty) continue;
+    final stage = stageOf[slug]!;
+    final stageKey = _stageKey(stage);
+    final roundNumber = stage.isPlain ? stage.number : null;
+    stages.putIfAbsent(stageKey, () => stage);
 
     void addForSide({required bool playedWhite}) {
       final playerCard = playedWhite ? game.whitePlayer : game.blackPlayer;
@@ -118,7 +134,7 @@ TournamentStandingsRoundTable buildTournamentStandingsRoundTable({
       );
       final candidate = TournamentStandingsRoundCell(
         game: game,
-        round: stage.round,
+        round: roundNumber,
         resultText:
             game.isDoubleForfeit
                 ? '0'
@@ -135,7 +151,7 @@ TournamentStandingsRoundTable buildTournamentStandingsRoundTable({
             (game.gameStatus == GameStatus.ongoing ||
                 game.gameStatus == GameStatus.unknown),
       );
-      playerStages.putIfAbsent(stage.key, () => []).add(candidate);
+      playerStages.putIfAbsent(stageKey, () => []).add(candidate);
     }
 
     addForSide(playedWhite: true);
@@ -159,17 +175,13 @@ TournamentStandingsRoundTable buildTournamentStandingsRoundTable({
       if (matches.length != 1) continue;
       final player = matches.single;
       final playerKey = _primaryStandingKey(player.fideId, player.name);
-      final stage = _TournamentStandingsStage(
-        key: 'round:${round.roundNumber}',
-        id: '${round.roundNumber}',
-        label: '${round.roundNumber}',
-        round: round.roundNumber,
-      );
+      final stage = RoundStage('round-${round.roundNumber}');
+      final stageKey = _stageKey(stage);
       final playerStages = cellsByPlayerAndStage.putIfAbsent(
         playerKey,
         () => {},
       );
-      if (playerStages.containsKey(stage.key)) continue;
+      if (playerStages.containsKey(stageKey)) continue;
       final opponents =
           standings.where((p) {
             final fideId = int.tryParse(result.opponentFideId ?? '');
@@ -180,8 +192,8 @@ TournamentStandingsRoundTable buildTournamentStandingsRoundTable({
                 result.opponentName.trim().toLowerCase();
           }).toList();
       final opponent = opponents.length == 1 ? opponents.single : null;
-      stages.putIfAbsent(stage.key, () => stage);
-      playerStages[stage.key] = [
+      stages.putIfAbsent(stageKey, () => stage);
+      playerStages[stageKey] = [
         TournamentStandingsRoundCell(
           game: null,
           round: round.roundNumber,
@@ -209,19 +221,21 @@ TournamentStandingsRoundTable buildTournamentStandingsRoundTable({
   // Ordinary rounds stay single-column and conflict-safe. Only a confirmed
   // knockout caller opts into the existing per-game stage columns.
   for (final stage in sortedStages) {
+    final stageKey = _stageKey(stage);
+    final id = _stageId(stage);
     var slotCount = 1;
     if (allowMultipleGamesPerStage) {
       for (final playerStages in cellsByPlayerAndStage.values) {
-        slotCount = math.max(slotCount, playerStages[stage.key]?.length ?? 0);
+        slotCount = math.max(slotCount, playerStages[stageKey]?.length ?? 0);
       }
     }
     for (var slot = 0; slot < slotCount; slot += 1) {
       columns.add(
         TournamentStandingsColumn(
-          id: slotCount == 1 ? stage.id : '${stage.id}-${slot + 1}',
+          id: slotCount == 1 ? id : '$id-${slot + 1}',
           label: slotCount == 1 ? stage.label : '${stage.label} · ${slot + 1}',
-          round: stage.round,
-          stageKey: stage.key,
+          round: stage.isPlain ? stage.number : null,
+          stageKey: stageKey,
           slot: slot,
         ),
       );
@@ -436,95 +450,18 @@ String _normalizeStandingName(String name) {
       .replaceAll(RegExp(r'\s+'), ' ');
 }
 
-int? _standingsRoundNumber(GamesTourModel game) {
-  int? parse(String value, {required bool allowBareNumber}) {
-    final roundMatch = RegExp(
-      r'(?:round|r)[\s_-]*(\d+)',
-      caseSensitive: false,
-    ).firstMatch(value);
-    if (roundMatch != null) return int.tryParse(roundMatch.group(1)!);
-    if (!allowBareNumber) return null;
-    final numberMatch = RegExp(r'(\d+)').firstMatch(value);
-    return numberMatch == null ? null : int.tryParse(numberMatch.group(1)!);
-  }
-
-  final slug = game.roundSlug?.trim();
-  if (slug != null && slug.isNotEmpty) {
-    return parse(slug, allowBareNumber: true);
-  }
-  return parse(game.roundId.trim(), allowBareNumber: false);
-}
-
-_TournamentStandingsStage? _standingsStage(GamesTourModel game) {
-  final round = _standingsRoundNumber(game);
-  if (round != null) {
-    return _TournamentStandingsStage(
-      key: 'round:$round',
-      id: '$round',
-      label: '$round',
-      round: round,
-    );
-  }
-
+String _standingsRoundSlug(GamesTourModel game) {
   final slug = game.roundSlug?.trim() ?? '';
-  final rawLabel = slug.isNotEmpty ? slug : game.roundId.trim();
-  final normalized = rawLabel
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
-      .trim()
-      .replaceAll(RegExp(r'\s+'), ' ');
-  if (normalized.isEmpty) return null;
-  final label = switch (normalized) {
-    'final' || 'finals' => 'Finals',
-    'tie break' || 'tiebreak' || 'tie breaks' || 'tiebreaks' => 'Tiebreak',
-    'armageddon' => 'Armageddon',
-    _ => normalized
-        .split(' ')
-        .map((word) => '${word[0].toUpperCase()}${word.substring(1)}')
-        .join(' '),
-  };
-  return _TournamentStandingsStage(
-    key: 'stage:$normalized',
-    id: 'stage-${normalized.replaceAll(' ', '-')}',
-    label: label,
-    round: null,
-  );
+  return slug.isNotEmpty ? slug : game.roundId.trim();
 }
 
-class _TournamentStandingsStage
-    implements Comparable<_TournamentStandingsStage> {
-  const _TournamentStandingsStage({
-    required this.key,
-    required this.id,
-    required this.label,
-    required this.round,
-  });
+String _stageKey(RoundStage stage) =>
+    stage.isPlain ? 'round:${stage.number}' : 'stage:${stage.slug}';
 
-  final String key;
-  final String id;
-  final String label;
-  final int? round;
-
-  int get _namedOrder => switch (label.toLowerCase()) {
-    'finals' => 0,
-    'tiebreak' => 1,
-    'armageddon' => 2,
-    _ => 3,
-  };
-
-  @override
-  int compareTo(_TournamentStandingsStage other) {
-    final leftRound = round;
-    final rightRound = other.round;
-    if (leftRound != null && rightRound != null) {
-      return leftRound.compareTo(rightRound);
-    }
-    if (leftRound != null) return -1;
-    if (rightRound != null) return 1;
-    final order = _namedOrder.compareTo(other._namedOrder);
-    return order != 0 ? order : label.compareTo(other.label);
-  }
-}
+String _stageId(RoundStage stage) =>
+    stage.isPlain
+        ? '${stage.number}'
+        : 'stage-${stage.slug.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}';
 
 String _resultForPlayer(GameStatus status, bool playedWhite) {
   return switch (status) {

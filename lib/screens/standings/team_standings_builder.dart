@@ -1,10 +1,12 @@
 import 'dart:convert';
 
+import 'package:collection/collection.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/standings/team_standing_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/utils/broadcast_custom_scoring.dart';
 import 'package:chessever/utils/team_scoring_rules.dart';
+import 'package:chessever/utils/round_stage.dart';
 
 /// Pure team-standings computation for team events, following the chess
 /// team-event standard:
@@ -339,15 +341,19 @@ List<TeamMatch> buildTeamMatches({
     );
   }
 
-  // Latest round first; unparseable round ids sink to the bottom.
-  matches.sort((a, b) {
-    final ar = _roundNumber(a.roundSlug ?? a.roundId);
-    final br = _roundNumber(b.roundSlug ?? b.roundId);
-    if (ar == null && br == null) return 0;
-    if (ar == null) return 1;
-    if (br == null) return -1;
-    return br.compareTo(ar);
-  });
+  // Latest round first.
+  String slug(TeamMatch match) => match.roundSlug ?? match.roundId;
+  final stages = roundStages(
+    matches,
+    slug: slug,
+    playedAt:
+        (match) =>
+            match.boardGames
+                .map((board) => board.game.lastMoveTime)
+                .whereType<DateTime>()
+                .minOrNull,
+  );
+  matches.sort((a, b) => stages[slug(b)]!.compareTo(stages[slug(a)]!));
   return matches;
 }
 
@@ -388,13 +394,13 @@ TeamMatchResult _boardResultFor(GameStatus status, bool ourIsWhite) {
 }
 
 int? _roundNumber(String roundId) {
-  final m = RegExp(r'(\d+)').firstMatch(roundId);
-  return m == null ? null : int.tryParse(m.group(1)!);
+  final stage = RoundStage(roundId);
+  return stage.isPlain ? stage.number : null;
 }
 
 String _roundLabel(String roundId) {
-  final n = _roundNumber(roundId);
-  return n != null ? '$n.' : roundId;
+  final stage = RoundStage(roundId);
+  return stage.isPlain ? '${stage.number}.' : stage.label;
 }
 
 String _half(double v) =>
