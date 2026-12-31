@@ -25,6 +25,9 @@ enum DesktopGameFilterSection {
   result,
   year,
   format,
+
+  /// Head to Head's own: only a surface that names it shows it.
+  chess960,
 }
 
 /// [sections] limits the dialog to the filters a surface can actually apply
@@ -152,6 +155,7 @@ class _DesktopGameFilterDialogState extends State<_DesktopGameFilterDialog> {
   late GameColorFilter _color;
   late GameTimeControlFilter _timeControl;
   late GameOnlineFilter _online;
+  late bool _addChess960;
   late GameFinishFilter _finish;
   late int _minYear;
   late int _maxYear;
@@ -166,6 +170,7 @@ class _DesktopGameFilterDialogState extends State<_DesktopGameFilterDialog> {
     _color = filter.color;
     _timeControl = filter.timeControl;
     _online = filter.online;
+    _addChess960 = filter.addChess960;
     _finish = filter.finish;
     _minYear = filter.minYear;
     _maxYear = filter.maxYear;
@@ -185,7 +190,8 @@ class _DesktopGameFilterDialogState extends State<_DesktopGameFilterDialog> {
         !widget.showFormatFilter) {
       return false;
     }
-    return widget.sections?.contains(section) ?? true;
+    return widget.sections?.contains(section) ??
+        section != DesktopGameFilterSection.chess960;
   }
 
   /// A section is spaced from the one above it, when there is one.
@@ -351,6 +357,24 @@ class _DesktopGameFilterDialogState extends State<_DesktopGameFilterDialog> {
                                 onChanged: (v) => setState(() => _online = v),
                               ),
                             ),
+                          if (_gapBefore(DesktopGameFilterSection.chess960))
+                            const SizedBox(height: 16),
+                          if (_shows(DesktopGameFilterSection.chess960))
+                            _FilterSection(
+                              title: 'Chess960',
+                              child: _OptionGrid<bool>(
+                                value: _addChess960,
+                                values: const [false, true],
+                                label: (v) => v ? 'Include' : 'Leave out',
+                                icon:
+                                    (v) =>
+                                        v
+                                            ? Icons.shuffle_rounded
+                                            : Icons.block_rounded,
+                                onChanged:
+                                    (v) => setState(() => _addChess960 = v),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -471,6 +495,7 @@ class _DesktopGameFilterDialogState extends State<_DesktopGameFilterDialog> {
     _color = filter.color;
     _timeControl = filter.timeControl;
     _online = filter.online;
+    _addChess960 = filter.addChess960;
     _finish = filter.finish;
     _minYear = filter.minYear;
     _maxYear = filter.maxYear;
@@ -514,6 +539,7 @@ class _DesktopGameFilterDialogState extends State<_DesktopGameFilterDialog> {
       finish: _finish,
       timeControl: _timeControl,
       online: _online,
+      addChess960: _addChess960,
       eco: ecoText.isEmpty ? GameEcoFilter.all : GameEcoFilter.forCode(ecoText),
       minYear: _minYear,
       maxYear: _maxYear,

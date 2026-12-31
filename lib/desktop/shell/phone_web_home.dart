@@ -82,6 +82,7 @@ bool phonePaneHasFloatingSearch(TabKind? kind) =>
 /// Where the dock slides away with the header while the page scrolls.
 bool _slidingDock(TabKind? kind) =>
     kind == TabKind.favorites ||
+    kind == TabKind.headToHead ||
     kind == TabKind.events ||
     kind == TabKind.eventDetail ||
     kind == TabKind.tournamentDetail;

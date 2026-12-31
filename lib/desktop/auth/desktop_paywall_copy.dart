@@ -237,7 +237,7 @@ DesktopPaywallCopy _premiumCopy(
         planTitle: 'See head-to-head results',
         title: 'Head to Head is Premium',
         body:
-            'Upgrade to see the score of any two players or countries and '
+            'Upgrade to see the score of any two players and '
             'every game they played. Choosing them stays free.',
       );
     case DesktopAccessReason.premiumCollectionRead:
