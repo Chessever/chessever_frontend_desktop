@@ -843,7 +843,10 @@ class PerformanceStory {
     final left = event.roundsLeft;
     final pl = storyPlace(entry_.place);
     final togo =
-        left == null || left == 0 ? null : '${_many(left, 'round')} to go';
+        left == null || left == 0
+            ? null
+            // Two players play the games of one match.
+            : '${_many(left, event.table.length == 2 ? 'game' : 'round')} to go';
     final of = event.table.length;
     if (_knows) {
       if (_played.isEmpty && games.every((g) => !g.isPlaying)) {

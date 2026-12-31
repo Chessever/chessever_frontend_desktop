@@ -305,10 +305,15 @@ PlanStage? _roundsStage({
   required PlanState state,
   String status = '',
 }) {
-  final match = RegExp(
-    r'^\s*(\d+-(player|game)s?\s+)?match\b',
-    caseSensitive: false,
-  ).hasMatch(format ?? '');
+  // The players tell a match, where they are known: "Match Play" is for 16,
+  // and one for the world title was called by the names of the two.
+  final match =
+      players > 0
+          ? players == 2
+          : RegExp(
+            r'^\s*(\d+-(player|game)s?\s+)?match\b',
+            caseSensitive: false,
+          ).hasMatch(format ?? '');
   if (rounds <= 0 && !match) return null;
   final count = players > 0 ? players : playersSaid(format) ?? 0;
   return PlanStage(

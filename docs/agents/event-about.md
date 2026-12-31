@@ -27,8 +27,8 @@ Before the start the first one is "Who comes" ("Top players" in an open). The re
 - Nothing is drawn that is not known: no places from a broadcast of the top boards alone, no empty portraits before the players are named. An event with nothing to draw (teams, no players and no rounds) keeps its words alone.
 - Points of a playoff are not points of the tournament. A table that counts them is corrected (`_withoutPlayoff`).
 - The score between two players is open to everybody, one of its old games asks for Premium (`kHeadToHeadAccessContext`). When the old games did not load, the page says so and never "They have not met before".
-- A match is over once the other player cannot catch up, also in the bracket (`_settledEarly` in `knockout_bracket_builder.dart`), and only where the number of its games is certain: an odd number of listed games can still grow.
+- A match is over once the other player cannot catch up, also in the bracket (`_settledEarly` in `knockout_bracket_builder.dart`), and only where the number of its games is certain: an odd number of listed games can still grow, unless another stage has as many. A listed game without a time is still to come: the World Blitz final of 2026 had one. The phone has the same rule.
 - "Finals" of several matches play for all places; no tree is drawn from them.
 - Only the lane in front wears a color, the others run on one quiet ground, as on the phone.
 - On a phone's width the section is chosen in the header, a table of more than eight players opens as the race, and "How it works" shows the stage on now and the clock until it is opened.
-- Two players play the "games" of one match, not "rounds".
+- Two players play the "games" of one match, not "rounds". The players tell a match, not its format: "Match Play" is for 16. An "N-game Match" is never a knockout, whatever its rounds are called (`formatRulesOutKnockout`).

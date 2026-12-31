@@ -810,6 +810,8 @@ class EventDaysRow extends StatelessWidget {
             ? steps.single.name
             : steps.every((step) => step.name.startsWith('Round '))
             ? 'Rounds ${steps.first.number}–${steps.last.number}'
+            : steps.every((step) => step.name == 'Game ${step.number}')
+            ? 'Games ${steps.first.number}–${steps.last.number}'
             : '${steps.first.name} – ${steps.last.name}';
     return LayoutBuilder(
       builder: (context, box) {

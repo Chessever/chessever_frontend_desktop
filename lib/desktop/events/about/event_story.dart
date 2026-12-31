@@ -154,6 +154,8 @@ class EventSteps {
       return x.slug.compareTo(y.slug);
     }
 
+    // Two players play the games of one match.
+    final unit = players == 2 ? 'Game' : 'Round';
     final byRoundId = <String, int>{};
     final starts = <int, DateTime?>{};
     final names = <int, String>{};
@@ -168,7 +170,7 @@ class EventSteps {
       if (round.at != null && (first == null || round.at!.isBefore(first))) {
         starts[number] = round.at;
       }
-      names[number] = allNumbered ? 'Round $number' : round.name;
+      names[number] = allNumbered ? '$unit $number' : round.name;
     }
     final published = byRoundId.values.fold(0, math.max);
     final planned =
@@ -189,7 +191,7 @@ class EventSteps {
         for (var n = 1; n <= total; n++)
           EventStep(
             number: n,
-            name: names[n] ?? 'Round $n',
+            name: names[n] ?? '$unit $n',
             startsAt: starts[n],
           ),
         if (playoffs.isNotEmpty)

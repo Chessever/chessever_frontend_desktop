@@ -144,7 +144,8 @@ class EventDuel {
       final numbers =
           [for (final round in rounds) round.number].nonNulls.toSet().toList();
       return numbers.length == 2
-          ? 'Rounds ${numbers.first} and ${numbers.last}'
+          ? '${about.players.length == 2 ? 'Games' : 'Rounds'} '
+              '${numbers.first} and ${numbers.last}'
           : names.join(' and ');
     }
     return _roundOf(first);
