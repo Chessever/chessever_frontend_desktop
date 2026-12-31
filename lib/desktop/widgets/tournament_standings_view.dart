@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/player_name_link.dart';
 import 'package:chessever/desktop/share/standings_share_button.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
@@ -704,8 +705,8 @@ class TournamentStandingsView extends HookConsumerWidget {
       );
     }
 
-    return Column(
-      children: [
+    return CollapsingHeaderToolbar(
+      controls: [
         if (sections.isNotEmpty)
           PlayerStandingSectionSelect(
             tourId: selectedTourId,
@@ -727,254 +728,238 @@ class TournamentStandingsView extends HookConsumerWidget {
               ),
             ),
           ),
-        Expanded(
-          child: standings.when(
-            skipLoadingOnRefresh: true,
-            skipLoadingOnReload: true,
-            data: (snapshot) {
-              // The enclosing tournament ID can be the whole festival. Keep
-              // the section attached to the displayed rows during refreshes.
-              final sectionId =
-                  snapshot.selectedTourId.trim().isNotEmpty
-                      ? snapshot.selectedTourId
-                      : snapshot.tourIds.singleOrNull;
-              // Pagination categories ("Boards 1-66" + "Boards 67-126") carry
-              // independent 1..n tables; concatenating them interleaves
-              // duplicate ranks, so they use the combined snapshot instead.
-              final hasCompleteOfficialRoster =
-                  officialRosterByTourId.length == 1 &&
-                  officialRosterByTourId.values.every(
-                    (value) => value.hasValue,
-                  );
-              final players =
-                  hasCompleteOfficialRoster
-                      ? assignOverallRanks(
-                        _mergeOfficialRosterRows(
-                          officialRosterByTourId.values.expand(
-                            (value) =>
-                                value.valueOrNull ??
-                                const <PlayerStandingModel>[],
-                          ),
-                        ),
-                      )
-                      : snapshot.standings;
-              if (players.isEmpty) return const _Empty();
-              if (phoneQuery case final text?) {
-                final filter = EventRailSearch(text);
-                final matches =
-                    filter.isEmpty
-                        ? null
-                        : [
-                          for (final (i, player) in players.indexed)
-                            if (filter.matches(
-                              [
-                                player.title,
-                                player.name,
-                                player.countryCode,
-                                player.team,
-                              ].whereType<String>().join(' '),
-                            ))
-                              i,
-                        ];
-                if (matches != null && matches.isEmpty) {
-                  return const EventRailSearchMessage('No matching players.');
-                }
-                return ListView.builder(
-                  key: PageStorageKey((
-                    'phone-standings',
-                    tabId,
-                    tournamentId,
-                    selectedTourId,
-                    !filter.isEmpty,
-                  )),
-                  primary: false,
-                  padding: const EdgeInsets.only(bottom: 92),
-                  itemCount: matches?.length ?? players.length,
-                  itemBuilder: (context, index) {
-                    final original = matches?[index] ?? index;
-                    final player = players[original];
-                    return PhoneStandingRow(
-                      player: player,
-                      rank: player.overallRank ?? original + 1,
-                      photoResolver: photoResolver,
-                      onOpenScoreCard:
-                          () => _openScoreCard(ref, player, sectionId),
-                    );
-                  },
-                );
-              }
-              final q = query.trim().toLowerCase();
-              final filtered =
-                  q.isEmpty
-                      ? players
-                      : players
-                          .where((p) {
-                            if (p.name.toLowerCase().contains(q)) return true;
-                            if ((p.title ?? '').toLowerCase().contains(q)) {
-                              return true;
-                            }
-                            if (p.countryCode.toLowerCase().contains(q)) {
-                              return true;
-                            }
-                            return false;
-                          })
-                          .toList(growable: false);
-              if (filtered.isEmpty) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Text(
-                      'No standings match "$q"',
-                      style: TextStyle(
-                        color: context.chessColors.secondary,
-                        fontSize: 13,
+      ],
+      body: standings.when(
+        skipLoadingOnRefresh: true,
+        skipLoadingOnReload: true,
+        data: (snapshot) {
+          // The enclosing tournament ID can be the whole festival. Keep
+          // the section attached to the displayed rows during refreshes.
+          final sectionId =
+              snapshot.selectedTourId.trim().isNotEmpty
+                  ? snapshot.selectedTourId
+                  : snapshot.tourIds.singleOrNull;
+          // Pagination categories ("Boards 1-66" + "Boards 67-126") carry
+          // independent 1..n tables; concatenating them interleaves
+          // duplicate ranks, so they use the combined snapshot instead.
+          final hasCompleteOfficialRoster =
+              officialRosterByTourId.length == 1 &&
+              officialRosterByTourId.values.every((value) => value.hasValue);
+          final players =
+              hasCompleteOfficialRoster
+                  ? assignOverallRanks(
+                    _mergeOfficialRosterRows(
+                      officialRosterByTourId.values.expand(
+                        (value) =>
+                            value.valueOrNull ?? const <PlayerStandingModel>[],
                       ),
                     ),
-                  ),
+                  )
+                  : snapshot.standings;
+          if (players.isEmpty) return const _Empty();
+          if (phoneQuery case final text?) {
+            final filter = EventRailSearch(text);
+            final matches =
+                filter.isEmpty
+                    ? null
+                    : [
+                      for (final (i, player) in players.indexed)
+                        if (filter.matches(
+                          [
+                            player.title,
+                            player.name,
+                            player.countryCode,
+                            player.team,
+                          ].whereType<String>().join(' '),
+                        ))
+                          i,
+                    ];
+            if (matches != null && matches.isEmpty) {
+              return const EventRailSearchMessage('No matching players.');
+            }
+            return ListView.builder(
+              key: PageStorageKey((
+                'phone-standings',
+                tabId,
+                tournamentId,
+                selectedTourId,
+                !filter.isEmpty,
+              )),
+              primary: false,
+              padding: const EdgeInsets.only(bottom: 92),
+              itemCount: matches?.length ?? players.length,
+              itemBuilder: (context, index) {
+                final original = matches?[index] ?? index;
+                final player = players[original];
+                return PhoneStandingRow(
+                  player: player,
+                  rank: player.overallRank ?? original + 1,
+                  photoResolver: photoResolver,
+                  onOpenScoreCard: () => _openScoreCard(ref, player, sectionId),
                 );
-              }
-              final scopedGames = scopeTournamentStandingsGames(
-                snapshot,
-                games,
-              );
-              final roundTable = buildTournamentStandingsRoundTable(
-                standings: players,
-                games: scopedGames,
-                officialResults: officialResults,
-                allowMultipleGamesPerStage: allowMultipleGamesPerStage,
-              );
-              final tiebreakColumns = <String, PublishedTiebreak>{};
-              for (final player in players) {
-                for (final tiebreak in player.tiebreaks) {
-                  tiebreakColumns.putIfAbsent(
-                    tiebreak.identity,
-                    () => tiebreak,
-                  );
-                }
-              }
-              final tiebreaksToggle = StandingsTiebreaksToggle.worthFolding(
-                tiebreakColumns.length,
-              );
-              final publishedTiebreaks =
-                  tiebreaksToggle && !tiebreaksOpen
-                      ? const <PublishedTiebreak>[]
-                      : tiebreakColumns.values.toList(growable: false);
-              // Chess-Results SNo and Club/City columns appear only when the
-              // table publishes them, so other tables keep their layout.
-              final identity = _StandingsIdentityColumns(
-                startNumber: players.any((p) => p.startNumber != null),
-                club: players.any((p) => _clubName(p) != null),
-              );
-              // Built once outside the LayoutBuilder: the rows never depend on
-              // the width, so a resize frame only re-lays them out.
-              final list = DesktopScrollHost(
-                child: ListView.separated(
-                  key: PageStorageKey<String>(
-                    'tournament-detail-standings:$tabId',
+              },
+            );
+          }
+          final q = query.trim().toLowerCase();
+          final filtered =
+              q.isEmpty
+                  ? players
+                  : players
+                      .where((p) {
+                        if (p.name.toLowerCase().contains(q)) return true;
+                        if ((p.title ?? '').toLowerCase().contains(q)) {
+                          return true;
+                        }
+                        if (p.countryCode.toLowerCase().contains(q)) {
+                          return true;
+                        }
+                        return false;
+                      })
+                      .toList(growable: false);
+          if (filtered.isEmpty) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(
+                  'No standings match "$q"',
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 13,
                   ),
-                  physics: const DesktopScrollPhysics(),
-                  padding: PageGrid.sides(context, top: 8, bottom: 24),
-                  itemCount: filtered.length + 1,
-                  separatorBuilder:
-                      (_, i) => Divider(
-                        color:
-                            i == 0
-                                ? Colors.transparent
-                                : context.chessColors.divider,
-                        height: 1,
-                      ),
-                  itemBuilder: (context, i) {
-                    if (i == 0) {
-                      return _StandingsHeaderRow(
-                        columns: roundTable.columns,
-                        tiebreaks: publishedTiebreaks,
-                        tiebreaksToggle: tiebreaksToggle,
-                        identity: identity,
-                      );
-                    }
-
-                    final p = filtered[i - 1];
-                    return _StandingsPlayerRow(
-                      player: p,
-                      rank: p.overallRank ?? players.indexOf(p) + 1,
-                      flagFederation: _flagFederation(ref, p.countryCode),
-                      rounds: roundTable,
-                      tiebreaks: publishedTiebreaks,
-                      tiebreaksToggle: tiebreaksToggle,
-                      identity: identity,
-                      photoResolver:
-                          photoResolver ??
-                          (fideId) =>
-                              FidePhotoService.getPhotoUrlOrNull(fideId),
-                      onOpenScoreCard: () => _openScoreCard(ref, p, sectionId),
-                      onOpenGame:
-                          (game) =>
-                              _openGame(ref, game, scopedGames, openGeneration),
-                      consultationPair: consultationPairFor(p.name),
-                    );
-                  },
                 ),
+              ),
+            );
+          }
+          final scopedGames = scopeTournamentStandingsGames(snapshot, games);
+          final roundTable = buildTournamentStandingsRoundTable(
+            standings: players,
+            games: scopedGames,
+            officialResults: officialResults,
+            allowMultipleGamesPerStage: allowMultipleGamesPerStage,
+          );
+          final tiebreakColumns = <String, PublishedTiebreak>{};
+          for (final player in players) {
+            for (final tiebreak in player.tiebreaks) {
+              tiebreakColumns.putIfAbsent(tiebreak.identity, () => tiebreak);
+            }
+          }
+          final tiebreaksToggle = StandingsTiebreaksToggle.worthFolding(
+            tiebreakColumns.length,
+          );
+          final publishedTiebreaks =
+              tiebreaksToggle && !tiebreaksOpen
+                  ? const <PublishedTiebreak>[]
+                  : tiebreakColumns.values.toList(growable: false);
+          // Chess-Results SNo and Club/City columns appear only when the
+          // table publishes them, so other tables keep their layout.
+          final identity = _StandingsIdentityColumns(
+            startNumber: players.any((p) => p.startNumber != null),
+            club: players.any((p) => _clubName(p) != null),
+          );
+          // Built once outside the LayoutBuilder: the rows never depend on
+          // the width, so a resize frame only re-lays them out.
+          final list = DesktopScrollHost(
+            child: CollapsingHeaderScrollView.builder(
+              key: PageStorageKey<String>('tournament-detail-standings:$tabId'),
+              physics: const DesktopScrollPhysics(),
+              padding: PageGrid.sides(context, top: 8, bottom: 24),
+              itemCount: filtered.length + 1,
+              separatorBuilder:
+                  (_, i) => Divider(
+                    color:
+                        i == 0
+                            ? Colors.transparent
+                            : context.chessColors.divider,
+                    height: 1,
+                  ),
+              itemBuilder: (context, i) {
+                if (i == 0) {
+                  return _StandingsHeaderRow(
+                    columns: roundTable.columns,
+                    tiebreaks: publishedTiebreaks,
+                    tiebreaksToggle: tiebreaksToggle,
+                    identity: identity,
+                  );
+                }
+
+                final p = filtered[i - 1];
+                return _StandingsPlayerRow(
+                  player: p,
+                  rank: p.overallRank ?? players.indexOf(p) + 1,
+                  flagFederation: _flagFederation(ref, p.countryCode),
+                  rounds: roundTable,
+                  tiebreaks: publishedTiebreaks,
+                  tiebreaksToggle: tiebreaksToggle,
+                  identity: identity,
+                  photoResolver:
+                      photoResolver ??
+                      (fideId) => FidePhotoService.getPhotoUrlOrNull(fideId),
+                  onOpenScoreCard: () => _openScoreCard(ref, p, sectionId),
+                  onOpenGame:
+                      (game) =>
+                          _openGame(ref, game, scopedGames, openGeneration),
+                  consultationPair: consultationPairFor(p.name),
+                );
+              },
+            ),
+          );
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final requiredWidth =
+                  _StandingsLayout.tableWidth(roundTable.columns) +
+                  identity.width +
+                  (tiebreaksToggle ? StandingsTiebreaksToggle.width : 0) +
+                  publishedTiebreaks.length * _StandingsLayout.tiebreakWidth +
+                  _StandingsLayout.horizontalPadding;
+              final contentWidth = math.max(
+                constraints.maxWidth,
+                requiredWidth,
               );
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  final requiredWidth =
-                      _StandingsLayout.tableWidth(roundTable.columns) +
-                      identity.width +
-                      (tiebreaksToggle ? StandingsTiebreaksToggle.width : 0) +
-                      publishedTiebreaks.length *
-                          _StandingsLayout.tiebreakWidth +
-                      _StandingsLayout.horizontalPadding;
-                  final contentWidth = math.max(
-                    constraints.maxWidth,
-                    requiredWidth,
-                  );
-                  return Scrollbar(
-                    controller: horizontalController,
-                    scrollbarOrientation: ScrollbarOrientation.bottom,
-                    child: SingleChildScrollView(
-                      controller: horizontalController,
-                      scrollDirection: Axis.horizontal,
-                      physics: const DesktopScrollPhysics(),
-                      child: SizedBox(
-                        width: contentWidth,
-                        height: constraints.maxHeight,
-                        child: list,
-                      ),
-                    ),
-                  );
-                },
+              return Scrollbar(
+                controller: horizontalController,
+                scrollbarOrientation: ScrollbarOrientation.bottom,
+                child: SingleChildScrollView(
+                  controller: horizontalController,
+                  scrollDirection: Axis.horizontal,
+                  physics: const DesktopScrollPhysics(),
+                  child: SizedBox(
+                    width: contentWidth,
+                    height: constraints.maxHeight,
+                    child: list,
+                  ),
+                ),
               );
             },
-            loading:
-                () => Center(
-                  child: SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: DesktopSpinner(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation(
-                        context.chessColors.accent,
-                      ),
-                    ),
+          );
+        },
+        loading:
+            () => Center(
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: DesktopSpinner(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation(
+                    context.chessColors.accent,
                   ),
                 ),
-            error:
-                (e, _) => Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Text(
-                      'Could not load standings: $e',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: context.chessColors.error,
-                        fontSize: 12,
-                      ),
-                    ),
+              ),
+            ),
+        error:
+            (e, _) => Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(
+                  'Could not load standings: $e',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: context.chessColors.error,
+                    fontSize: 12,
                   ),
                 ),
-          ),
-        ),
-      ],
+              ),
+            ),
+      ),
     );
   }
 

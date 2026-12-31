@@ -256,6 +256,115 @@ class _RenderHeaderTail extends RenderProxyBox {
   }
 }
 
+/// The primary vertical scroll view of an event tab. Keep padding and list
+/// separators inside the content so they never affect the header's travel.
+class CollapsingHeaderScrollView extends CustomScrollView {
+  CollapsingHeaderScrollView({
+    super.key,
+    super.controller,
+    super.physics,
+    super.primary,
+    required EdgeInsetsGeometry padding,
+    required Widget child,
+  }) : super(
+         slivers: [
+           const CollapsingHeaderSpacer(),
+           SliverToBoxAdapter(child: Padding(padding: padding, child: child)),
+         ],
+       );
+
+  CollapsingHeaderScrollView.builder({
+    super.key,
+    super.physics,
+    super.primary,
+    required EdgeInsetsGeometry padding,
+    required int itemCount,
+    required IndexedWidgetBuilder itemBuilder,
+    IndexedWidgetBuilder? separatorBuilder,
+  }) : super(
+         slivers: [
+           const CollapsingHeaderSpacer(),
+           SliverPadding(
+             padding: padding,
+             sliver:
+                 separatorBuilder == null
+                     ? SliverList.builder(
+                       itemCount: itemCount,
+                       itemBuilder: itemBuilder,
+                     )
+                     : SliverList.separated(
+                       itemCount: itemCount,
+                       itemBuilder: itemBuilder,
+                       separatorBuilder: separatorBuilder,
+                     ),
+           ),
+         ],
+       );
+}
+
+/// A toolbar outside the vertical list has to follow the visible edge of the
+/// header. The list already reserves that space with its first sliver.
+class CollapsingHeaderToolbar extends StatelessWidget {
+  const CollapsingHeaderToolbar({
+    super.key,
+    required this.controls,
+    required this.body,
+  });
+
+  final List<Widget> controls;
+  final Widget body;
+
+  @override
+  Widget build(BuildContext context) {
+    if (controls.isEmpty) return body;
+    final room =
+        context
+            .dependOnInheritedWidgetOfExactType<_CollapsingHeaderScope>()
+            ?.room;
+    return CustomMultiChildLayout(
+      delegate: _ToolbarLayout(room),
+      children: [
+        LayoutId(id: 0, child: body),
+        LayoutId(
+          id: 1,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: controls,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ToolbarLayout extends MultiChildLayoutDelegate {
+  _ToolbarLayout(this.room) : super(relayout: room?.open);
+
+  final _HeaderRoom? room;
+
+  @override
+  void performLayout(Size size) {
+    final bar = layoutChild(1, BoxConstraints.tightFor(width: size.width));
+    layoutChild(
+      0,
+      BoxConstraints.tight(
+        Size(size.width, math.max(0, size.height - bar.height)),
+      ),
+    );
+    positionChild(0, Offset(0, bar.height));
+    final header = room;
+    final offset =
+        header != null && header.inLayout
+            ? header.extent * header.open.value
+            : 0.0;
+    positionChild(1, Offset(0, offset));
+  }
+
+  @override
+  bool shouldRelayout(_ToolbarLayout oldDelegate) => room != oldDelegate.room;
+}
+
 /// The first sliver of a list that scrolls its page's header away together
 /// with its own content. It is as tall as the header is above its folded bar,
 /// and takes no room on a page whose header folds the usual way.
@@ -293,7 +402,9 @@ class _CollapsingHeaderSpacerState extends State<CollapsingHeaderSpacer> {
 
 /// Carries the header's room from the page's layout to the list's.
 class _HeaderRoom {
-  _HeaderRoom(this.changed);
+  _HeaderRoom(this.changed, this.open);
+
+  final Animation<double> open;
 
   /// Told when the first list joins and when the last one leaves.
   final VoidCallback changed;
@@ -562,7 +673,7 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
   final _bodyKey = GlobalKey();
 
   /// The list that scrolls the header away, while there is one.
-  late final _HeaderRoom _room = _HeaderRoom(_listChanged);
+  late final _HeaderRoom _room = _HeaderRoom(_listChanged, _open);
 
   /// How far such a list has left the header open, and whether the last phase
   /// was a peek, which closes over a short animation.

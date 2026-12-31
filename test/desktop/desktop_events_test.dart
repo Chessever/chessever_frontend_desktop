@@ -275,7 +275,7 @@ void main() {
         expect(find.text('Event overview'), findsOneWidget);
         requests.last.complete(page(title: 'Updated event'));
         await tester.pumpAndSettle();
-        expect(find.text('Updated event'), findsOneWidget);
+        expect(find.text('Updated event').hitTestable(), findsOneWidget);
         expect(find.textContaining('out of date'), findsNothing);
         expect(container.read(desktopWebLocationProvider), path);
         container.invalidate(details);
