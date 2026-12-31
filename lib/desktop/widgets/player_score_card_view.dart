@@ -81,6 +81,7 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provid
 import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/theme/app_theme.dart';
 
+import 'package:chessever/utils/repeated_games.dart';
 import 'package:chessever/utils/consultation_pairs.dart';
 import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/utils/fide_time_control_pool.dart';
@@ -1393,7 +1394,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         if (score(opp) > score(exOpp)) byId[g.gameId] = g;
       }
     }
-    final result = byId.values.toList();
+    final result = withoutRepeatedCards([...byId.values]);
 
     final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     if (hasEventContext) {

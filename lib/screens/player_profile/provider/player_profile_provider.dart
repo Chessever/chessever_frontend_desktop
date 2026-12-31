@@ -25,6 +25,7 @@ import 'package:chessever/utils/eco_openings.dart';
 import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/utils/twic_player_enrichment.dart';
 import 'package:chessever/utils/gamebase_row_player_name.dart';
+import 'package:chessever/utils/repeated_games.dart';
 
 final playerGamesSelectionModeProvider =
     StateProvider.family<bool, PlayerProfileKey>((ref, key) => false);
@@ -285,10 +286,10 @@ final playerGamesDataProvider = FutureProvider.family
         );
 
         final allGames =
-            games
-                .map((game) => GamesTourModel.fromGame(game))
-                .where((game) => !_isVariantEvent(game.tourSlug))
-                .toList();
+            withoutRepeatedCards([
+              for (final game in games.map(GamesTourModel.fromGame))
+                if (!_isVariantEvent(game.tourSlug)) game,
+            ]);
 
         // Sort by date descending
         final epochFallback = DateTime.fromMillisecondsSinceEpoch(0);
@@ -370,10 +371,10 @@ final playerGamesDataKeyProvider = FutureProvider.family.autoDispose<
     }
 
     final allGames =
-        games
-            .map((game) => GamesTourModel.fromGame(game))
-            .where((game) => !_isVariantEvent(game.tourSlug))
-            .toList();
+        withoutRepeatedCards([
+          for (final game in games.map(GamesTourModel.fromGame))
+            if (!_isVariantEvent(game.tourSlug)) game,
+        ]);
 
     // Sort by date descending
     final epochFallback = DateTime.fromMillisecondsSinceEpoch(0);
@@ -2983,10 +2984,10 @@ class PlayerProfileGamesNotifier
         final games = await _loadAllSupabaseGames(gameRepo);
 
         allGames =
-            games
-                .map((game) => GamesTourModel.fromGame(game))
-                .where((game) => !_isVariantEvent(game.tourSlug))
-                .toList();
+            withoutRepeatedCards([
+              for (final game in games.map(GamesTourModel.fromGame))
+                if (!_isVariantEvent(game.tourSlug)) game,
+            ]);
         totalCount = allGames.length;
       }
 
