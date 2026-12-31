@@ -30,7 +30,6 @@ import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -49,6 +48,7 @@ import 'package:chessever/desktop/panes/library_pane.dart'
         openDatabaseWorkspaceTab;
 import 'package:chessever/desktop/services/play/play_profile_repository.dart'
     show playUserProfileProvider;
+import 'package:chessever/desktop/services/desktop_open_dialog.dart';
 import 'package:chessever/desktop/services/local_chess_drop_zone.dart';
 import 'package:chessever/desktop/services/local_chess_database_repository.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
@@ -5516,18 +5516,10 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
       }
       return;
     }
-    final files = await FilePicker.pickFiles(
-      dialogTitle: 'Import player PGN',
-      type: FileType.custom,
-      allowedExtensions: localChessPickerExtensions,
-      windowsOptions: const WindowsOptions(lockParentWindow: true),
-      linuxOptions: const LinuxOptions(lockParentWindow: true),
+    final paths = await pickDesktopFiles(
+      title: 'Import player PGN',
+      extensions: localChessPickerExtensions,
     );
-    final paths = files
-        .map((file) => file.path)
-        .whereType<String>()
-        .where((path) => path.trim().isNotEmpty)
-        .toList(growable: false);
     if (paths.isEmpty) return;
     await _importPaths(paths);
   }
@@ -5544,13 +5536,8 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
       }
       return;
     }
-    final directoryUri = await FilePicker.pickDirectory(
-      dialogTitle: 'Import player PGN folder',
-      windowsOptions: const WindowsOptions(lockParentWindow: true),
-      linuxOptions: const LinuxOptions(lockParentWindow: true),
-    );
-    final path = directoryUri?.toFilePath();
-    if (path == null || path.trim().isEmpty) return;
+    final path = await pickDesktopFolder(title: 'Import player PGN folder');
+    if (path == null) return;
     await _importPaths(<String>[path]);
   }
 

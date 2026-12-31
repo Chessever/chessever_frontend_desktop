@@ -2103,11 +2103,13 @@ void main() {
         expect(rows.covers('g3'), isFalse);
         rows.active = true;
         expect(during(1), 1);
+        // Switched off: the next question comes after 5 minutes, give or take
+        // the tenth that keeps readers apart.
         table = null;
-        expect(during(290), 1);
+        expect(during(250), 1);
         expect(rows.rowOf('r', 'g3'), isNull);
         table = {'g3': row(5, id: 'g3')};
-        expect(during(60), greaterThan(5));
+        expect(during(120), greaterThan(5));
         table = {'g3': row(5, id: 'g3', status: '1-0')};
         during(20);
         expect(during(600), 0);
@@ -2141,51 +2143,59 @@ void main() {
     testWidgets('the end stays on a card the list has called finished', (
       tester,
     ) async {
-      var table = row(4);
-      final rows = LiveRoundRows((_) async => {'g': table});
-      var listFinished = false;
-      late StateSetter rebuild;
-      late GamesTourModel shown;
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [liveRoundRowsProvider.overrideWithValue(rows)],
-          child: StatefulBuilder(
-            builder: (_, setState) {
-              rebuild = setState;
-              return Consumer(
-                builder: (_, ref, _) {
-                  shown = withLiveRoundRow(
-                    ref,
-                    fed(2),
-                    batchKey: LiveGamesBatchKey(
-                      scopeId: 's',
-                      gameIds: const ['g'],
-                    ),
-                    streamEnabled: !listFinished,
-                    active: true,
-                  );
-                  return const SizedBox.shrink();
-                },
-              );
-            },
-          ),
-        ),
+      // The games are of a fixed day, and a round nobody has played in for
+      // hours is hardly asked about any more.
+      final began = tester.binding.clock.now();
+      final onTheDay = Clock(
+        () => movedAt(4).add(tester.binding.clock.now().difference(began)),
       );
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pump();
-      expect(shown.fen, after(4).fen);
-      rebuild(() => listFinished = true);
-      await tester.pump();
-      expect(shown.fen, after(4).fen);
-      table = row(6, status: '0-1');
-      await tester.pump(const Duration(seconds: 4));
-      await tester.pump();
-      expect((shown.fen, shown.gameStatus), (
-        after(6).fen,
-        GameStatus.blackWins,
-      ));
-      await tester.pumpWidget(const SizedBox.shrink());
-      rows.dispose();
+      await withClock(onTheDay, () async {
+        var table = row(4);
+        final rows = LiveRoundRows((_) async => {'g': table});
+        var listFinished = false;
+        late StateSetter rebuild;
+        late GamesTourModel shown;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [liveRoundRowsProvider.overrideWithValue(rows)],
+            child: StatefulBuilder(
+              builder: (_, setState) {
+                rebuild = setState;
+                return Consumer(
+                  builder: (_, ref, _) {
+                    shown = withLiveRoundRow(
+                      ref,
+                      fed(2),
+                      batchKey: LiveGamesBatchKey(
+                        scopeId: 's',
+                        gameIds: const ['g'],
+                      ),
+                      streamEnabled: !listFinished,
+                      active: true,
+                    );
+                    return const SizedBox.shrink();
+                  },
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        expect(shown.fen, after(4).fen);
+        rebuild(() => listFinished = true);
+        await tester.pump();
+        expect(shown.fen, after(4).fen);
+        table = row(6, status: '0-1');
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pump();
+        expect((shown.fen, shown.gameStatus), (
+          after(6).fen,
+          GameStatus.blackWins,
+        ));
+        await tester.pumpWidget(const SizedBox.shrink());
+        rows.dispose();
+      });
     });
 
     test('a round that cannot be read is asked less and less', () {

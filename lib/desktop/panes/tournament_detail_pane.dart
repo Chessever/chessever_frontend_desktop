@@ -497,6 +497,9 @@ class _TournamentDetailContent extends HookConsumerWidget {
             gamesControls,
           Expanded(
             child: CollapsingHeaderLayout.wrap(
+              phone:
+                  compact &&
+                  effectiveSegment != TournamentDetailSegment.bracket,
               resetKey: effectiveSegment,
               header: desktopHeader() ?? embeddedHeader,
               body: Focus(

@@ -71,6 +71,7 @@ void main() {
       });
       final container = ProviderContainer(
         overrides: [
+          sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
           groupBroadcastRepositoryProvider.overrideWithValue(_RapidThenBlitz()),
           desktopEventsReaderProvider.overrideWithValue(
             DesktopEventsReader(client),
@@ -102,6 +103,7 @@ void main() {
       final rounds = _HomeRounds();
       final container = ProviderContainer(
         overrides: [
+          sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
           groupBroadcastRepositoryProvider.overrideWithValue(_PrimaryTour()),
           initialGroupToursProvider.overrideWith((_, _) async => const []),
           roundRepositoryProvider.overrideWithValue(rounds),
@@ -238,6 +240,7 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
+          sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
           groupBroadcastRepositoryProvider.overrideWithValue(repo),
           desktopEventsReaderProvider.overrideWithValue(reader),
           eventArtworkProvider.overrideWith(
@@ -363,6 +366,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
             groupBroadcastRepositoryProvider.overrideWithValue(repo),
             tourRepositoryProvider.overrideWithValue(repo),
             liveRoundsIdProvider.overrideWith((_) => Stream.value(const [])),
@@ -425,6 +429,7 @@ void main() {
     final response = Completer<http.Response>();
     final container = ProviderContainer(
       overrides: [
+        sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
         groupBroadcastRepositoryProvider.overrideWithValue(_PrimaryTour()),
         desktopEventsReaderProvider.overrideWithValue(
           DesktopEventsReader(MockClient((_) => response.future)),
@@ -489,6 +494,7 @@ void main() {
       };
       container = ProviderContainer(
         overrides: [
+          sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
           groupBroadcastRepositoryProvider.overrideWithValue(
             groups ?? _OwnPrimaryTour(),
           ),
@@ -840,6 +846,7 @@ void main() {
       final response = Completer<http.Response>();
       final container = ProviderContainer(
         overrides: [
+          sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
           groupBroadcastRepositoryProvider.overrideWithValue(
             _UnavailableCoverage(true, null),
           ),
@@ -964,6 +971,7 @@ void main() {
         final rounds = _CheckedRounds();
         final container = ProviderContainer(
           overrides: [
+            sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
             groupBroadcastRepositoryProvider.overrideWithValue(
               _UnavailableCoverage(true, null),
             ),
@@ -1376,6 +1384,11 @@ class _UnavailableCoverage extends _PrimaryTour implements TourRepository {
     loadedGroups.add(groupId);
     return const [];
   }
+
+  // Both repositories have one, with different answers. This one has none.
+  @override
+  Future<Never> getEventSections(Object id) async =>
+      throw StateError('Sections unavailable');
 }
 
 class _PrimaryTour implements GroupBroadcastRepository {

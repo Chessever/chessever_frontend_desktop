@@ -15,13 +15,17 @@ import 'package:chessever/repository/supabase/tour/event_tours_reader.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_detail_view_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_auto_pin_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_pin_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 
 import 'package:chessever/screens/tour_detail/provider/event_sections_watch.dart';
@@ -188,6 +192,277 @@ void main() {
         watch.start();
         expect(time.pendingTimers, isEmpty);
       });
+    });
+  });
+
+  group('a knockout page left open', () {
+    final next = _round(
+      id: 'beside-2',
+      tourId: 'beside',
+      startsAt: DateTime.utc(2026, 12, 30, 16, 5),
+    );
+
+    test('shows the next game of a stage beside the selected one', () {
+      fakeAsync((async) {
+        final page = _openKnockout(
+          async,
+          selected: 'Event | Semifinals',
+          beside: 'Event | Finals',
+        );
+        expect(page.shown, {'h0', 'b1'});
+
+        // The round and its pairing come first, the first move minutes later.
+        page.rounds['beside']!.add(next);
+        page.put(_pairing('b2', 'beside', 'beside-2'));
+        page.wait(120);
+        expect(page.shown, isNot(contains('b2')));
+
+        page.put(_begun(page.games['b2']!));
+        page.reads.clear();
+        page.goLive(['here-1', 'beside-1', 'beside-2']);
+        page.wait(6);
+        expect(page.shown, contains('b2'));
+        // One look at that round alone; the row itself is not read again.
+        expect(page.readsOf('beside'), ['updates beside: beside-2']);
+
+        // The move was a mistake and is taken back.
+        page.put(_pairing('b2', 'beside', 'beside-2'));
+        page.wait(100);
+        expect(page.shown, isNot(contains('b2')));
+        page.close();
+      });
+    });
+
+    test('looks three times at most for a round without a move', () {
+      fakeAsync((async) {
+        final page = _openKnockout(
+          async,
+          selected: 'Event | Semifinals',
+          beside: 'Event | Finals',
+        );
+        page.wait(5);
+        page.reads.clear();
+        // Live before the page has heard of the round.
+        page.goLive(['here-1', 'beside-1', 'beside-2']);
+        page.rounds['beside']!.add(next);
+        page.wait(600);
+        expect(
+          page.readsOf('beside').where((read) => read.endsWith(': beside-2')),
+          hasLength(3),
+        );
+        // Else the usual quiet cadence: once in 45 seconds.
+        expect(page.readsOf('beside').length, lessThanOrEqualTo(3 + 14));
+
+        page.registry.setAppVisible(false);
+        page.reads.clear();
+        page.rounds['beside']!.add(
+          _round(
+            id: 'beside-3',
+            tourId: 'beside',
+            startsAt: DateTime.utc(2026, 12, 30, 16, 20),
+          ),
+        );
+        page.goLive(['beside-3']);
+        page.wait(600);
+        expect(page.readsOf('beside'), isEmpty);
+        page.close();
+      });
+    });
+
+    Iterable<String> looksAt(_OpenKnockoutPage page, String round) =>
+        page.readsOf('beside').where((read) => read.endsWith(': $round'));
+
+    test('a slow look costs no round one of its looks', () {
+      fakeAsync((async) {
+        final page = _openKnockout(
+          async,
+          selected: 'Event | Semifinals',
+          beside: 'Event | Finals',
+        );
+        page.wait(5);
+        page.readTakes = const Duration(seconds: 8);
+        page.rounds['beside']!.add(next);
+        page.goLive(['here-1', 'beside-1', 'beside-2']);
+        while (looksAt(page, 'beside-2').isEmpty) {
+          page.wait(1);
+        }
+        // Another round goes live while the first look is on its way.
+        page.rounds['beside']!.add(
+          _round(
+            id: 'beside-3',
+            tourId: 'beside',
+            startsAt: DateTime.utc(2026, 12, 30, 16, 6),
+          ),
+        );
+        page.goLive(['here-1', 'beside-1', 'beside-2', 'beside-3']);
+        page.wait(300);
+        final looks = [
+          for (final read in page.readsOf('beside'))
+            if (read.startsWith('updates') && !read.contains('beside-1')) read,
+        ];
+        for (final round in ['beside-2', 'beside-3']) {
+          expect(looks.where((read) => read.contains(round)), hasLength(3));
+        }
+        page.close();
+      });
+    });
+
+    test('a pause after failed reads costs no look either', () {
+      fakeAsync((async) {
+        final page = _openKnockout(
+          async,
+          selected: 'Event | Semifinals',
+          beside: 'Event | Finals',
+        );
+        page.wait(5);
+        page.failing = 'beside';
+        int failed() =>
+            page
+                .readsOf('beside')
+                .where((read) => read.startsWith('updates'))
+                .length;
+        // From the fifth failure on the pause is 45 seconds and more.
+        for (var s = 0; s < 1200 && failed() < 5; s++) {
+          page.wait(1);
+        }
+        expect(failed(), 5);
+        page.failing = null;
+        page.rounds['beside']!.add(next);
+        page.goLive(['here-1', 'beside-1', 'beside-2']);
+        page.wait(40);
+        expect(looksAt(page, 'beside-2'), isEmpty);
+        page.wait(120);
+        expect(looksAt(page, 'beside-2'), hasLength(3));
+        page.close();
+      });
+    });
+
+    test('a round that went live just before the page was hidden is looked '
+        'at on return', () {
+      fakeAsync((async) {
+        final page = _openKnockout(
+          async,
+          selected: 'Event | Semifinals',
+          beside: 'Event | Finals',
+        );
+        page.rounds['beside']!.add(next);
+        page.put(_pairing('b2', 'beside', 'beside-2'));
+        page.wait(120);
+        page.put(_begun(page.games['b2']!));
+        page.goLive(['here-1', 'beside-1', 'beside-2']);
+        page.wait(1);
+        page.registry.setAppVisible(false);
+        page.reads.clear();
+        page.wait(60);
+        expect(page.reads, isEmpty);
+
+        page.registry.setAppVisible(true);
+        page.wait(6);
+        expect(page.shown, contains('b2'));
+        expect(page.readsOf('beside'), ['updates beside: beside-2']);
+        page.close();
+      });
+    });
+
+    test('keeps the Open and the Women apart', () {
+      fakeAsync((async) {
+        final page = _openKnockout(
+          async,
+          selected: 'Event Open & Women | Open Knockout',
+          beside: 'Event Open & Women | Women Knockout',
+        );
+        Round stage(String id, String name, DateTime start) => Round(
+          id: id,
+          slug: name.toLowerCase().replaceAll(' | ', '-').replaceAll(' ', '-'),
+          tourId: 'here',
+          tourSlug: 'here',
+          name: name,
+          createdAt: start,
+          startsAt: start,
+          url: '',
+        );
+        final soon = DateTime.now().add(const Duration(hours: 1));
+        page.rounds['here'] = [
+          stage('here-0', 'Quarterfinals | Game 1', DateTime.utc(2020)),
+          stage('here-1', 'Semifinals | Game 1', DateTime.utc(2020)),
+          stage('here-2', 'Finals | Game 1', soon),
+          stage('here-3', 'Finals | Game 2', soon),
+        ];
+        page
+          ..put(_begun(_pairing('q1', 'here', 'here-0'), status: '1-0'))
+          // Never played: the match was decided without it.
+          ..put(_pairing('q2', 'here', 'here-0'))
+          ..put(_pairing('f1', 'here', 'here-2'))
+          ..put(_unknownPairing('f2', 'here', 'here-3'));
+        page.wait(120);
+        final grouped = page.container.read(gamesTourGroupedProvider);
+        expect(
+          {
+            for (final round in grouped.rounds)
+              round.name: [
+                for (final game in grouped.gamesByRound[round.id]!) game.gameId,
+              ],
+          },
+          {
+            'Quarterfinals': ['q1'],
+            'Semifinals': ['h0'],
+            'Finals': ['f1'],
+          },
+        );
+        expect(page.reads.where((read) => read.contains('beside')), isEmpty);
+        page.close();
+      });
+    });
+
+    test('a stage of several tours shows no board without players', () {
+      fakeAsync((async) {
+        final page = _openKnockout(
+          async,
+          selected: 'Event | Semifinals',
+          beside: 'Event | Finals',
+        );
+        page
+          ..put(_pairing('h1', 'here', 'here-1'))
+          ..put(_unknownPairing('h2', 'here', 'here-1'));
+        page.wait(120);
+        expect(page.shown, {'h0', 'h1', 'b1'});
+        // Only the other stage is asked for beside the selected one.
+        expect(page.reads.where((read) => read.startsWith('rounds')).toSet(), {
+          'rounds here',
+          'rounds beside',
+        });
+        page.close();
+      });
+    });
+
+    test('knows which knockouts are stages of one section', () {
+      Tour tour(String name) =>
+          _tour(id: name, name: name, startsAt: DateTime.utc(2026));
+      for (final (a, b, together) in [
+        (
+          'Event Open & Women | Open KO',
+          'Event Open & Women | Women KO',
+          false,
+        ),
+        ('Event | Women | Semifinals', 'Event | Finals', false),
+        ('Event | Girls | Finals', 'Event | Boys | Finals', false),
+        ('Cup - Women', 'Cup - Men', false),
+        (
+          'Event Open & Women | Semifinals',
+          'Event Open & Women | Finals',
+          true,
+        ),
+        ("Women's Cup | Semifinals", "Women's Cup | Women Final", true),
+        ('Event | Preliminary', 'Event | Main Event', true),
+        ('Event | Semifinals', 'Event | Finals', true),
+      ]) {
+        expect(
+          isKnockoutStageOfSection(tour(a), tour(b)),
+          together,
+          reason: '$a, $b',
+        );
+        expect(isKnockoutStageOfSection(tour(b), tour(a)), together);
+      }
     });
   });
 
@@ -1066,4 +1341,315 @@ class _SilentSettingsRepository implements SettingsRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// An event page left open, on fake time, with every read counted.
+class _OpenKnockoutPage {
+  _OpenKnockoutPage(
+    this.async, {
+    required this.tours,
+    required this.selected,
+    required this.rounds,
+    required this.games,
+    required List<String> liveTours,
+    required List<String> liveRounds,
+  }) {
+    final start = DateTime.utc(2026, 12, 30, 16);
+    container = ProviderContainer(
+      overrides: [
+        currentUserProvider.overrideWithValue(null),
+        tournamentFavoritePlayersProvider.overrideWith((_) async => []),
+        appDatabaseProvider.overrideWithValue(_PinDatabase()),
+        onScreenTourRegistryProvider.overrideWithValue(registry),
+        tournamentGamesClockProvider.overrideWithValue(
+          () => start.add(async.elapsed),
+        ),
+        liveRoundsIdProvider.overrideWith((_) async* {
+          channels++;
+          yield liveRounds;
+          yield* live.stream;
+        }),
+        liveTourIdProvider.overrideWith((_) async* {
+          channels++;
+          yield liveTours;
+          yield* liveTourChanges.stream;
+        }),
+        settingsRepositoryProvider.overrideWithValue(
+          _SilentSettingsRepository(),
+        ),
+        tourRepositoryProvider.overrideWithValue(
+          _TournamentDetailTourRepository(tours),
+        ),
+        gameRepositoryProvider.overrideWithValue(
+          _TournamentDetailGameRepository(selected),
+        ),
+        roundRepositoryProvider.overrideWithValue(_CountedRounds(this)),
+        gamesLocalStorage.overrideWith((ref) => _CountedGames(ref, this)),
+        // The real one sorts in an isolate, which fake time cannot wait for.
+        gamesTourScreenProvider.overrideWith((ref) => _ScreenOf(ref, this)),
+      ],
+    );
+    container
+        .read(selectedBroadcastModelProvider.notifier)
+        .state = GroupBroadcast(
+      id: 'titled-tuesday',
+      createdAt: start,
+      name: 'Event',
+      search: const [],
+    );
+    container
+        .read(tourDetailScreenProvider.notifier)
+        .selectLinkedTour(selected);
+    registry.show('event:tab', [for (final tour in tours) tour.id]);
+    container.listen(gamesTourGroupedProvider, (_, _) => rebuilds++);
+    async.elapse(const Duration(seconds: 1));
+  }
+
+  final FakeAsync async;
+  final List<Tour> tours;
+  final String selected;
+  final Map<String, List<Round>> rounds;
+  final Map<String, Games> games;
+  final registry = OnScreenTourRegistry();
+  final live = StreamController<List<String>>.broadcast();
+  final liveTourChanges = StreamController<List<String>>.broadcast();
+  late final ProviderContainer container;
+  int channels = 0;
+  int rebuilds = 0;
+
+  Duration readTakes = Duration.zero;
+
+  /// The tour whose refresh is cut off.
+  String? failing;
+
+  /// What was asked: `rounds a`, `rounds a,b`, `load a`, `whole a`,
+  /// `updates a: r1,r2` or `new a: g1`.
+  final List<String> reads = [];
+
+  void wait(int seconds) => async.elapse(Duration(seconds: seconds));
+
+  void put(Games game) => games[game.id] = game;
+
+  /// The server's live list changes for every reader at once.
+  void goLive(List<String> roundIds) => live.add(roundIds);
+
+  /// The boards the Games tab lists.
+  Set<String> get shown => {
+    for (final games
+        in container.read(gamesTourGroupedProvider).gamesByRound.values)
+      for (final game in games) game.gameId,
+  };
+
+  List<String> readsOf(String tour) => [
+    for (final read in reads)
+      if (read.split(' ')[1].replaceAll(':', '') == tour &&
+          !read.startsWith('rounds'))
+        read,
+  ];
+
+  void close() {
+    container.dispose();
+    async.flushMicrotasks();
+    unawaited(live.close());
+    unawaited(liveTourChanges.close());
+  }
+}
+
+class _CountedRounds implements RoundRepository {
+  _CountedRounds(this.page);
+
+  final _OpenKnockoutPage page;
+
+  @override
+  Future<List<Round>> getRoundsByTourId(String tourId) async {
+    page.reads.add('rounds $tourId');
+    return [...?page.rounds[tourId]];
+  }
+
+  @override
+  Future<Map<String, List<Round>>> getRoundsByTourIds(
+    List<String> tourIds,
+  ) async {
+    page.reads.add('rounds ${tourIds.join(',')}');
+    return {
+      for (final id in tourIds) id: [...?page.rounds[id]],
+    };
+  }
+
+  @override
+  Future<Map<String, DateTime>> getLatestPlayedRoundTimesByTourIds(
+    List<String> tourIds, {
+    DateTime? now,
+  }) async => const {};
+
+  @override
+  Future<Round?> getLatestRoundByLastMove(String tourId) async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _CountedGames extends GamesLocalStorage {
+  _CountedGames(super.ref, this.page);
+
+  final _OpenKnockoutPage page;
+
+  @override
+  Future<List<Games>> getCachedGames(String tourId) async => const [];
+
+  @override
+  Future<List<Games>> fetchAndSaveGames(
+    String tourId, {
+    bool forceRefresh = false,
+    String? priorityRoundId,
+    void Function(List<Games>)? onPriorityRound,
+    Future<void> Function()? afterPriorityRound,
+  }) async {
+    page.reads.add('load $tourId');
+    return [
+      for (final game in page.games.values)
+        if (game.tourId == tourId) game,
+    ];
+  }
+
+  /// Without positions, like the real one.
+  @override
+  Future<List<Games>> fetchGameUpdates(
+    String tourId, {
+    Iterable<String>? roundIds,
+  }) async {
+    page.reads.add(
+      roundIds == null
+          ? 'whole $tourId'
+          : 'updates $tourId: ${(roundIds.toList()..sort()).join(',')}',
+    );
+    if (page.failing == tourId) throw StateError('statement timeout');
+    if (page.readTakes > Duration.zero) {
+      await Future<void>.delayed(page.readTakes);
+    }
+    return [
+      for (final game in page.games.values)
+        if (game.tourId == tourId &&
+            (roundIds == null || roundIds.contains(game.roundId)))
+          Games(
+            id: game.id,
+            roundId: game.roundId,
+            roundSlug: game.roundSlug,
+            tourId: game.tourId,
+            tourSlug: game.tourSlug,
+            boardNr: game.boardNr,
+            status: game.status,
+            lastMoveTime: game.lastMoveTime,
+          ),
+    ];
+  }
+
+  @override
+  Future<List<Games>> addNewGames(
+    String tourId,
+    List<Games> loaded,
+    List<String> newIds,
+  ) async {
+    page.reads.add('new $tourId: ${newIds.join(',')}');
+    return [...loaded, for (final id in newIds) page.games[id]!];
+  }
+
+  @override
+  void saveRefreshedGames(String tourId, List<Games> games) {}
+}
+
+class _ScreenOf extends GamesTourScreenProvider {
+  _ScreenOf(Ref ref, _OpenKnockoutPage page) : super.loading(ref: ref) {
+    ref.listen(gamesTourProvider(page.selected), (_, next) {
+      final games = next.valueOrNull;
+      if (games == null) return;
+      state = AsyncValue.data(
+        GamesScreenModel(
+          gamesTourModels: games.map(GamesTourModel.fromGame).toList(),
+          sourceGameCount: games.length,
+          sourceGamesFingerprint: tournamentGamesSourceFingerprint(games),
+          pinnedGamedIs: const [],
+        ),
+      );
+    }, fireImmediately: true);
+  }
+}
+
+/// A published pairing: named players, no move.
+Games _pairing(String id, String tour, String round) {
+  final game = _game(id: id, tourId: tour, roundId: round);
+  return Games(
+    id: id,
+    roundId: round,
+    roundSlug: round,
+    tourId: tour,
+    tourSlug: tour,
+    status: '*',
+    boardNr: 1,
+    fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    players: game.players,
+  );
+}
+
+/// A place in the bracket that nobody has reached yet.
+Games _unknownPairing(String id, String tour, String round) {
+  final pairing = _pairing(id, tour, round);
+  return pairing.copyWith(
+    players: [
+      for (final player in pairing.players!)
+        Player(
+          name: '?',
+          title: '',
+          rating: 0,
+          fideId: 0,
+          fed: '',
+          clock: player.clock,
+          team: '',
+        ),
+    ],
+  );
+}
+
+Games _begun(Games pairing, {String status = '*'}) => pairing.copyWith(
+  status: status,
+  lastMove: 'e2e4',
+  lastMoveTime: DateTime.utc(2026, 12, 30, 16, 5),
+  fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+);
+
+/// The knockout as it stood on December 30, 2026: a page open on [selected]
+/// while the stage beside it plays its first game.
+_OpenKnockoutPage _openKnockout(
+  FakeAsync async, {
+  required String selected,
+  required String beside,
+  List<Tour> more = const [],
+  bool selectedLive = true,
+  bool besideLive = true,
+}) {
+  final start = DateTime.utc(2026, 12, 30, 15);
+  final tours = [
+    _tour(id: 'here', name: selected, startsAt: start),
+    _tour(id: 'beside', name: beside, startsAt: start),
+    ...more,
+  ];
+  final done = _begun(_pairing('h0', 'here', 'here-1'), status: '1-0');
+  return _OpenKnockoutPage(
+    async,
+    tours: tours,
+    selected: 'here',
+    rounds: {
+      for (final tour in tours)
+        tour.id: [_round(id: '${tour.id}-1', tourId: tour.id, startsAt: start)],
+    },
+    games: {
+      'h0': selectedLive ? _begun(_pairing('h0', 'here', 'here-1')) : done,
+      'b1': _begun(
+        _pairing('b1', 'beside', 'beside-1'),
+        status: besideLive ? '*' : '1-0',
+      ),
+    },
+    liveTours: [if (selectedLive) 'here', if (besideLive) 'beside'],
+    liveRounds: [if (selectedLive) 'here-1', if (besideLive) 'beside-1'],
+  );
 }

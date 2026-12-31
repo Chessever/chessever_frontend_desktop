@@ -52,11 +52,14 @@ final pinSiblingStageIdsProvider = Provider.autoDispose
           )) {
         return const {};
       }
+      final selected =
+          detail.tours.where((item) => item.tour.id == tourId).firstOrNull;
+      if (selected == null) return const {};
       return {
         for (final item in detail.tours)
           if (item.tour.id != tourId &&
               group.contains(item.tour.id) &&
-              shouldIncludeNamedKnockoutStageTour(item.tour))
+              isKnockoutStageOfSection(selected.tour, item.tour))
             item.tour.id,
       };
     });

@@ -50,9 +50,12 @@ final RegExp _women = RegExp(
   caseSensitive: false,
 );
 
+/// Whether a section's name says that women or girls play in it.
+bool isWomensSection(String name) => _women.hasMatch(name);
+
 /// The stronger section first, Open before Women, then a stable order.
 int _bySectionStrength(OpenableSection a, OpenableSection b) {
-  int women(OpenableSection section) => _women.hasMatch(section.name) ? 1 : 0;
+  int women(OpenableSection section) => isWomensSection(section.name) ? 1 : 0;
   for (final order in [
     b.avgElo.compareTo(a.avgElo),
     women(a).compareTo(women(b)),
@@ -122,9 +125,9 @@ OpenableSection? sectionToOpen(
   if (age <= (on.isEmpty ? pickWithoutPlay : pickBesidePlay)) {
     return picked.first;
   }
-  final women = _women.hasMatch(picked.first.name);
+  final women = isWomensSection(picked.first.name);
   final sameKind =
-      on.where((section) => _women.hasMatch(section.name) == women).toList();
+      on.where((section) => isWomensSection(section.name) == women).toList();
   return unpicked(sameKind.isEmpty ? choice : sameKind);
 }
 
