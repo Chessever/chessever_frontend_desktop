@@ -292,6 +292,7 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
             resetKey: pair,
             header: _Toolbar(
               width: constraints.maxWidth,
+              games: pair != null && (allowed || checking),
               onReset: a == null && b == null ? null : _reset,
               search: _search,
               onSearch: _searchFor,
@@ -486,6 +487,7 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
 class _Toolbar extends StatelessWidget {
   const _Toolbar({
     required this.width,
+    required this.games,
     required this.onReset,
     required this.search,
     required this.onSearch,
@@ -497,6 +499,10 @@ class _Toolbar extends StatelessWidget {
 
   /// The pane's width.
   final double width;
+
+  /// Whether there are games to search, filter and lay out. Before two
+  /// players are picked, and while their score is locked, there are none.
+  final bool games;
 
   /// Null while neither side is picked: there is nothing to reset.
   final VoidCallback? onReset;
@@ -553,6 +559,23 @@ class _Toolbar extends StatelessWidget {
       toggle,
       if (refresh != null) ...[const SizedBox(width: 4), refresh],
     ];
+    if (!games) {
+      if (phone && reset == null) return const SizedBox(height: 10);
+      return Padding(
+        padding:
+            phone
+                ? const EdgeInsets.fromLTRB(12, 10, 12, 10)
+                : PageGrid.sides(context, top: 14, bottom: 12, phone: 20),
+        child: SizedBox(
+          // As tall as with them, where they share one row.
+          height: touch ? 44 : 38,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: reset,
+          ),
+        ),
+      );
+    }
     if (phone) {
       // Two rows, so the field keeps a usable width.
       return Padding(

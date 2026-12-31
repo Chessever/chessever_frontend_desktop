@@ -524,7 +524,11 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
           padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
           child: VersusSplit(groups: groups, touch: widget.touch),
         ),
-      if (choices != null) choices,
+      if (choices != null)
+        choices
+      else if (_anyChoice)
+        // Nothing to add or leave out of what is chosen; its place stays.
+        SizedBox(height: _Action.heightOf(widget.touch)),
     ];
     final every =
         (_narrowing.chess960
@@ -557,6 +561,22 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
     }
 
     final expected = versusExpected(a.rating ?? 0, b.rating ?? 0);
+    if (total.games == 0 && expected == null && widget.games.isEmpty) {
+      return [
+        SizedBox(
+          height: 72,
+          child: Center(
+            child: Text(
+              'No games on ChessEver yet',
+              style: TextStyle(
+                fontSize: 14,
+                color: context.chessColors.secondary,
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
     final history = _history(VersusPair(a, b), score);
     final last = history.last;
     final waiting = widget.games.isNotEmpty;
@@ -579,9 +599,7 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
                 ? 'Their first '
                     '${versusGamesOf(1, format: _format, online: _online)} '
                     'is not over yet'
-                : expected != null
-                ? 'What the ratings expect:'
-                : 'No games on ChessEver yet',
+                : 'What the ratings expect:',
         foot:
             total.games == 0
                 ? expected == null
@@ -689,6 +707,16 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
             colorRow(color, any, tally),
       ],
     ];
+  }
+
+  /// Whether all their games, with nothing chosen, offer a choice under the
+  /// table: some online and some not, or some Chess960.
+  bool get _anyChoice {
+    final every = GameFilter(addChess960: true);
+    final all = _scoreWith(every);
+    final online = _scoreWith(every.copyWith(online: GameOnlineFilter.online));
+    return all.chess960.games > 0 ||
+        online.total.games > 0 && online.total.games < all.total.games;
   }
 
   /// What the score holds: leaves out their online games or their Chess960

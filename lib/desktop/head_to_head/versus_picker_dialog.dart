@@ -324,12 +324,13 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
           ),
     ];
     if (!_failed) {
+      final taken = players.isEmpty ? null : widget.exclude?.name;
       return _list(
         rows,
         empty:
-            players.isEmpty
+            taken == null
                 ? 'No player found for "$_query"'
-                : '${widget.exclude!.name} is already on the other side',
+                : '$taken is already on the other side',
       );
     }
     return Column(
