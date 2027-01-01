@@ -117,6 +117,25 @@ final eventOnlineRatingsProvider = Provider.autoDispose
           : onlineRatingsOf(games.map(watchGameOf).nonNulls.toList());
     });
 
+/// The rating a game opened from its event shows beside [name]: chess.com's as
+/// that event's page shows it, else [fide]. Only from an event already read.
+int openEventRating(
+  WidgetRef ref, {
+  required String tourId,
+  required String gameId,
+  int? fideId,
+  required String name,
+  required int fide,
+}) {
+  final online =
+      isChessComGame(gameId) && ref.exists(gamesTourProvider(tourId))
+          ? ref.watch(eventOnlineRatingsProvider(tourId))
+          : null;
+  if (online == null) return fide;
+  return online.ratingIn(gameId, watchPlayerKey(fideId: fideId, name: name)) ??
+      0;
+}
+
 /// The reader's own side of the filters: who they follow, and their country.
 final watchReaderProvider = Provider.autoDispose<WatchReader>((ref) {
   final favorites = ref.watch(favoritePlayersProviderNew).valueOrNull;

@@ -1,5 +1,6 @@
 import 'package:chessever/desktop/events/what_to_watch_games.dart';
 import 'package:chessever/utils/online_ratings.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 /// Why a player wears a flame or a shield, with the player's own numbers.
@@ -71,7 +72,7 @@ class EventPlayerMarks extends InheritedWidget {
     required this.unbeaten,
     required this.pool,
     this.lowClock,
-    this.online,
+    this.online = const {},
     required super.child,
   });
 
@@ -85,8 +86,9 @@ class EventPlayerMarks extends InheritedWidget {
   /// Seconds at which a player is in time trouble, null to mark no clock.
   final int? lowClock;
 
-  /// The chess.com ratings of a chess.com event, on its own page.
-  final EventOnlineRatings? online;
+  /// The chess.com ratings of a chess.com event, on its own page, by the tour
+  /// id of its sections. A section from before they were kept is not in it.
+  final Map<String, EventOnlineRatings> online;
 
   static EventPlayerMarks? _of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<EventPlayerMarks>();
@@ -98,11 +100,12 @@ class EventPlayerMarks extends InheritedWidget {
   static int ratingOf(
     BuildContext context, {
     required String gameId,
+    required String? tourId,
     int? fideId,
     required String name,
     required int fide,
   }) {
-    final online = _of(context)?.online;
+    final online = _of(context)?.online[tourId];
     if (online == null) return fide;
     final key = watchPlayerKey(fideId: fideId, name: name);
     return online.ratingIn(gameId, key) ?? 0;
@@ -126,7 +129,7 @@ class EventPlayerMarks extends InheritedWidget {
       gameId: gameId,
       fideId: fideId,
       name: name,
-      online: marks.online,
+      online: marks.online.values.firstOrNull,
     );
   }
 
@@ -135,6 +138,6 @@ class EventPlayerMarks extends InheritedWidget {
       !identical(onFire, oldWidget.onFire) ||
       !identical(unbeaten, oldWidget.unbeaten) ||
       pool != oldWidget.pool ||
-      !identical(online, oldWidget.online) ||
+      !mapEquals(online, oldWidget.online) ||
       lowClock != oldWidget.lowClock;
 }

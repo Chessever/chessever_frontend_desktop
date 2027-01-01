@@ -95,6 +95,7 @@ class PhoneCardPlayerRow extends StatelessWidget {
               rating: EventPlayerMarks.ratingOf(
                 context,
                 gameId: data.id,
+                tourId: data.tourId,
                 fideId: fideId,
                 name: isWhite ? data.whiteName : data.blackName,
                 fide: isWhite ? data.whiteRating : data.blackRating,

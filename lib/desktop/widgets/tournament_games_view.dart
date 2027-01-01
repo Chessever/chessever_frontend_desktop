@@ -1723,16 +1723,17 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                             onFire: watch.onFire,
                             unbeaten: watch.unbeaten,
                             pool: watch.pool ?? 'standard',
-                            online:
-                                grouped.allGames.any(
-                                      (game) => isChessComGame(game.gameId),
+                            online: {
+                              for (final tourId in {
+                                for (final game in grouped.allGames)
+                                  if (isChessComGame(game.gameId)) game.tourId,
+                              })
+                                if (ref.watch(
+                                      eventOnlineRatingsProvider(tourId),
                                     )
-                                    ? ref.watch(
-                                      eventOnlineRatingsProvider(
-                                        widget.tournamentId,
-                                      ),
-                                    )
-                                    : null,
+                                    case final ratings?)
+                                  tourId: ratings,
+                            },
                             lowClock:
                                 offerWatch
                                     ? timeTroubleSeconds(
