@@ -180,12 +180,8 @@ import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
 import 'package:chessever/desktop/events/event_player_marks.dart'
     show PlayerForm;
-import 'package:chessever/desktop/events/what_to_watch_games.dart'
-    show isChessComGame, watchPlayerKey;
 import 'package:chessever/desktop/events/what_to_watch_provider.dart'
-    show eventOnlineRatingsProvider, openGameFormsProvider;
-import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart'
-    show gamesTourProvider;
+    show openGameFormsProvider, watchEventRating;
 import 'package:chessever/desktop/widgets/player_form_marks.dart';
 import 'package:chessever/desktop/widgets/player_hover_preview.dart';
 import 'package:chessever/desktop/widgets/player_score_card_view.dart'
@@ -14360,7 +14356,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
         }
         Widget preview(TextStyle style) => PlayerHoverPreview(
           triggerLabel: _playerHeaderLabel(name),
-          inEvent: viewSource == ChessboardView.tour,
+          inEvent: _canOpenEventPlayerGames,
           player: PlayerHoverPreviewIdentity(
             name: name,
             federation: federation,
@@ -15009,27 +15005,21 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
     return isWhite ? forms?.white : forms?.black;
   }
 
-  /// The rating beside the name: chess.com's for a game opened from its
-  /// chess.com event, as that event's page shows it, else [rating].
+  /// The rating beside the name: chess.com's for a game of a chess.com event,
+  /// else [rating].
   int _shownRating(WidgetRef ref) {
     final game = sourceGame;
-    if (game == null ||
-        viewSource != ChessboardView.tour ||
-        !isChessComGame(game.gameId)) {
-      return rating;
-    }
+    if (game == null || !_canOpenEventPlayerGames) return rating;
     final card = isWhite ? game.whitePlayer : game.blackPlayer;
-    // Only from an event already read: a board asks for no event's games.
-    final online =
-        ref.exists(gamesTourProvider(game.tourId))
-            ? ref.watch(eventOnlineRatingsProvider(game.tourId))
-            : null;
-    return online?.ratingIn(
-          game.gameId,
-          watchPlayerKey(fideId: card.fideId, name: card.name),
-        ) ??
-        card.onlineRating ??
-        rating;
+    return watchEventRating(
+      ref,
+      tourId: game.tourId.trim(),
+      roundId: game.roundId,
+      gameId: game.gameId,
+      fideId: card.fideId,
+      name: card.name,
+      fide: rating,
+    );
   }
 
   PlayerStandingModel? _resolveEventStanding(WidgetRef ref) {

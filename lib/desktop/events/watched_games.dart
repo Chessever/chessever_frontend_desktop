@@ -22,10 +22,14 @@ class EventMarks {
     required this.pool,
     this.onFire = const {},
     this.unbeaten = const {},
+    this.online,
   });
 
   /// `standard`, `rapid` or `blitz`.
   final String pool;
+
+  /// As [onlineRatingsOf] gives it.
+  final EventOnlineRatings? online;
 
   /// As [playersOnFire] gives it.
   final Map<String, Map<String, int>> onFire;
@@ -289,6 +293,7 @@ class WatchedGamesNotifier extends StateNotifier<WatchedGamesState> {
           tourId: EventMarks(
             pool: _pools[tourId]!,
             onFire: playersOnFire(games, bestRatings: _bestRatings),
+            online: onlineRatingsOf(games),
             unbeaten:
                 isCurrentEvent(games, now)
                     ? unbeatenPlayers(

@@ -7,6 +7,8 @@ import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
 import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
+import 'package:chessever/repository/supabase/game/game_repository.dart'
+    show gameRepositoryProvider;
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
@@ -117,23 +119,109 @@ final eventOnlineRatingsProvider = Provider.autoDispose
           : onlineRatingsOf(games.map(watchGameOf).nonNulls.toList());
     });
 
-/// The rating a game opened from its event shows beside [name]: chess.com's as
-/// that event's page shows it, else [fide]. Only from an event already read.
-int openEventRating(
+/// Every game of a chess.com event with its players and result, read once for
+/// what shows a few of its games.
+final _eventResultsReadProvider = FutureProvider.autoDispose
+    .family<List<WatchGame>, String>((ref, tourId) async {
+      final kept = ref.keepAlive();
+      final over = Timer(const Duration(minutes: 5), kept.close);
+      ref.onDispose(over.cancel);
+      try {
+        final events = await ref.read(gameRepositoryProvider).getEventResults([
+          tourId,
+        ]);
+        return (events[tourId] ?? const <Games>[])
+            .map(watchGameOf)
+            .nonNulls
+            .toList(growable: false);
+      } catch (_) {
+        kept.close();
+        rethrow;
+      }
+    });
+
+/// The chess.com ratings of a chess.com event for the games of one round shown
+/// away from the event's page: on Home, among the Countrymen, on a board opened
+/// from there. A game has the rating a player came into it with, so the event
+/// is read again only for a round that began after the last read.
+final eventRoundRatingsProvider = FutureProvider.autoDispose
+    .family<EventOnlineRatings?, ({String tourId, String roundId})>((
+      ref,
+      key,
+    ) async {
+      final read = _eventResultsReadProvider(key.tourId);
+      final games = await ref.read(read.future);
+      return onlineRatingsOf(
+        games.any((game) => game.roundId == key.roundId)
+            ? games
+            : await ref.refresh(read.future),
+      );
+    });
+
+/// The chess.com ratings of the event [tourId] for a game of [roundId]: as the
+/// event's own page has them while it is open, else [eventRoundRatingsProvider].
+/// Null for an event without them.
+EventOnlineRatings? watchEventRatings(
   WidgetRef ref, {
   required String tourId,
+  required String roundId,
+}) {
+  final pageIsRead =
+      ref.exists(gamesTourProvider(tourId)) &&
+      ref.watch(
+        completeGamesTourProvider(tourId).select((games) => games.hasValue),
+      );
+  return pageIsRead
+      ? ref.watch(eventOnlineRatingsProvider(tourId))
+      : ref
+          .watch(eventRoundRatingsProvider((tourId: tourId, roundId: roundId)))
+          .valueOrNull;
+}
+
+/// The same for a list with games of several events, by tour id.
+Map<String, EventOnlineRatings> watchRatingsOfGames(
+  WidgetRef ref,
+  Iterable<GamesTourModel> games,
+) {
+  // The newest round listed: a read for it has the rounds before it too.
+  final newest = <String, GamesTourModel>{};
+  for (final game in games) {
+    if (!isChessComGame(game.gameId) || game.tourId.isEmpty) continue;
+    final other = newest[game.tourId];
+    if (other == null ||
+        (game.roundStartsAt?.isAfter(other.roundStartsAt ?? DateTime(0)) ??
+            false)) {
+      newest[game.tourId] = game;
+    }
+  }
+  return {
+    for (final MapEntry(key: tourId, value: game) in newest.entries)
+      if (watchEventRatings(ref, tourId: tourId, roundId: game.roundId)
+          case final ratings?)
+        tourId: ratings,
+  };
+}
+
+/// The rating beside [name] on a board or in its list of the event's games:
+/// chess.com's in a chess.com event, else [fide].
+int watchEventRating(
+  WidgetRef ref, {
+  required String tourId,
+  required String roundId,
   required String gameId,
   int? fideId,
   required String name,
   required int fide,
 }) {
-  final online =
-      isChessComGame(gameId) && ref.exists(gamesTourProvider(tourId))
-          ? ref.watch(eventOnlineRatingsProvider(tourId))
-          : null;
-  if (online == null) return fide;
-  return online.ratingIn(gameId, watchPlayerKey(fideId: fideId, name: name)) ??
-      0;
+  if (!isChessComGame(gameId) || tourId.isEmpty) return fide;
+  final ratings = watchEventRatings(ref, tourId: tourId, roundId: roundId);
+  return ratings == null
+      ? fide
+      : onlineRatingIn(
+        ratings,
+        gameId: gameId,
+        player: watchPlayerKey(fideId: fideId, name: name),
+      );
 }
 
 /// The reader's own side of the filters: who they follow, and their country.

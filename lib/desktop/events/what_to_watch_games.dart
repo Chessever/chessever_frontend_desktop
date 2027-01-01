@@ -176,6 +176,14 @@ EventOnlineRatings? onlineRatingsOf(Iterable<WatchGame> games) =>
         ])
         : null;
 
+/// The rating [player] came into a game with. A game paired after the event was
+/// read has their last one; 0 when nobody knows it.
+int onlineRatingIn(
+  EventOnlineRatings ratings, {
+  required String gameId,
+  required String player,
+}) => ratings.ratingIn(gameId, player) ?? ratings.runOf(player)?.now ?? 0;
+
 /// Whether a game was read from chess.com itself.
 bool isChessComGame(String gameId) => gameId.startsWith('chess.com:');
 

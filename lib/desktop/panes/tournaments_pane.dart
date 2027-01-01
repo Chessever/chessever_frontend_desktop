@@ -10,10 +10,14 @@ import 'package:chessever/desktop/auth/web_account.dart'
 import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/events/event_artwork.dart'
     show desktopEventBannerDecodeWidth;
+import 'package:chessever/desktop/events/event_player_marks.dart'
+    show EventPlayerMarks;
 import 'package:chessever/desktop/events/event_tint.dart';
 import 'package:chessever/desktop/events/event_artwork.dart';
 import 'package:chessever/desktop/events/visitor_live_feed.dart';
 import 'package:chessever/desktop/events/web_event_filters.dart';
+import 'package:chessever/desktop/events/what_to_watch_provider.dart'
+    show watchRatingsOfGames;
 import 'package:chessever/desktop/site_pages/widgets/site_watch_directory.dart'
     show watchGroupIdsProvider;
 import 'package:chessever/desktop/state/current_user_profile.dart'
@@ -5490,7 +5494,18 @@ class _GamesStrip extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context, WidgetRef ref) => EventPlayerMarks(
+    onFire: const {},
+    unbeaten: const {},
+    pool: 'standard',
+    online: watchRatingsOfGames(
+      ref,
+      snapshotAsync.valueOrNull?.visibleGames ?? const [],
+    ),
+    child: _strip(context),
+  );
+
+  Widget _strip(BuildContext context) {
     final cardStreamingEnabled = streamingEnabled;
 
     return snapshotAsync.when(
