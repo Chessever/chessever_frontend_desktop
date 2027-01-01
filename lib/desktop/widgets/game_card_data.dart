@@ -18,6 +18,7 @@ import 'package:chessever/utils/consultation_pairs.dart';
 class GameCardData {
   const GameCardData({
     required this.id,
+    this.tourId,
     required this.title,
     required this.whiteName,
     required this.blackName,
@@ -52,6 +53,9 @@ class GameCardData {
   /// Stable identifier — game id for tournament games, saved-analysis id for
   /// library entries. Used as a list key.
   final String id;
+
+  /// The section of an event the game is in; null for a game outside one.
+  final String? tourId;
 
   /// One-line label for the card (used as a fallback if names are empty).
   final String title;
@@ -127,6 +131,7 @@ class GameCardData {
   }) {
     return GameCardData(
       id: id,
+      tourId: tourId,
       title: title,
       whiteName: whiteName,
       blackName: blackName,
@@ -183,6 +188,7 @@ class GameCardData {
     );
     return GameCardData(
       id: game.gameId,
+      tourId: game.tourId,
       // The FIDE spelling when Gamebase sent one ([PlayerCard.displayName]).
       title:
           '${game.whitePlayer.displayName} vs ${game.blackPlayer.displayName}',

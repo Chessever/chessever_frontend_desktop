@@ -34,6 +34,16 @@ Games _gameInRound(String id, String roundId) {
 Games _serverGame(String id, String roundId, {String status = '*'}) =>
     _gameInRound(id, roundId).copyWith(status: status, fen: 'fen of $id');
 
+Player _player(String name) => Player(
+  name: name,
+  title: '',
+  rating: 0,
+  fideId: 0,
+  fed: '',
+  clock: 0,
+  team: '',
+);
+
 class _StartedGames extends LiveFeedCatchUp {
   _StartedGames() : super(GameStreamRepository.new);
 
@@ -287,6 +297,46 @@ void main() {
 
       games.close();
       container.dispose();
+    });
+  });
+
+  // Vienna Advent Open 2026: 89 games came twice under two ids, so both
+  // players had two results in one round and an extra point.
+  test('a finished game sent twice shows once, also after a refresh', () {
+    Games played(String id, {int board = 1, String fen = 'end'}) =>
+        _serverGame(id, 'r1', status: '1-0').copyWith(
+          fen: fen,
+          lastMove: 'e6e8',
+          boardNr: board,
+          players: [
+            for (final name in ['Stanec', 'Baker']) _player(name),
+          ],
+        );
+    fakeAsync((async) {
+      final server =
+          _GamesServer()
+            ..games.clear()
+            ..put(played('copy', board: 4))
+            ..put(played('game'))
+            // The same two again in this round, with other moves or none.
+            ..put(played('replay', board: 2, fen: 'another end'))
+            ..put(played('forfeit-1', fen: 'start').copyWith(lastMove: ''))
+            ..put(played('forfeit-2', fen: 'start').copyWith(lastMove: ''));
+      final event = _openEvent(async, server);
+      List<String> shown() => [
+        for (final game in event.games.read().requireValue) game.id,
+      ];
+      const once = ['game', 'replay', 'forfeit-1', 'forfeit-2'];
+      async.elapse(const Duration(seconds: 1));
+      expect(shown(), once);
+
+      server.put(_serverGame('late', 'r2'));
+      async.elapse(const Duration(minutes: 2));
+      expect(shown(), [...once, 'late']);
+      expect(server.loads, 1);
+
+      event.games.close();
+      event.container.dispose();
     });
   });
 

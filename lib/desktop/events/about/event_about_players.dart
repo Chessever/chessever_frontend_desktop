@@ -114,6 +114,12 @@ class _EventPlayersListState extends State<EventPlayersList> {
     super.dispose();
   }
 
+  /// The rating at the end of a line; empty when not known.
+  String _rated(PlayerCard player) => switch (widget.about.ratingOf(player)) {
+    > 0 && final rating => '$rating',
+    _ => '',
+  };
+
   List<_Line> _lines() {
     final about = widget.about;
     final words = _query.toLowerCase();
@@ -160,8 +166,7 @@ class _EventPlayersListState extends State<EventPlayersList> {
         lines
           ..add(_Line.head(title))
           ..addAll([
-            for (final player in shown)
-              _Line(player, value: player.rating > 0 ? '${player.rating}' : ''),
+            for (final player in shown) _Line(player, value: _rated(player)),
           ]);
       }
 
@@ -199,8 +204,8 @@ class _EventPlayersListState extends State<EventPlayersList> {
         if (wanted(player))
           _Line(
             player,
-            place: '${i + 1}',
-            value: player.rating > 0 ? '${player.rating}' : '',
+            place: about.online == null ? '${i + 1}' : '',
+            value: _rated(player),
           ),
     ];
   }
@@ -649,7 +654,8 @@ class EventPlayerStory extends StatelessWidget {
       for (final round in about.games.roundsOf(key))
         if (round.points != null) round,
     ];
-    final performance = _performance(scored);
+    final performance = about.online == null ? _performance(scored) : null;
+    final rating = about.ratingOf(player);
     return [
       if (racer?.table case final points?) ...[
         (
@@ -678,10 +684,11 @@ class EventPlayerStory extends StatelessWidget {
             case final won)
           ('$won', '', won == 1 ? 'match won' : 'matches won'),
         if (scored.isNotEmpty) ('${scored.length}', '', 'games'),
-      ] else if (seed > 0 && player.rating > 0)
+      ] else if (seed > 0 && player.rating > 0 && about.online == null)
         (placeText(seed), '', 'by rating'),
       if (performance != null) ('$performance', '', 'performance'),
-      if (player.rating > 0) ('${player.rating}', '', 'rating'),
+      if (rating > 0)
+        ('$rating', '', about.online == null ? 'rating' : 'Chess.com rating'),
     ];
   }
 

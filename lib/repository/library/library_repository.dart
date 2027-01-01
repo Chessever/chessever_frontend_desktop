@@ -813,7 +813,7 @@ class LibraryRepository extends BaseRepository {
                   'tags': analysis.tags,
                   'notes': analysis.notes,
                   'is_favorite': analysis.isFavorite,
-                  'updated_at': DateTime.now().toIso8601String(),
+                  'updated_at': DateTime.now().toUtc().toIso8601String(),
                 })
                 .eq('id', analysis.id)
                 .eq('user_id', userId)
@@ -849,7 +849,7 @@ class LibraryRepository extends BaseRepository {
             ...row['chess_game'] as Map<String, dynamic>,
             'md': cloudSafeChessGameJson(game)['md'],
           },
-          'updated_at': DateTime.now().toIso8601String(),
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
         })
         .eq('id', analysisId)
         .eq('user_id', userId);
@@ -862,7 +862,7 @@ class LibraryRepository extends BaseRepository {
 
     await supabase
         .from('user_saved_analyses')
-        .update({'last_opened_at': DateTime.now().toIso8601String()})
+        .update({'last_opened_at': DateTime.now().toUtc().toIso8601String()})
         .eq('id', analysisId)
         .eq('user_id', userId);
   });
@@ -1149,7 +1149,7 @@ class LibraryRepository extends BaseRepository {
             .from('user_saved_analyses')
             .update({
               'tags': tags,
-              'updated_at': DateTime.now().toIso8601String(),
+              'updated_at': DateTime.now().toUtc().toIso8601String(),
             })
             .eq('id', analysisId)
             .eq('user_id', userId)

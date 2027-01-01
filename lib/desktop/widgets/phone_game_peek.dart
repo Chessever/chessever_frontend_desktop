@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/what_to_watch_provider.dart'
+    show watchEventRating;
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/desktop/widgets/phone_card_player_row.dart';
@@ -67,7 +69,7 @@ class PhoneGamePeekPreview extends ConsumerWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _PeekPlayerRow(player: _side(white: flipped)),
+                    _PeekPlayerRow(player: _side(ref, white: flipped)),
                     const SizedBox(height: kPhoneBoardPlayerGap),
                     Padding(
                       padding: EdgeInsets.only(left: left, right: right),
@@ -80,7 +82,7 @@ class PhoneGamePeekPreview extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: kPhoneBoardPlayerGap),
-                    _PeekPlayerRow(player: _side(white: !flipped)),
+                    _PeekPlayerRow(player: _side(ref, white: !flipped)),
                   ],
                 ),
               ),
@@ -91,12 +93,21 @@ class PhoneGamePeekPreview extends ConsumerWidget {
     );
   }
 
-  ({String title, String name, int rating, int? clock}) _side({
+  ({String title, String name, int rating, int? clock}) _side(
+    WidgetRef ref, {
     required bool white,
   }) => (
     title: white ? game.whiteTitle : game.blackTitle,
     name: white ? game.whitePlayer : game.blackPlayer,
-    rating: white ? game.whiteRating : game.blackRating,
+    rating: watchEventRating(
+      ref,
+      tourId: game.tourId,
+      roundId: game.roundId,
+      gameId: game.id,
+      fideId: white ? game.whiteFideId : game.blackFideId,
+      name: white ? game.whitePlayer : game.blackPlayer,
+      fide: white ? game.whiteRating : game.blackRating,
+    ),
     clock: white ? game.whiteClockSeconds : game.blackClockSeconds,
   );
 }

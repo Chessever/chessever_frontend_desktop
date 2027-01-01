@@ -200,7 +200,7 @@ class _PictureState extends ConsumerState<_Picture> {
     return _data.players.length > 16 &&
         (_race != null ||
             _data.before &&
-                _data.players.where((p) => p.rating > 0).length > 16);
+                _data.players.where((p) => _data.ratingOf(p) > 0).length > 16);
   }
 
   int get _last =>
@@ -343,7 +343,7 @@ class _PictureState extends ConsumerState<_Picture> {
             ? '${capital(countText(count))} players, one winner.'
             : isRoundRobinFormat(format)
             ? '${capital(countText(count))} players. ${meetsText(format)}'
-            : top.rating <= 0
+            : _data.online != null || top.rating <= 0
             ? '$count players are in.'
             : '$count players are in. The top seed is ${names.full(top)}, '
                 'rated ${top.rating}.',
@@ -369,6 +369,7 @@ class _PictureState extends ConsumerState<_Picture> {
         at: at.toDouble(),
         nameOf: (player) => names.short(card(player)),
         isLoved: (player) => loved.contains(eventPlayerKey(card(player))),
+        ratingOf: (player) => _data.ratingOf(card(player)),
       );
     }
     return boardsWords(

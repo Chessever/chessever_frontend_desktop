@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:chessever/desktop/events/event_before_start.dart';
+import 'package:chessever/desktop/events/what_to_watch_games.dart';
+import 'package:chessever/desktop/events/what_to_watch_provider.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
@@ -17,6 +20,7 @@ import 'package:chessever/screens/group_event/model/tour_detail_view_model.dart'
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
@@ -118,6 +122,15 @@ class _Screen extends GamesTourScreenProvider {
   }
 }
 
+class _Rows extends StateNotifier<AsyncValue<List<Games>>>
+    implements GamesTourNotifier {
+  _Rows(List<Games> games) : super(AsyncData(games));
+  @override
+  bool get isCatalogComplete => true;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
 class _Board extends BoardSettingsNotifierNew {
   @override
   Future<BoardSettingsNew> build() async =>
@@ -146,6 +159,7 @@ void main() {
       WidgetTester tester,
       Widget child, {
       int games = 0,
+      List<Games> played = const [],
       Duration? sinceStart,
       List<String> live = const [],
       DateTime? firstRound,
@@ -176,10 +190,29 @@ void main() {
           boardSettingsProviderNew.overrideWith(_Board.new),
           engineSettingsProviderNew.overrideWith(_Engine.new),
           gamesTourScreenProvider.overrideWith((ref) => _Screen(ref)),
+          watchReaderProvider.overrideWithValue(const WatchReader()),
+          if (played.isNotEmpty)
+            gamesTourProvider.overrideWith(
+              (ref, tourId) => _Rows([
+                for (final game in played)
+                  if (game.tourId == tourId) game,
+              ]),
+            ),
           gamesTourGroupedProvider.overrideWith(
             (ref) => GroupedGamesData(
-              filteredRounds: const [],
-              gamesByRound: const {},
+              filteredRounds: [
+                if (played.isNotEmpty)
+                  GamesAppBarModel(
+                    id: 'r1',
+                    name: 'Round 1',
+                    startsAt: DateTime.now(),
+                    roundStatus: RoundStatus.completed,
+                  ),
+              ],
+              gamesByRound: {
+                if (played.isNotEmpty)
+                  'r1': [for (final g in played) GamesTourModel.fromGame(g)],
+              },
               isKnockoutTournament: false,
               isMultiStageKnockout: false,
               isLoading: false,
@@ -191,7 +224,7 @@ void main() {
                   roundStatus: RoundStatus.upcoming,
                 ),
               ],
-              allGames: const <GamesTourModel>[],
+              allGames: [for (final g in played) GamesTourModel.fromGame(g)],
               providerGameCount: games,
             ),
           ),
@@ -245,6 +278,44 @@ void main() {
       expect(find.byType(EventBeforeStartView), findsOneWidget);
       expect(find.text('Round 1 starts'), findsOneWidget);
       expect(find.text('Starting now'), findsNothing);
+      await _close(tester);
+    });
+
+    testWidgets('a chess.com event shows chess.com ratings on its cards', (
+      tester,
+    ) async {
+      // 3+0 Thursday, 31 December 2026: the page has the id of the whole
+      // event, the ratings belong to the section that is open.
+      await pump(
+        tester,
+        view,
+        played: [
+          Games.fromJson({
+            'id': 'chess.com:191473855729',
+            'round_id': 'r1',
+            'round_slug': 'round-1',
+            'tour_id': 'rapid-women',
+            'tour_slug': 'rapid-women',
+            'status': '1-0',
+            'last_move': 'e2e4',
+            'players': [
+              for (final (name, id, fide, online) in [
+                ('Nakamura, Hikaru', 2016192, 2800, 3415),
+                ('Alappatt, Steve Paul', 30902754, 2111, 2730),
+              ])
+                {
+                  'name': name,
+                  'fideId': id,
+                  'rating': fide,
+                  'onlineRating': online,
+                },
+            ],
+          }),
+        ],
+      );
+      expect(find.textContaining('3415'), findsOneWidget);
+      expect(find.textContaining('2730'), findsOneWidget);
+      expect(find.textContaining('2800'), findsNothing);
       await _close(tester);
     });
 

@@ -13,7 +13,12 @@ import 'package:chessever/desktop/performance/performance_share.dart';
 import 'package:chessever/desktop/performance/performance_table.dart';
 import 'package:chessever/desktop/services/player_score_card_results.dart';
 import 'package:chessever/desktop/widgets/official_player_result_row.dart';
+import 'package:chessever/desktop/events/what_to_watch_games.dart'
+    show isChessComGame, watchPlayerKey;
+import 'package:chessever/desktop/events/what_to_watch_provider.dart'
+    show eventOnlineRatingsProvider;
 import 'package:chessever/services/official_round_results.dart';
+import 'package:chessever/utils/online_ratings.dart';
 import 'package:chessever/screens/tour_detail/official_round_results_provider.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
@@ -103,6 +108,8 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provid
 import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/theme/app_theme.dart';
 
+import 'package:chessever/utils/repeated_games.dart';
+import 'package:chessever/utils/round_stage.dart';
 import 'package:chessever/utils/consultation_pairs.dart';
 import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/utils/fide_time_control_pool.dart';
@@ -522,6 +529,8 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         return isWhite ? '0' : '1';
       case GameStatus.draw:
         return '½';
+      case GameStatus.bothLost:
+        return '0';
       case GameStatus.ongoing:
         return '–';
       case GameStatus.unknown:
@@ -529,60 +538,8 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     }
   }
 
-  int? _extractRound(String? source) {
-    if (source == null || source.isEmpty) return null;
-    const pats = [
-      r'round[-\s]?(\d+)',
-      r'rapid[-\s]?(\d+)',
-      r'blitz[-\s]?(\d+)',
-      r'^(\d+)$',
-      r'r(\d+)',
-      r'game[-\s]?(\d+)',
-      r'tiebreak[-\s]?(\d+)',
-      r'losers[-\s]?r?(\d+)',
-    ];
-    for (final pat in pats) {
-      final m = RegExp(pat, caseSensitive: false).firstMatch(source);
-      if (m != null && m.groupCount >= 1) {
-        final n = m.group(1);
-        if (n != null && n.isNotEmpty) return int.tryParse(n);
-      }
-    }
-    return null;
-  }
-
-  /// Where a game of a knockout stands: by stage, then by its number, the
-  /// tiebreaks after the regular games. "semifinals-tiebreak-1" is no first
-  /// game. Null for a plain round.
-  static int? _matchOrder(String? slug) {
-    final s = slug?.toLowerCase() ?? '';
-    final of = RegExp(r'round-of-(\d+)').firstMatch(s);
-    final players =
-        of != null
-            ? int.parse(of[1]!)
-            : s.contains('quarter')
-            ? 8
-            : s.contains('semi')
-            ? 4
-            : s.contains('third') || s.contains('3rd')
-            ? 3
-            : s.contains('final')
-            ? 2
-            : null;
-    if (players == null) return null;
-    final number =
-        int.tryParse(
-          RegExp(r'(?:game|tie-?break)s?-?(\d+)').firstMatch(s)?[1] ?? '',
-        ) ??
-        0;
-    final extra = RegExp('tie-?break|armageddon').hasMatch(s) ? 500 : 0;
-    return -players * 1000 + extra + number;
-  }
-
-  String? _roundLabel(GamesTourModel game) {
-    final r = _extractRound(game.roundSlug) ?? _extractRound(game.roundId);
-    return r == null ? null : '$r';
-  }
+  String? _roundLabel(GamesTourModel game) =>
+      RoundStage(_roundSlug(game)).shortLabel;
 
   // ---------------------------------------------------------------------
   // Open / activate flows.
@@ -1014,7 +971,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         ...ref.watch(officialRoundResultsProvider(id)).valueOrNull ??
             const <OfficialRoundResults>[],
     ];
-    final results = buildPlayerScoreCardResults(
+    var results = buildPlayerScoreCardResults(
       playerName: player.name,
       playerFideId: player.fideId,
       games: filtered,
@@ -1027,27 +984,49 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     // Only a card with no game at all has to ask its section instead.
     final onlyOfficialRows =
         results.isNotEmpty && results.every((row) => row.game == null);
+    // A chess.com event is shown in chess.com ratings, as on its other pages.
+    final onlineTourId =
+        hasEventContext && pair == null
+            ? results
+                .map((row) => row.game)
+                .nonNulls
+                .where((game) => isChessComGame(game.gameId))
+                .firstOrNull
+                ?.tourId
+            : null;
+    final online =
+        onlineTourId == null
+            ? null
+            : ref.watch(eventOnlineRatingsProvider(onlineTourId));
+    final onlineKey = watchPlayerKey(fideId: player.fideId, name: player.name);
+    final onlineRun = online?.runOf(onlineKey);
+    if (online != null && onlineRun != null) {
+      results = withOnlineRatings(results, online);
+    }
     final ratingPools = scoreCardRatingPools(
       results,
       fallbackPool:
           onlyOfficialRows ? _sectionRatingPool(selectedBroadcast) : 'standard',
     );
-    final metrics = calculateScorecardMetrics(
-      playerRating: player.score.toDouble(),
-      kFactor: null,
-      games: scoreCardMetricGames(
-        results,
-        pools: ratingPools,
-        playerRating: player.score.toDouble(),
-        kFactorFor:
-            (pool, rating) => scoreCardKFactor(
-              pool: pool,
-              publishedK: ratings?.getK(pool),
-              rating: rating,
-              title: player.title,
-            ),
-      ),
-    );
+    final metrics =
+        online != null && onlineRun != null
+            ? onlineScoreCardMetrics(results, online, onlineKey)
+            : calculateScorecardMetrics(
+              playerRating: player.score.toDouble(),
+              kFactor: null,
+              games: scoreCardMetricGames(
+                results,
+                pools: ratingPools,
+                playerRating: player.score.toDouble(),
+                kFactorFor:
+                    (pool, rating) => scoreCardKFactor(
+                      pool: pool,
+                      publishedK: ratings?.getK(pool),
+                      rating: rating,
+                      title: player.title,
+                    ),
+              ),
+            );
     final ratingPoolsInUse =
         hasEventContext ? ratingPools.toSet() : const <String>{};
     List<GamesTourModel> boardRailGamesFor(GamesTourModel selectedGame) {
@@ -1072,8 +1051,13 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         results: results,
         metrics: metrics,
         ratings: ratings,
-        ratingsLoading: ratingsAsync.isLoading && !ratingsAsync.hasValue,
+        ratingsLoading:
+            onlineRun == null &&
+            ratingsAsync.isLoading &&
+            !ratingsAsync.hasValue,
         ratingPools: ratingPools,
+        online: onlineRun == null ? null : online,
+        onlineKey: onlineKey,
         broadcast: selectedBroadcast,
         isTwic: profileDataSource == PlayerProfileDataSource.twic,
         eventTitle: boardContextTitle,
@@ -1088,6 +1072,8 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
       metrics: metrics,
       ratings: ratings,
       ratingPoolsInUse: ratingPoolsInUse,
+      online: onlineRun == null ? null : online,
+      onlineRun: onlineRun,
       onOpenProfile: () => _openProfile(player),
       eventTitle: boardContextTitle,
       consultationPair: pair,
@@ -1183,6 +1169,10 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
   /// [pending]: the side may still turn out to be a consultation pair.
   /// [ratingsLoading]: the player's K is not read yet. With the usual one in
   /// its place "+21" would first be said as "+42".
+  ///
+  /// [online]: a chess.com event's own ratings, where [onlineKey] is the
+  /// player. The card shows those and what the games did to them; no seed,
+  /// expected points or performance is worked out from them.
   Widget _buildPerformanceCard({
     required bool pending,
     required PlayerStandingModel player,
@@ -1192,6 +1182,8 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     required AllRatingsResult? ratings,
     required bool ratingsLoading,
     required List<String> ratingPools,
+    required EventOnlineRatings? online,
+    required String onlineKey,
     required GroupBroadcast? broadcast,
     required bool isTwic,
     required String eventTitle,
@@ -1216,6 +1208,8 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         (event == null &&
             (read.isLoading || (games.isLoading && results.isEmpty)));
 
+    final onlineRun = online?.runOf(onlineKey);
+    final rated = onlineRun?.start ?? player.score;
     final rows = <PerformanceGame>[
       for (final (index, row) in results.indexed)
         PerformanceGame(
@@ -1227,7 +1221,10 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
                   ? _pointsGlyph(row.points)
                   : _resultGlyph(row.game!, row.playerIsWhite),
           unplayed: row.nonPlayed,
-          myRating: row.playerRating ?? player.score,
+          myRating:
+              online == null
+                  ? row.playerRating ?? player.score
+                  : online.ratingIn(row.game?.gameId ?? '', onlineKey) ?? 0,
           opponentRating: row.opponent.rating,
           score: row.points,
           round: event?.roundNumbers[row.roundId] ?? row.roundNumber,
@@ -1263,9 +1260,9 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
       event: event,
       score: score,
       scoreGames: scoreGames,
-      performance: metrics.performanceRating,
+      performance: online == null ? metrics.performanceRating : null,
       ratingDiff: ratingsLoading ? null : metrics.ratingChange,
-      rating: player.score,
+      rating: rated,
     );
 
     // A rating change belongs to one list: games on several have no total, so
@@ -1298,7 +1295,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
           metrics.gameRatingChanges.every((change) => change == null)
               ? null
               : change(metrics.ratingChange);
-      performance = switch (metrics.performanceRating) {
+      performance = switch (story.performance) {
         null => null,
         final value => (value: '$value', label: 'Performance', color: null),
       };
@@ -1347,7 +1344,12 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
                   results: results,
                   eventTitle: title,
                   linkTitle: eventTitle,
-                  ratingName: pools.length == 1 ? _poolName(pools.first) : null,
+                  ratingName:
+                      online != null
+                          ? 'Chess.com'
+                          : pools.length == 1
+                          ? _poolName(pools.first)
+                          : null,
                 ),
       ),
       story: story,
@@ -1366,10 +1368,21 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
                 ),
           ),
       ratings: [
-        for (final (pool, asset) in const [
-          ('standard', PngAsset.classicalIcon),
-          ('rapid', PngAsset.rapidIcon),
-          ('blitz', PngAsset.blitzIcon),
+        if (onlineRun != null)
+          (
+            label: 'Chess.com',
+            asset: PngAsset.blitzIcon,
+            value: onlineRun.now,
+            inUse: true,
+            change: null,
+            performance: null,
+          ),
+        for (final (pool, asset) in [
+          if (onlineRun == null) ...const [
+            ('standard', PngAsset.classicalIcon),
+            ('rapid', PngAsset.rapidIcon),
+            ('blitz', PngAsset.blitzIcon),
+          ],
         ])
           (
             label: _poolName(pool),
@@ -1382,7 +1395,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
           ),
       ],
       rating: rating,
-      ratingFrom: lists.isNotEmpty ? 0 : story.tower.rating ?? player.score,
+      ratingFrom: lists.isNotEmpty ? 0 : story.tower.rating ?? rated,
       performance: performance,
       onOpenProfile: () => _openProfile(player),
       onOpen: open,
@@ -1874,38 +1887,39 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         if (score(opp) > score(exOpp)) byId[g.gameId] = g;
       }
     }
-    final result = byId.values.toList();
+    final result = withoutRepeatedCards([...byId.values]);
 
     final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     if (hasEventContext) {
+      final stages = roundStages(
+        result,
+        slug: _roundSlug,
+        playedAt: (game) => game.playedAt,
+      );
       result.sort((a, b) {
-        final ar =
-            _matchOrder(a.roundSlug) ??
-            _extractRound(a.roundSlug) ??
-            _extractRound(a.roundId) ??
-            9999;
-        final br =
-            _matchOrder(b.roundSlug) ??
-            _extractRound(b.roundSlug) ??
-            _extractRound(b.roundId) ??
-            9999;
-        if (ar != br) return ar.compareTo(br);
-        // The decider of a round comes after the game it decides.
-        final decides = isArmageddonGame(a) ? 1 : 0;
-        final other = isArmageddonGame(b) ? 1 : 0;
-        if (decides != other) return decides - other;
-        final ab = a.boardNr ?? 9999;
-        final bb = b.boardNr ?? 9999;
-        if (ab != bb) return ab.compareTo(bb);
-        return (a.lastMoveTime ?? epoch).compareTo(b.lastMoveTime ?? epoch);
+        for (final order in [
+          stages[_roundSlug(a)]!.compareTo(stages[_roundSlug(b)]!),
+          // The decider of a round comes after the game it decides.
+          (isArmageddonGame(a) ? 1 : 0) - (isArmageddonGame(b) ? 1 : 0),
+          (a.playedAt ?? epoch).compareTo(b.playedAt ?? epoch),
+          (a.boardNr ?? 9999).compareTo(b.boardNr ?? 9999),
+        ]) {
+          if (order != 0) return order;
+        }
+        return 0;
       });
     } else {
       result.sort(
-        (a, b) => (b.lastMoveTime ?? epoch).compareTo(a.lastMoveTime ?? epoch),
+        (a, b) => (b.playedAt ?? epoch).compareTo(a.playedAt ?? epoch),
       );
     }
     return result;
   }
+}
+
+String _roundSlug(GamesTourModel game) {
+  final slug = game.roundSlug?.trim() ?? '';
+  return slug.isNotEmpty ? slug : game.roundId.trim();
 }
 
 /// The event named on the card and its share picture. Games of one section
@@ -2439,7 +2453,13 @@ class _ScoreCardSummary extends StatelessWidget {
     required this.onOpenProfile,
     this.consultationPair,
     this.onOpenMemberProfile,
+    this.online,
+    this.onlineRun,
   });
+
+  /// In a chess.com event: its chess.com ratings, and the player's own.
+  final EventOnlineRatings? online;
+  final OnlineRatingRun? onlineRun;
 
   /// The card's side is a consultation pair: the photo is the first
   /// member's, with the second beside it, and each member with a FIDE id
@@ -2530,17 +2550,31 @@ class _ScoreCardSummary extends StatelessWidget {
           ),
           const SizedBox(height: 20),
         ],
-        Row(
-          children: [
-            Expanded(child: _ratingTile('standard', PngAsset.classicalIcon)),
-            const SizedBox(width: 6),
-            Expanded(child: _ratingTile('rapid', PngAsset.rapidIcon)),
-            const SizedBox(width: 6),
-            Expanded(child: _ratingTile('blitz', PngAsset.blitzIcon)),
-          ],
-        ),
+        if (onlineRun case final run?)
+          _RatingTile(
+            label: 'Chess.com',
+            asset: PngAsset.blitzIcon,
+            value: run.start,
+            now: run.now,
+            loading: false,
+            onTap: _openSideProfile,
+          )
+        else
+          Row(
+            children: [
+              Expanded(child: _ratingTile('standard', PngAsset.classicalIcon)),
+              const SizedBox(width: 6),
+              Expanded(child: _ratingTile('rapid', PngAsset.rapidIcon)),
+              const SizedBox(width: 6),
+              Expanded(child: _ratingTile('blitz', PngAsset.blitzIcon)),
+            ],
+          ),
         SizedBox(height: compact ? 8 : 14),
-        _PerformanceCard(perf: perf, hasEventContext: hasEventContext),
+        _PerformanceCard(
+          perf: perf,
+          hasEventContext: hasEventContext,
+          changeLabel: onlineRun == null ? 'Est. Elo Δ' : 'Rating Δ',
+        ),
         if (pair == null) ...[
           const SizedBox(height: 10),
           DesktopHeaderActionButton(
@@ -2624,7 +2658,7 @@ class _ScoreCardSummary extends StatelessWidget {
           eventScore: perf?.score,
           eventTotalGames: perf?.games,
           ratingDiff: perf?.ratingDiff,
-          rating: player.score > 0 ? player.score : null,
+          rating: onlineRun?.start ?? (player.score > 0 ? player.score : null),
           rows: [for (final result in results) _shareRow(result)],
         );
       },
@@ -2642,7 +2676,10 @@ class _ScoreCardSummary extends StatelessWidget {
       countryCode: opponent?.federation ?? official?.opponentFed ?? '',
       title: opponent?.title ?? official?.opponentTitle,
       name: opponent?.name ?? official?.opponentName ?? '',
-      rating: opponent?.rating ?? official?.opponentRating?.toInt() ?? 0,
+      rating:
+          online != null
+              ? result.opponent.rating
+              : opponent?.rating ?? official?.opponentRating?.toInt() ?? 0,
       ratingChange: null,
       result:
           points == null
@@ -2796,11 +2833,15 @@ class _RatingTile extends StatefulWidget {
     required this.onTap,
     this.inUse = false,
     this.sharesEvent = false,
+    this.now,
   });
 
   final String label;
   final String asset;
   final int? value;
+
+  /// Where the rating stands by now, when it moved from [value].
+  final int? now;
   final bool loading;
   final VoidCallback onTap;
 
@@ -2928,7 +2969,11 @@ class _RatingTileState extends State<_RatingTile> {
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      widget.loading ? '–' : (widget.value?.toString() ?? '–'),
+                      widget.loading
+                          ? '–'
+                          : widget.now == null || widget.now == widget.value
+                          ? (widget.value?.toString() ?? '–')
+                          : '${widget.value} → ${widget.now}',
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 16,
@@ -2957,10 +3002,15 @@ class _RatingTileState extends State<_RatingTile> {
 }
 
 class _PerformanceCard extends StatelessWidget {
-  const _PerformanceCard({required this.perf, required this.hasEventContext});
+  const _PerformanceCard({
+    required this.perf,
+    required this.hasEventContext,
+    required this.changeLabel,
+  });
 
   final _PerformanceData? perf;
   final bool hasEventContext;
+  final String changeLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -3005,7 +3055,7 @@ class _PerformanceCard extends StatelessWidget {
             color: context.chessColors.foreground,
           ),
           _PerfStat(
-            label: 'Est. Elo Δ',
+            label: changeLabel,
             value:
                 perf?.ratingDiff == null
                     ? '–'

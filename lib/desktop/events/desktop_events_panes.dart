@@ -103,6 +103,7 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_vi
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:clock/clock.dart';
 
 part 'event_directory.dart';
 

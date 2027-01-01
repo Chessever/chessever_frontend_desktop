@@ -893,6 +893,10 @@ class _Early extends StatelessWidget {
   Widget build(BuildContext context) {
     final story = about.knockout!;
     final first = before < story.labels.length ? story.labels[before] : 'Final';
+    int ratingOf(String key) => switch (about.cards[key]) {
+      null => 0,
+      final card => about.ratingOf(card),
+    };
     final stages = <(String, List<(String, String)>)>[];
     for (final stage in about.bracket?.stages ?? const <KnockoutStage>[]) {
       if (stage.label == first) break;
@@ -906,11 +910,7 @@ class _Early extends StatelessWidget {
           winner == duel.a ? (duel.aKey, duel.bKey) : (duel.bKey, duel.aKey),
         );
       }
-      lost.sort(
-        (x, y) => (about.cards[y.$2]?.rating ?? 0).compareTo(
-          about.cards[x.$2]?.rating ?? 0,
-        ),
-      );
+      lost.sort((x, y) => ratingOf(y.$2).compareTo(ratingOf(x.$2)));
       if (lost.isNotEmpty) stages.add((stage.label, lost));
     }
     if (stages.isEmpty) return const SizedBox.shrink();

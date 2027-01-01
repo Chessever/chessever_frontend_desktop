@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/events/watched_games.dart'
+    show onlineRatingsOfCards;
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
@@ -345,5 +347,6 @@ PerformanceEvent buildPerformanceEvent({
     completed: completed,
     nextRoundStart: starts.firstOrNull,
     decidedIn: performanceDecidedIn(tour.name, sections),
+    hasOwnRatings: onlineRatingsOfCards(models) != null,
   );
 }

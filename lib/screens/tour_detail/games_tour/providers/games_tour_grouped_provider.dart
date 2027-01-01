@@ -10,6 +10,8 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tour
 import 'package:chessever/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
 import 'package:chessever/screens/tour_detail/bracket/utils/knockout_stage_parser.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/round_ordering.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -115,7 +117,7 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
     );
   }
 
-  final rounds = gamesAppBar.value?.gamesAppBarModels ?? [];
+  var rounds = gamesAppBar.value?.gamesAppBarModels ?? [];
   final tourId = ref.read(tourDetailScreenProvider).value?.aboutTourModel.id;
   final knockoutState = ref.watch(knockoutTournamentStateProvider(tourId));
   final isKnockoutTournament = knockoutState.isKnockout;
@@ -182,6 +184,8 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
       providerGameCount: providerGameCount,
     );
   }
+
+  rounds = roundsAsPlayed(rounds, allGamesScreenModel);
 
   MatchHeaderModel? matchFormatHeader;
   if (!isKnockoutTournament) {
@@ -609,6 +613,27 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
     upcomingPairingRoundIds: upcomingPairingRoundIds,
   );
 });
+
+/// [rounds] with the start their own [games] show ([roundStartFromGames]).
+List<GamesAppBarModel> roundsAsPlayed(
+  List<GamesAppBarModel> rounds,
+  List<GamesTourModel> games,
+) {
+  final byRound = groupBy(games, (game) => game.roundId);
+  return [
+    for (final round in rounds)
+      round.copyWith(
+        startsAt: roundStartFromGames(round.startsAt, [
+          for (final game in byRound[round.id] ?? const <GamesTourModel>[])
+            (
+              dateStart: game.dateStart,
+              timeStart: game.timeStart,
+              lastMoveTime: game.knownLastMoveTime,
+            ),
+        ]),
+      ),
+  ];
+}
 
 /// Keep the empty state suppressed while a represented sibling stage is still
 /// resolving, but never cover a stage that has already produced games.

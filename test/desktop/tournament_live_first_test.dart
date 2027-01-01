@@ -17,6 +17,24 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+class _EventResults implements GameRepository {
+  _EventResults(this.games);
+
+  List<Games> games;
+  int reads = 0;
+
+  @override
+  Future<Map<String, List<Games>>> getEventResults(
+    Iterable<String> tourIds,
+  ) async {
+    reads++;
+    return {for (final tourId in tourIds) tourId: games};
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   test('shows Live first on For You and Current but not Past', () {
     expect(shouldShowTournamentLiveFirst(GroupEventCategory.forYou), isTrue);
@@ -471,6 +489,144 @@ void main() {
         expect(playersOnFire(event(rounds: 6, missing: {3})), isEmpty);
       });
 
+      test('on fire in a chess.com event', () {
+        // As they are added afterwards: only the first round has a start time.
+        // Every board is there, so round 3 was sat out.
+        final games = [
+          for (final game in event(rounds: 6, missing: {3}))
+            WatchGame(
+              id: 'chess.com:${game.id}',
+              roundId: game.roundId,
+              roundStart: game.roundId == 'round-1' ? game.roundStart : null,
+              white: game.white,
+              black: game.black,
+              whitePoints: game.whitePoints,
+              lastMoveAt: game.roundStart!.add(const Duration(minutes: 9)),
+            ),
+        ];
+        Set<String> flames(Map<int, int>? best) =>
+            playersOnFire(games.reversed, bestRatings: best).keys.toSet();
+        expect(flames(const {}), {'chess.com:r5', 'chess.com:r6'});
+        // Better than the old rating beside the name says.
+        expect(flames(const {1: 3200}), isEmpty);
+        expect(flames(null), isEmpty);
+      });
+
+      test('a chess.com game on Home shows the ratings of its event', () async {
+        // 31 December 2026: Home and a board opened from there had Nakamura at
+        // his FIDE rating, the event's page at his chess.com one.
+        Games game(int round, {int? online, String status = '*'}) =>
+            Games.fromJson({
+              'id': 'chess.com:$round',
+              'round_id': 'round-$round',
+              'round_slug': 'round-$round',
+              'tour_id': 'third',
+              'tour_slug': 'third',
+              'status': status,
+              'last_move': 'e2e4',
+              'last_move_time': '2027-01-01T02:0$round:00Z',
+              'players': [
+                {
+                  'name': 'Nakamura, Hikaru',
+                  'fideId': 2016192,
+                  'rating': 2800,
+                  'onlineRating': online,
+                },
+                {'name': 'P$round', 'fideId': round, 'onlineRating': 3400},
+              ],
+            });
+        final repository = _EventResults([
+          game(1, online: 3415, status: '1-0'),
+          game(2),
+        ]);
+        final container = ProviderContainer(
+          overrides: [gameRepositoryProvider.overrideWithValue(repository)],
+        );
+        addTearDown(container.dispose);
+        Future<int> ratingIn(int round) async {
+          final shown = eventRoundRatingsProvider((
+            tourId: 'third',
+            roundId: 'round-$round',
+          ));
+          container.listen(shown, (_, _) {});
+          final ratings = await container.read(shown.future);
+          return onlineRatingIn(
+            ratings!,
+            gameId: 'chess.com:$round',
+            player: 'fide:2016192',
+          );
+        }
+
+        expect(await ratingIn(2), 3423);
+        expect(await ratingIn(1), 3415);
+        expect(repository.reads, 1);
+
+        // A new round is read with the results before it.
+        repository.games = [
+          game(1, online: 3415, status: '1-0'),
+          game(2, status: '1-0'),
+          game(3),
+        ];
+        expect(await ratingIn(3), 3430);
+        expect(repository.reads, 2);
+        // Paired, but not in the database's answer yet.
+        expect(await ratingIn(4), 3430);
+      });
+
+      test(
+        'chess.com ratings are carried when the feed falls back to FIDE',
+        () {
+          // 3+0 Thursday, 24 December 2026: round 1 came with chess.com's
+          // ratings, the other rounds with FIDE's. Chess.com's own page had
+          // Tahmasebi at 3130 before round 2.
+          WatchGame game(
+            int round,
+            int mine,
+            int other,
+            int theirs,
+            double won,
+          ) => WatchGame(
+            id: 'chess.com:$round',
+            roundId: 'round-$round',
+            roundStart: start.add(Duration(minutes: round * 7)),
+            white: WatchSide(
+              name: 'Tahmasebi, Hamidreza',
+              fideId: 12537527,
+              rating: 2327,
+              onlineRating: mine,
+            ),
+            black: WatchSide(
+              name: 'P$other',
+              fideId: other,
+              rating: 2300,
+              onlineRating: theirs,
+            ),
+            whitePoints: won,
+          );
+          final online =
+              onlineRatingsOf([
+                game(3, 2327, 3, 2800, 1),
+                game(1, 3145, 1, 2657, 0),
+                game(2, 2327, 2, 2604, 0),
+              ])!;
+          const me = 'fide:12537527';
+          expect(online.ratingIn('chess.com:1', me), 3145);
+          expect(online.ratingIn('chess.com:2', me), 3130);
+          expect(online.changeIn('chess.com:1', me), -15);
+          expect(online.runOf(me)!.start, 3145);
+          // A round whose number fits is believed over the estimate.
+          final real =
+              onlineRatingsOf([
+                game(1, 3145, 1, 2657, 0),
+                game(2, 3128, 2, 2604, 1),
+              ])!;
+          expect(real.ratingIn('chess.com:2', me), 3128);
+          expect(real.changeIn('chess.com:1', me), -17);
+          // Other events have none.
+          expect(onlineRatingsOf(event(rounds: 4)), isNull);
+        },
+      );
+
       test('a won upset stays, and a loss takes the shield at once', () {
         Map<WatchFilter, Set<String>> matches(List<WatchGame> games) =>
             watchMatchesOfGames(
@@ -534,6 +690,7 @@ void main() {
             expect(rounds, {'a-round5', 'b-round2'});
             return {'b2': (status: '0-1', played: true)};
           },
+          readBestRatings: (_) async => const {},
           readShields:
               (pool, players) async =>
                   pool == 'standard' ? const {2: 14} : const {},

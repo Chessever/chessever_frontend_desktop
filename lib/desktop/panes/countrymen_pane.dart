@@ -87,8 +87,7 @@ class CountrymenPane extends HookConsumerWidget {
     // below still shows the full browsable history with its own per-day counts.
     final todayGames = state.games.where(isCountrymenGameToday).toList();
     final totalCount = todayGames.length;
-    final liveCount =
-        todayGames.where((g) => !g.effectiveGameStatus.isFinished).length;
+    final liveCount = todayGames.where(isCountrymenGameLive).length;
 
     final searchFocus = _useModeFocusNodes();
     final activeSearchFocus = searchFocus[selectedMode]!;
@@ -1469,6 +1468,10 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
                       onFire: marks?.onFire ?? const {},
                       unbeaten: marks?.unbeaten ?? const {},
                       pool: marks?.pool ?? 'standard',
+                      online: {
+                        if (marks?.online case final ratings?)
+                          game.tourId: ratings,
+                      },
                       child: LiveDesktopGameCard(
                         game: game,
                         tournamentTitle: gameEventTitle(game) ?? 'Countrymen',

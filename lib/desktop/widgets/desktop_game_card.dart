@@ -867,8 +867,18 @@ enum _ListClockPlace {
   running,
 }
 
-int _ratingFor(GameCardData data, {required bool isWhite}) =>
-    isWhite ? data.whiteRating : data.blackRating;
+int _ratingFor(
+  BuildContext context,
+  GameCardData data, {
+  required bool isWhite,
+}) => EventPlayerMarks.ratingOf(
+  context,
+  gameId: data.id,
+  tourId: data.tourId,
+  fideId: isWhite ? data.whiteFideId : data.blackFideId,
+  name: isWhite ? data.whiteName : data.blackName,
+  fide: isWhite ? data.whiteRating : data.blackRating,
+);
 
 /// A player's rating, right-aligned in its column, blank when unrated.
 class _ListRating extends StatelessWidget {
@@ -1207,7 +1217,7 @@ class _ListPlayerUnit extends StatelessWidget {
               alignment: Alignment.centerRight,
               child: running,
             );
-    final rating = _ListRating(rating: _ratingFor(data, isWhite: isWhite));
+    final rating = _ListRating(rating: _ratingFor(context, data, isWhite: isWhite));
     final pair = data.pairFor(isWhite: isWhite);
     final nameStyle = _kListText.copyWith(
       color:
@@ -1554,7 +1564,7 @@ class _CardPlayerLine extends StatelessWidget {
       isWhite ? data.whiteName : data.blackName,
     );
     final title = isWhite ? data.whiteTitle : data.blackTitle;
-    final rating = _ratingFor(data, isWhite: isWhite);
+    final rating = _ratingFor(context, data, isWhite: isWhite);
     final result = _resultFor(data, isWhite: isWhite);
     final finished = data.status.isFinished;
     final won = finished && result == '1';

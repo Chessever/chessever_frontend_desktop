@@ -15,6 +15,7 @@ A player's run through one event (`player_score_card_view.dart`). Wide panes dra
 - A score above one point a game ("18" at Norway Chess) is said in points, never as "13 of 13".
 - Games on several rating lists have no total. Each list says its own change and performance beside its rating.
 - An Armageddon has no rating change and no place in the performance.
+- A chess.com event shows chess.com's ratings (`lib/utils/online_ratings.dart`) and what each game did to them. No seed, expected score or performance is worked out from them, and none from FIDE's there (`PerformanceEntry.seed` is null).
 - The final position is open to everybody, as in the event's grid. Playing the moves goes through `requireDesktopAction`, like opening the game.
 - Gold, silver and bronze are the first three places, green a big climb or a match won. Nothing else on the card takes a color of its own.
 - The board takes its colors and pieces from the reader's settings, also in the share picture.

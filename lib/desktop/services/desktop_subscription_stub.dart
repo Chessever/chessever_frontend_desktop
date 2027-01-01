@@ -49,7 +49,6 @@ class DesktopSubscriptionDependencies {
     required this.fetchEntitlement,
     required this.readOfflineVerification,
     required this.recordEntitlement,
-    required this.signOut,
     this.appResumes,
     this.billingPageOpen = _never,
     this.now = DateTime.now,
@@ -88,7 +87,6 @@ class DesktopSubscriptionDependencies {
       readOfflineVerification:
           DesktopOfflineAccessCache.readOfflineVerification,
       recordEntitlement: DesktopOfflineAccessCache.recordEntitlement,
-      signOut: () => Supabase.instance.client.auth.signOut(),
       appResumes: _appResumes,
       billingPageOpen: () => BillingReturnWatch.instance.isOpen,
     );
@@ -120,7 +118,6 @@ class DesktopSubscriptionDependencies {
   fetchEntitlement;
   final Future<DesktopOfflineVerification> Function() readOfflineVerification;
   final DesktopRecordEntitlement recordEntitlement;
-  final Future<void> Function() signOut;
 
   /// App returned to the foreground: re-check the membership then, not only
   /// at the next poll. Null in tests that do not exercise it.
@@ -402,21 +399,10 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
       }
       await _publishVerified(generation, account, ent);
       return _owns(generation, account) ? ent : null;
-    } on DesktopBillingAuthException catch (e) {
-      if (kDebugMode) debugPrint('[desktop-sub] auth refresh failed: $e');
-      if (!_owns(generation, account)) return null;
-      if (await _tryOfflineGrace(generation, account)) return null;
-      try {
-        await _deps.signOut();
-      } catch (_) {}
-      // Signing out fires an account change, which already reset state.
-      if (_owns(generation, account)) {
-        state = SubscriptionState(
-          error: 'Your sign-in expired. Sign in again to sync Premium.',
-        );
-      }
-      return null;
     } catch (e) {
+      // A refused check (401) never signs out either: it is only reported
+      // after a fresh sign-in token, so the check is at fault, not the
+      // sign-in. One that really ended is signed out by the auth client.
       if (kDebugMode) debugPrint('[desktop-sub] refresh failed: $e');
       if (!_owns(generation, account)) return null;
       await _publishUnverified(generation, account, _unreachableMessage);

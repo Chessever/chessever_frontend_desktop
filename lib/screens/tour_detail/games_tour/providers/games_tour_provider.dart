@@ -11,6 +11,7 @@ import 'package:chessever/screens/chessboard/provider/live_feed_catch_up.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/initial_tour_round.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
+import 'package:chessever/utils/repeated_games.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:flutter/foundation.dart';
@@ -200,6 +201,17 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
 
   final Ref ref;
   final String tourId;
+
+  /// Every row of the event. [state] shows a game sent twice only once; a
+  /// refresh compares with these, or the copy would look new each time.
+  List<Games>? _rows;
+
+  @override
+  set state(AsyncValue<List<Games>> value) {
+    _rows = value.valueOrNull;
+    super.state = value.whenData(withoutRepeatedGames);
+  }
+
   late Future<void> _loadFinished;
   late final Future<List<Round>> initialRounds = ref.read(
     initialTourRoundsProvider(tourId).future,
@@ -301,7 +313,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   }) async {
     final generation = ++_loadGeneration;
     bool isCurrent() => mounted && generation == _loadGeneration;
-    final visibleGames = state.valueOrNull ?? const <Games>[];
+    final visibleGames = _rows ?? const <Games>[];
     var networkFinished = false;
     var priorityRoundPublished = false;
     catalogError = null;
@@ -398,7 +410,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
                 ? const <Games>[]
                 : await ref.read(gamesLocalStorage).getCachedGames(tourId);
         if (!isCurrent()) return;
-        final retained = state.valueOrNull ?? visibleGames;
+        final retained = _rows ?? visibleGames;
         if (retained.isNotEmpty) {
           state = AsyncValue.data(retained);
         } else if (cached.isNotEmpty) {
@@ -700,7 +712,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
         _refreshInFlight) {
       return false;
     }
-    final currentGames = state.valueOrNull;
+    final currentGames = _rows;
     if (currentGames == null) return false;
     // Before the catalog is complete every older game would look new.
     final wholeAt = _wholeRefreshAt;
@@ -768,7 +780,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
       _readGate.reset();
       // A full load finished meanwhile. Its list is newer than this one, which
       // knows only the rounds it asked for.
-      if (!identical(state.valueOrNull, currentGames)) return true;
+      if (!identical(_rows, currentGames)) return true;
       _noteBegun(mergedGames, freshById, whole: whole);
       if (hasChanges) {
         _changedSinceSave = true;

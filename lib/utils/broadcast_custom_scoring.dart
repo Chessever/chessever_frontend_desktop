@@ -12,6 +12,8 @@ double? standardResultValueForSide(GameStatus status, {required bool isWhite}) {
       return isWhite ? 0.0 : 1.0;
     case GameStatus.draw:
       return 0.5;
+    case GameStatus.bothLost:
+      return 0.0;
     case GameStatus.ongoing:
     case GameStatus.unknown:
       return null;

@@ -213,6 +213,11 @@ class _ResultBadge extends StatelessWidget {
         textColor = kWhiteColor;
         text = '½-½';
         break;
+      case GameStatus.bothLost:
+        backgroundColor = const Color(0xFF666666);
+        textColor = kWhiteColor;
+        text = '0-0';
+        break;
       case GameStatus.ongoing:
         backgroundColor = kPrimaryColor;
         textColor = kBlackColor;

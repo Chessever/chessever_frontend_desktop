@@ -308,6 +308,9 @@ Future<Session?> _restoreDesktopSession() async {
 
 @visibleForTesting
 bool isLikelyOfflineAuthRefreshFailure(Object error) {
+  // No answer, or a 5xx: the sign-in server is in trouble, it did not refuse
+  // this sign-in. Signing out here would reach every open tab.
+  if (error is AuthRetryableFetchException) return true;
   final text = error.toString().toLowerCase();
   return text.contains('timeout') ||
       text.contains('socketexception') ||

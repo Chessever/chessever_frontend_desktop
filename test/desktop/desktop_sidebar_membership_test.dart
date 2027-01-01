@@ -238,7 +238,6 @@ class _Backend {
           bool inBillingGracePeriod = false,
           DateTime? verifiedAt,
         }) async {},
-    signOut: () async => signIn(null),
     now: () => clock,
     refreshPeriod: const Duration(hours: 6),
   );

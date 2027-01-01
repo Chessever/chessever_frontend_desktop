@@ -23,7 +23,6 @@ class _Backend {
   final forced = <bool>[];
   DesktopOfflineVerification stored = DesktopOfflineVerification.none;
   final recordedAccounts = <String?>[];
-  int signOuts = 0;
   DateTime clock = DateTime(2026, 9, 10, 12);
   Duration maxTimerDelay = desktopMaxTimerDelay;
   final resumes = StreamController<void>.broadcast();
@@ -58,10 +57,6 @@ class _Backend {
         knownExpiry: expiresAt,
         inBillingGracePeriod: inBillingGracePeriod,
       );
-    },
-    signOut: () async {
-      signOuts++;
-      switchTo(null);
     },
     now: () => clock,
     refreshPeriod: const Duration(hours: 6),
@@ -349,7 +344,6 @@ void main() {
     expect(notifier.state.isSubscribed, isTrue);
     expect(notifier.state.error, isNull);
     expect(notifier.isOfflineGraceActive, isTrue);
-    expect(backend.signOuts, 0);
   });
 
   test('the offline grace is bound to the account that was verified', () async {
@@ -417,32 +411,27 @@ void main() {
     },
   );
 
-  test(
-    'a sign-in failure without grace signs out; with grace it does not',
-    () async {
-      start();
-      await _settle();
-      backend.requests.first.completeError(
-        const DesktopBillingAuthException('expired'),
-      );
-      await _settle();
-      expect(backend.signOuts, 1);
-      expect(notifier.state.isSubscribed, isFalse);
-      expect(notifier.entitlementSnapshot.accountId, isNull);
+  // 30 Dec 2026: the sign-in server failed for an hour, the check answered
+  // 401 for good sign-ins, and the app signed those people out everywhere.
+  test('a refused membership check keeps the account and can retry', () async {
+    start();
+    await _settle();
+    backend.requests.first.completeError(
+      const DesktopBillingAuthException('entitlement returned 401'),
+    );
+    await _settle();
+    expect(notifier.entitlementSnapshot.accountId, 'acct-a');
+    expect(
+      desktopPremiumAccess(notifier.state, now: backend.clock),
+      DesktopAccess.temporarilyUnavailable,
+    );
 
-      notifier.dispose();
-      await backend.auth.close();
-      backend = _Backend()..stored = _Backend().verifiedFor('acct-a');
-      start();
-      await _settle();
-      backend.requests.first.completeError(
-        const DesktopBillingAuthException('expired'),
-      );
-      await _settle();
-      expect(backend.signOuts, 0);
-      expect(notifier.state.isSubscribed, isTrue);
-    },
-  );
+    unawaited(notifier.refreshFromBackend());
+    await _settle();
+    backend.requests.last.complete(_active(backend.clock));
+    await _settle();
+    expect(notifier.state.isSubscribed, isTrue);
+  });
 
   test(
     'cancellation through expiry, then access stops at the exact instant',

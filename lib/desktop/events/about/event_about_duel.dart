@@ -235,10 +235,11 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               EventFlag(player),
-              if (player.rating > 0) ...[
+              if (widget.about.ratingOf(player) case final rating
+                  when rating > 0) ...[
                 const SizedBox(width: 6),
                 Text(
-                  '${player.rating}',
+                  '$rating',
                   style: aboutText(
                     context,
                     size: 13,

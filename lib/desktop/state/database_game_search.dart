@@ -656,6 +656,8 @@ DatabaseSearchScore databaseSearchScore(
         asWhite ? wins++ : losses++;
       case GameStatus.blackWins:
         asWhite ? losses++ : wins++;
+      case GameStatus.bothLost:
+        losses++;
       case GameStatus.ongoing || GameStatus.unknown:
         break;
     }

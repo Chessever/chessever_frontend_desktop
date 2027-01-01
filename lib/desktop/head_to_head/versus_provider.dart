@@ -6,6 +6,7 @@ import 'package:chessever/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/official_round_results_provider.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
+import 'package:chessever/utils/repeated_games.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 // Ported from the phone's Head to Head (chessever-frontend
@@ -293,7 +294,7 @@ Future<VersusResult> _broadcastGames(Ref ref, VersusPair pair) async {
   // A swap can leave this provider while it loads; [ref] is not read again
   // after the first wait.
   final container = ref.container;
-  final games = <GamesTourModel>[];
+  var games = <GamesTourModel>[];
   final seen = <String>{};
   var offset = 0;
   do {
@@ -317,6 +318,7 @@ Future<VersusResult> _broadcastGames(Ref ref, VersusPair pair) async {
     offset += page.rawFetched;
     if (page.rawFetched < _pageSize) break;
   } while (true);
+  games = withoutRepeatedCards(games); // A copy would count in the score.
   final candidates = [
     for (final game in games)
       if (game.gameStatus.isFinished &&

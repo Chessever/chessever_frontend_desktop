@@ -75,6 +75,38 @@ void main() {
     },
   );
 
+  test('the final comes before the semifinal and the numbered rounds', () {
+    TournamentGameSummary played(String slug, int minute) =>
+        TournamentGameSummary(
+          id: slug,
+          name: slug,
+          whitePlayer: 'Carlsen, Magnus',
+          blackPlayer: 'Nepomniachtchi, Ian',
+          hasPgn: true,
+          roundId: slug,
+          roundSlug: slug,
+          roundLabel: slug,
+          lastMoveTime: DateTime.utc(2026, 12, 30, 15, minute),
+        );
+    final newestFirst = playerHoverPreviewGames(
+      const PlayerHoverPreviewIdentity(name: 'Carlsen, Magnus'),
+      [
+        played('semifinals-game-2', 40),
+        played('finals-game-1', 50),
+        played('round-13', 10),
+        played('semifinals-game-1', 30),
+        played('round-2', 0),
+      ],
+    );
+    expect(newestFirst.map((game) => game.id), [
+      'finals-game-1',
+      'semifinals-game-2',
+      'semifinals-game-1',
+      'round-13',
+      'round-2',
+    ]);
+  });
+
   test(
     'only exact scheduled names share ordinals, never fuzzy/missing dates',
     () {

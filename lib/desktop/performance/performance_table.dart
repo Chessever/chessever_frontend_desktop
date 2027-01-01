@@ -937,7 +937,7 @@ class _Places extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.chessColors;
-    final entry = story.entry!;
+    final seed = story.entry!.seed;
     final tone = story.tone;
     final line =
         tone == PerformanceTone.none ? colors.foreground : tone.ink(context);
@@ -946,7 +946,7 @@ class _Places extends StatelessWidget {
         if (line.place != null) (index: index, place: line.place!),
     ];
     final lane = performanceLane(
-      [entry.seed, for (final step in placed) step.place],
+      [if (seed != null) seed, for (final step in placed) step.place],
       from: 20,
       to: width - 62,
     );
@@ -958,12 +958,11 @@ class _Places extends StatelessWidget {
     );
     final last = chip.copyWith(fontSize: 17);
     double y(int row) => rowHeight * (row + .5);
-    final seedAt = Offset(lane(entry.seed), y(0));
-    final points = [
-      seedAt,
+    final seedAt = seed == null ? null : Offset(lane(seed), y(0));
+    final places = [
       for (final step in placed) Offset(lane(step.place), y(step.index + 1)),
     ];
-    final label = 'Seeded ${storyPlace(entry.seed)}';
+    final label = seed == null ? '' : 'Seeded ${storyPlace(seed)}';
     final quiet = TextStyle(
       fontSize: 13,
       fontWeight: FontWeight.w500,
@@ -971,40 +970,45 @@ class _Places extends StatelessWidget {
       fontFeatures: performanceFigures,
     );
     final labelWidth = performanceTextWidth(context, label, quiet);
-    final before = seedAt.dx + 14 + labelWidth > width - 8;
+    final before = (seedAt?.dx ?? 0) + 14 + labelWidth > width - 8;
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(
           child: CustomPaint(
             painter: PerformancePathPainter(
-              points: points,
+              points: [if (seedAt != null) seedAt, ...places],
               color: line,
               stroke: 2.5,
-              turns: [for (final step in placed) rowHeight * (step.index + 1)],
+              turns: [
+                for (final step in placed.skip(seed == null ? 1 : 0))
+                  rowHeight * (step.index + 1),
+              ],
               bend: 8,
               tail: goesOn ? rowHeight * .55 : 0,
             ),
           ),
         ),
-        Positioned(
-          left: seedAt.dx - 6.5,
-          top: seedAt.dy - 6.5,
-          width: 13,
-          height: 13,
-          child: DecoratedBox(
-            decoration: BoxDecoration(shape: BoxShape.circle, color: line),
+        if (seedAt != null) ...[
+          Positioned(
+            left: seedAt.dx - 6.5,
+            top: seedAt.dy - 6.5,
+            width: 13,
+            height: 13,
+            child: DecoratedBox(
+              decoration: BoxDecoration(shape: BoxShape.circle, color: line),
+            ),
           ),
-        ),
-        Positioned(
-          left: before ? null : seedAt.dx + 14,
-          right: before ? width - seedAt.dx + 14 : null,
-          top: 0,
-          height: rowHeight,
-          child: Center(
-            child: Text(label, maxLines: 1, softWrap: false, style: quiet),
+          Positioned(
+            left: before ? null : seedAt.dx + 14,
+            right: before ? width - seedAt.dx + 14 : null,
+            top: 0,
+            height: rowHeight,
+            child: Center(
+              child: Text(label, maxLines: 1, softWrap: false, style: quiet),
+            ),
           ),
-        ),
+        ],
         for (final (index, step) in placed.indexed)
           () {
             final isLast = index == placed.length - 1;
@@ -1025,8 +1029,8 @@ class _Places extends StatelessWidget {
                           colors.foreground,
                         );
             return Positioned(
-              left: points[index + 1].dx - wide / 2,
-              top: points[index + 1].dy - high / 2,
+              left: places[index].dx - wide / 2,
+              top: places[index].dy - high / 2,
               width: wide,
               height: high,
               child: DecoratedBox(

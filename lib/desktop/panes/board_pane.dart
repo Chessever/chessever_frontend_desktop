@@ -181,7 +181,7 @@ import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
 import 'package:chessever/desktop/events/event_player_marks.dart'
     show PlayerForm;
 import 'package:chessever/desktop/events/what_to_watch_provider.dart'
-    show openGameFormsProvider;
+    show openGameFormsProvider, watchEventRating;
 import 'package:chessever/desktop/widgets/player_form_marks.dart';
 import 'package:chessever/desktop/widgets/player_hover_preview.dart';
 import 'package:chessever/desktop/widgets/player_score_card_view.dart'
@@ -289,6 +289,7 @@ Map<String, dynamic>? mergeRecognizedLiveStatusMetadata({
     GameStatus.whiteWins => '1-0',
     GameStatus.blackWins => '0-1',
     GameStatus.draw => '1/2-1/2',
+    GameStatus.bothLost => '0-0',
     GameStatus.unknown => throw StateError('Unknown status was filtered'),
   };
   final currentResult = currentMetadata['Result']?.toString().trim() ?? '';
@@ -9607,6 +9608,7 @@ DesktopBoardPlayerResult? boardPlayerResultForSide(
     GameStatus.blackWins =>
       isWhite ? DesktopBoardPlayerResult.lost : DesktopBoardPlayerResult.won,
     GameStatus.draw => DesktopBoardPlayerResult.draw,
+    GameStatus.bothLost => DesktopBoardPlayerResult.lost,
     GameStatus.ongoing || GameStatus.unknown => null,
   };
 }
@@ -14235,6 +14237,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
             : pair.members.first.initials;
     final form = _resolveForm(ref);
     final eventStanding = _resolveEventStanding(ref);
+    final rating = _shownRating(ref);
     final matchScore = _resolveMatchScore(eventStanding);
     final eventKey = boardArgs?.eventGamesKey;
     final hydratedEventGames =
@@ -14353,12 +14356,13 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
         }
         Widget preview(TextStyle style) => PlayerHoverPreview(
           triggerLabel: _playerHeaderLabel(name),
+          inEvent: _canOpenEventPlayerGames,
           player: PlayerHoverPreviewIdentity(
             name: name,
             federation: federation,
             title: resolvedTitle,
             rating: rating,
-            ratingChange: eventStanding?.scoreChange,
+            ratingChange: eventStanding?.shownRatingChange,
             pointsText: matchScore,
             fideId: fideId,
             photoUrl: photoUrl,
@@ -14999,6 +15003,23 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
             )
             .valueOrNull;
     return isWhite ? forms?.white : forms?.black;
+  }
+
+  /// The rating beside the name: chess.com's for a game of a chess.com event,
+  /// else [rating].
+  int _shownRating(WidgetRef ref) {
+    final game = sourceGame;
+    if (game == null || !_canOpenEventPlayerGames) return rating;
+    final card = isWhite ? game.whitePlayer : game.blackPlayer;
+    return watchEventRating(
+      ref,
+      tourId: game.tourId.trim(),
+      roundId: game.roundId,
+      gameId: game.gameId,
+      fideId: card.fideId,
+      name: card.name,
+      fide: rating,
+    );
   }
 
   PlayerStandingModel? _resolveEventStanding(WidgetRef ref) {

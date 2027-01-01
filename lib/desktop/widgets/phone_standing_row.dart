@@ -119,8 +119,8 @@ class PhoneStandingRow extends HookWidget {
     final title = player.title?.trim() ?? '';
     final federation = player.countryCode.trim();
     final showFlag = federation.isNotEmpty && federation != '?';
-    final rating = player.score;
-    final change = player.scoreChange;
+    final rating = player.shownRating;
+    final change = player.shownRatingChange;
     final delta = change > 0 ? '+$change' : '$change';
     final raw = player.matchScore?.split('/').first.trim() ?? '';
     final numeric = double.tryParse(raw);

@@ -1,8 +1,11 @@
+import 'package:chessever/desktop/events/what_to_watch_games.dart'
+    show watchPlayerKey;
 import 'package:chessever/screens/standings/performance/performance_words.dart'
     show isArmageddonGame;
 import 'package:chessever/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/services/official_round_results.dart';
+import 'package:chessever/utils/online_ratings.dart';
 
 // A row's list is asked on every build of the card, and reading it scans
 // the game's PGN for a TimeControl tag. The model is immutable, so the
@@ -15,10 +18,15 @@ class PlayerScoreCardResult {
     this.game,
     this.official,
     required this.playerIsWhite,
+    this.onlineOpponentRating,
   });
   final GamesTourModel? game;
   final OfficialRoundResult? official;
   final bool playerIsWhite;
+
+  /// In a chess.com event: the opponent's chess.com rating before the game,
+  /// 0 when not known. It is what the row shows and counts with.
+  final int? onlineOpponentRating;
 
   String get roundId => game?.roundId ?? official!.roundId;
   int? get roundNumber =>
@@ -91,9 +99,10 @@ class PlayerScoreCardResult {
     return PlayerCard(
       name: card?.name ?? source!.opponentName,
       rating:
-          (card?.rating ?? 0) > 0
+          onlineOpponentRating ??
+          ((card?.rating ?? 0) > 0
               ? card!.rating
-              : source?.opponentRating?.toInt() ?? 0,
+              : source?.opponentRating?.toInt() ?? 0),
       federation:
           (card?.federation ?? '').isNotEmpty
               ? card!.federation
@@ -134,6 +143,53 @@ double scoreCardKFactor({
   final titled = title == 'GM' || title == 'IM';
   return (rating ?? 0) >= 2400 || titled ? 10 : 20;
 }
+
+/// The [rows] of a chess.com event's card with the chess.com ratings of the
+/// opponents.
+List<PlayerScoreCardResult> withOnlineRatings(
+  List<PlayerScoreCardResult> rows,
+  EventOnlineRatings online,
+) => [
+  for (final row in rows)
+    PlayerScoreCardResult(
+      game: row.game,
+      official: row.official,
+      playerIsWhite: row.playerIsWhite,
+      onlineOpponentRating: switch (row.game) {
+        null => 0,
+        final game =>
+          online.ratingIn(
+                game.gameId,
+                watchPlayerKey(
+                  fideId: row.opponent.fideId,
+                  name: row.opponent.name,
+                ),
+              ) ??
+              0,
+      },
+    ),
+];
+
+/// The figures of a chess.com event's card: the performance against the
+/// opponents' chess.com ratings, and what the player's own really did.
+/// [rows] are as [withOnlineRatings] gives them.
+ScorecardMetricResult onlineScoreCardMetrics(
+  List<PlayerScoreCardResult> rows,
+  EventOnlineRatings online,
+  String player,
+) => ScorecardMetricResult(
+  performanceRating:
+      calculateScorecardMetrics(
+        playerRating: null,
+        kFactor: null,
+        games: [for (final row in rows) row.metricGame],
+      ).performanceRating,
+  ratingChange: online.runOf(player)?.change,
+  gameRatingChanges: [
+    for (final row in rows)
+      row.game == null ? null : online.changeIn(row.game!.gameId, player),
+  ],
+);
 
 /// The list each row of a card is rated on. A row with a game says so
 /// itself; an official result with no game takes the list of its own

@@ -509,10 +509,11 @@ class EventFieldView extends StatelessWidget {
     final players = about.players;
     Widget tile(PlayerCard player, {bool small = false}) {
       final key = eventPlayerKey(player);
+      final rating = about.ratingOf(player);
       return EventTile(
         player: player,
         name: about.names.short(player),
-        line: small || player.rating <= 0 ? '' : '${player.rating}',
+        line: small || rating <= 0 ? '' : '$rating',
         heart: !small,
         nameSize: small ? 13 : 15,
         onTap: () => onPlayer(key),
@@ -895,11 +896,12 @@ class EventRow {
         GameStatus.whiteWins => '1–0',
         GameStatus.blackWins => '0–1',
         GameStatus.draw => '½–½',
+        GameStatus.bothLost => '0–0',
         _ => 'v',
       },
       live: eventGameIsLive(game),
-      aLost: status == GameStatus.blackWins,
-      bLost: status == GameStatus.whiteWins,
+      aLost: status == GameStatus.blackWins || status == GameStatus.bothLost,
+      bLost: status == GameStatus.whiteWins || status == GameStatus.bothLost,
     );
   }
 

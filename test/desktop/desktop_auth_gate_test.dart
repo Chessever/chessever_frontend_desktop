@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/auth/desktop_auth_gate.dart';
 import 'package:chessever/desktop/services/desktop_offline_access_cache.dart';
@@ -164,6 +165,26 @@ void main() {
       expect(
         isLikelyOfflineAuthRefreshFailure(Exception('Failed host lookup')),
         isTrue,
+      );
+      // What a sign-in server in trouble really answers (30 Dec 2026).
+      expect(
+        isLikelyOfflineAuthRefreshFailure(
+          AuthRetryableFetchException(
+            message: 'error code: 521',
+            statusCode: '521',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isLikelyOfflineAuthRefreshFailure(
+          AuthApiException(
+            'Invalid Refresh Token: Refresh Token Not Found',
+            statusCode: '400',
+            code: 'refresh_token_not_found',
+          ),
+        ),
+        isFalse,
       );
       expect(
         isLikelyOfflineAuthRefreshFailure(Exception('invalid refresh token')),

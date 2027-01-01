@@ -39,7 +39,10 @@ class PerformanceEntry {
   final String name;
   final int rating;
   final int place;
-  final int seed;
+
+  /// Null in an event with ratings of its own, chess.com's: FIDE's say nothing
+  /// there about who was expected where.
+  final int? seed;
   final double points;
 
   /// Points scored above (or below) what the ratings expected; null when no
@@ -189,6 +192,10 @@ class PerformanceEvent {
     bool completed = false,
     DateTime? nextRoundStart,
     String? decidedIn,
+
+    /// The event is shown in chess.com's ratings, not in FIDE's: nothing is
+    /// worked out from either.
+    bool hasOwnRatings = false,
   }) {
     final ids = _Identities(standings, games);
     final sums = <String, _Sums>{};
@@ -255,7 +262,7 @@ class PerformanceEvent {
       );
       sums[white]?.add(n, points.white, black, counts: !decider);
       sums[black]?.add(n, points.black, white, counts: !decider);
-      if (decider || isUnplayedGame(game)) continue;
+      if (hasOwnRatings || decider || isUnplayedGame(game)) continue;
       final a = game.whitePlayer.rating, b = game.blackPlayer.rating;
       if (a <= 0 || b <= 0) continue;
       final expected = performanceExpected(a, b);
@@ -311,6 +318,10 @@ class PerformanceEvent {
             ));
 
     final seeds = _seeds(sums, byDraw: _isRoundRobin(format));
+    final isSeeded =
+        !hasOwnRatings ||
+        !_isRoundRobin(format) &&
+            sums.values.every((sum) => (sum.player.startNumber ?? 0) > 0);
     final placesAfter = <String, List<int>>{
       for (final key in sums.keys) key: [],
     };
@@ -357,7 +368,7 @@ class PerformanceEvent {
           name: value.player.name,
           rating: value.player.score,
           place: value.place,
-          seed: seeds[key]!,
+          seed: isSeeded ? seeds[key] : null,
           points: value.official ?? value.total,
           surplus: value.rated == 0 ? null : value.surplus,
           placeAfter: value.trusted ? placesAfter[key]! : const [],

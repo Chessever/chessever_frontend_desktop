@@ -35,6 +35,7 @@ import 'package:chessever/desktop/widgets/desktop_game_points.dart';
 import 'package:chessever/utils/awarded_points.dart';
 import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
     show RenderAbstractViewport, ScrollDirection;
@@ -114,6 +115,8 @@ import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/event_rail_search.dart';
 import 'package:chessever/desktop/widgets/tournament_category_switcher.dart';
+import 'package:chessever/desktop/events/what_to_watch_provider.dart'
+    show watchEventRating;
 import 'package:chessever/desktop/events/phone_event_header.dart'
     show PhoneEventAction, PhoneEventSheetTitle, showPhoneEventSheet;
 import 'package:chessever/theme/app_theme.dart';
@@ -4292,6 +4295,12 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           },
           child: _RailLiveScope(
             streaming: streaming,
+            eventTourIds: {
+              if (_railLatestArgs?.eventGamesKey?.tourId case final tourId?)
+                tourId,
+              if (_railLatestArgs?.sourceGame?.tourId case final tourId?)
+                tourId,
+            },
             child: ListView.builder(
               controller: _scrollController,
               physics: const DesktopScrollPhysics(),
@@ -6335,9 +6344,11 @@ List<T> _orderEventRailRounds<T>(
   );
   return List<T>.of(rounds)..sort((a, b) {
     if (numbered) {
-      return _eventRailRoundNumber(
+      final order = _eventRailRoundNumber(
         name(b),
       )!.compareTo(_eventRailRoundNumber(name(a))!);
+      // "Round 4 Game 1" and "Round 4 Game 2": the later one first.
+      if (order != 0) return order;
     }
     final aAt = date(a);
     final bAt = date(b);
@@ -6367,10 +6378,14 @@ List<_EventRoundGroup> _catalogOrderedRoundGroups({
     if (!seen.add(key)) continue;
     catalogRounds.add(round);
   }
+  // A round without a time beside rounds that have one was not played yet, or
+  // never will be: when its row was created says nothing. "Finals | Game 4"
+  // of the World Blitz 2026 stood between Game 2 and Game 1.
+  final anyDated = catalogRounds.any((round) => round.startsAt != null);
   final orderedRounds = _orderEventRailRounds(
     catalogRounds,
     name: (round) => round.name,
-    date: (round) => round.startsAt ?? round.createdAt,
+    date: (round) => anyDated ? round.startsAt : round.createdAt,
   );
 
   final ordered = <_EventRoundGroup>[];
@@ -6950,9 +6965,24 @@ TournamentGameSummary _watchArbitratedEventSummary(
 /// Whether the rail's rows may watch live updates: off while the Board tab is
 /// hidden or streaming is paused.
 class _RailLiveScope extends InheritedWidget {
-  const _RailLiveScope({required this.streaming, required super.child});
+  const _RailLiveScope({
+    required this.streaming,
+    required this.eventTourIds,
+    required super.child,
+  });
 
   final bool streaming;
+
+  /// The event the rail lists. Its games show the event's ratings
+  /// ([watchEventRating]); a list of many events would have to read them all.
+  final Set<String> eventTourIds;
+
+  static bool inEvent(BuildContext context, String tourId) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_RailLiveScope>()
+          ?.eventTourIds
+          .contains(tourId) ??
+      false;
 
   static bool of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_RailLiveScope>()?.streaming ??
@@ -6960,7 +6990,8 @@ class _RailLiveScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_RailLiveScope oldWidget) =>
-      streaming != oldWidget.streaming;
+      streaming != oldWidget.streaming ||
+      !setEquals(eventTourIds, oldWidget.eventTourIds);
 }
 
 /// A broadcast pairing for selectors that already have live snapshots.
@@ -7053,6 +7084,21 @@ class _EventGameMatchupCellState extends ConsumerState<_EventGameMatchupCell> {
             }
             : null;
 
+    final inEvent = _RailLiveScope.inEvent(context, displayed.tourId);
+    int ratingOf({required bool white}) {
+      final fide = white ? displayed.whiteRating : displayed.blackRating;
+      if (!inEvent) return fide;
+      return watchEventRating(
+        ref,
+        tourId: displayed.tourId,
+        roundId: displayed.roundId,
+        gameId: displayed.id,
+        fideId: white ? displayed.whiteFideId : displayed.blackFideId,
+        name: white ? displayed.whitePlayer : displayed.blackPlayer,
+        fide: fide,
+      );
+    }
+
     final anchorIsWhite = widget.matchPlayAnchorIsWhite;
     final topIsWhite = anchorIsWhite ?? true;
     final showColorMarks = anchorIsWhite != null;
@@ -7064,6 +7110,7 @@ class _EventGameMatchupCellState extends ConsumerState<_EventGameMatchupCell> {
             children: [
               _EventGamePlayerLine(
                 game: displayed,
+                rating: ratingOf(white: topIsWhite),
                 isWhite: topIsWhite,
                 selected: selected,
                 clockActive: isLive && whiteToMove == topIsWhite,
@@ -7075,6 +7122,7 @@ class _EventGameMatchupCellState extends ConsumerState<_EventGameMatchupCell> {
               const SizedBox(height: 5),
               _EventGamePlayerLine(
                 game: displayed,
+                rating: ratingOf(white: !topIsWhite),
                 isWhite: !topIsWhite,
                 selected: selected,
                 clockActive: isLive && whiteToMove == !topIsWhite,
@@ -7094,6 +7142,7 @@ class _EventGameMatchupCellState extends ConsumerState<_EventGameMatchupCell> {
 class _EventGamePlayerLine extends StatelessWidget {
   const _EventGamePlayerLine({
     required this.game,
+    required this.rating,
     required this.isWhite,
     required this.selected,
     required this.clockActive,
@@ -7102,6 +7151,7 @@ class _EventGamePlayerLine extends StatelessWidget {
   });
 
   final TournamentGameSummary game;
+  final int rating;
   final bool isWhite;
   final bool selected;
   final bool clockActive;
@@ -7146,7 +7196,7 @@ class _EventGamePlayerLine extends StatelessWidget {
             federation: isWhite ? game.whiteFederation : game.blackFederation,
             fideId: isWhite ? game.whiteFideId : game.blackFideId,
             title: isWhite ? game.whiteTitle : game.blackTitle,
-            rating: isWhite ? game.whiteRating : game.blackRating,
+            rating: rating,
             selected: selected,
             dimmed: !phone && result == '0',
             pair: pair,
@@ -7264,6 +7314,7 @@ String? _eventGamePlayerResult(GameStatus status, {required bool isWhite}) {
     GameStatus.whiteWins => isWhite ? '1' : '0',
     GameStatus.blackWins => isWhite ? '0' : '1',
     GameStatus.draw => '½',
+    GameStatus.bothLost => '0',
     _ => null,
   };
 }
@@ -7699,6 +7750,7 @@ String _resultForSummary(GameStatus status) => switch (status) {
   GameStatus.whiteWins => '1-0',
   GameStatus.blackWins => '0-1',
   GameStatus.draw => '½-½',
+  GameStatus.bothLost => '0-0',
   _ => '',
 };
 

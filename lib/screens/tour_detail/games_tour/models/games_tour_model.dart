@@ -238,6 +238,13 @@ class GamesTourModel {
   /// only used as a last-resort fallback.
   DateTime? get bucketDate => gameDay ?? lastMoveTime ?? dateStart;
 
+  /// [lastMoveTime] when it is one: see [timeNotDay].
+  DateTime? get knownLastMoveTime =>
+      timeNotDay(lastMoveTime, gameDay: gameDay, dateStart: dateStart);
+
+  /// When it was played, to put games in that order.
+  DateTime? get playedAt => knownLastMoveTime ?? roundStartsAt ?? lastMoveTime;
+
   GamesTourModel copyWith({
     String? gameId,
     GameSource? source,
@@ -453,7 +460,8 @@ class GamesTourModel {
         whiteClockSeconds: whiteClockSecondsToUse,
         blackClockSeconds: blackClockSecondsToUse,
         gameStatus: GameStatus.fromString(game.status),
-        isDoubleForfeit: game.status?.trim() == '0-0',
+        isDoubleForfeit:
+            GameStatus.fromString(game.status) == GameStatus.bothLost,
         roundId: game.roundId, // Include roundId in model
         roundSlug: game.roundSlug, // Include roundSlug for display
         tourId: game.tourId, // Include tourId in model
@@ -760,6 +768,9 @@ class PlayerCard {
   final String? gamebasePlayerId;
   final double? customPoints;
 
+  /// `Player.onlineRating`: for showing inside a chess.com event only.
+  final int? onlineRating;
+
   /// The FIDE spelling Gamebase sent for this side (`whiteCanonicalName` /
   /// `blackCanonicalName`), shown in place of [name] by [displayName]. Null
   /// for every other source and for servers that do not send it.
@@ -785,6 +796,7 @@ class PlayerCard {
     this.customPoints,
     this.canonicalName,
     this.consultationPair,
+    this.onlineRating,
   });
 
   factory PlayerCard.fromPlayer(Player player) {
@@ -802,6 +814,7 @@ class PlayerCard {
       fideId: player.fideId > 0 ? player.fideId : null,
       team: player.team,
       customPoints: player.customPoints,
+      onlineRating: player.onlineRating,
     );
   }
 
@@ -831,6 +844,7 @@ class PlayerCard {
           clearCustomPoints ? null : customPoints ?? this.customPoints,
       canonicalName: canonicalName ?? this.canonicalName,
       consultationPair: consultationPair,
+      onlineRating: onlineRating,
     );
   }
 
@@ -849,6 +863,7 @@ class PlayerCard {
       customPoints: customPoints,
       canonicalName: canonicalName,
       consultationPair: pair,
+      onlineRating: onlineRating,
     );
   }
 
@@ -875,6 +890,7 @@ class PlayerCard {
         other.gamebasePlayerId == gamebasePlayerId &&
         other.customPoints == customPoints &&
         other.canonicalName == canonicalName &&
+        other.onlineRating == onlineRating &&
         other.consultationPair == consultationPair;
   }
 
@@ -897,11 +913,23 @@ class PlayerCard {
   }
 }
 
+/// The last move's [time], or null when it only names a day. A finished game
+/// the feed gave no time has its day there, which is before every game of
+/// that day.
+DateTime? timeNotDay(DateTime? time, {DateTime? gameDay, DateTime? dateStart}) {
+  if (time == null || time == gameDay || time == dateStart) return null;
+  final midnight = DateTime.utc(time.year, time.month, time.day);
+  return time == midnight ? null : time;
+}
+
 enum GameStatus {
   ongoing,
   whiteWins,
   blackWins,
   draw,
+
+  /// 0-0: over, and nobody scored.
+  bothLost,
   unknown;
 
   static GameStatus fromString(String? status) {
@@ -909,7 +937,8 @@ enum GameStatus {
       return GameStatus.unknown;
     }
 
-    final normalizedStatus = status.trim();
+    // Broadcasts mark a forfeit as "0f": "1-0f", "0f-0f".
+    final normalizedStatus = status.trim().replaceAll('0f', '0');
     final upper = normalizedStatus.toUpperCase();
 
     switch (normalizedStatus) {
@@ -922,6 +951,8 @@ enum GameStatus {
       case '1/2':
       case '0.5-0.5':
         return GameStatus.draw;
+      case '0-0':
+        return GameStatus.bothLost;
       case '*':
       case 'ongoing':
       case 'live':
@@ -953,6 +984,8 @@ enum GameStatus {
         return '0-1';
       case GameStatus.draw:
         return '½-½';
+      case GameStatus.bothLost:
+        return '0-0';
       case GameStatus.ongoing:
         return '*';
       case GameStatus.unknown:

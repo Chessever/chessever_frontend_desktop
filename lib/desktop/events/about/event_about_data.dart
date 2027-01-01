@@ -3,6 +3,10 @@ import 'package:chessever/desktop/events/about/event_plan.dart';
 import 'package:chessever/desktop/events/about/event_story.dart';
 import 'package:chessever/desktop/events/about/knockout_story.dart';
 import 'package:chessever/desktop/events/event_before_start.dart';
+import 'package:chessever/desktop/events/watched_games.dart'
+    show onlineRatingsOfCards;
+import 'package:chessever/desktop/events/what_to_watch_games.dart'
+    show watchPlayerKey;
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
@@ -19,6 +23,7 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever/utils/online_ratings.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -48,6 +53,7 @@ class EventAbout {
     this.bracket,
     this.ranked = false,
     this.qualifies = false,
+    this.online,
   });
 
   final Tour tour;
@@ -83,6 +89,14 @@ class EventAbout {
 
   /// First place leads into a knockout, not to the title.
   final bool qualifies;
+
+  /// The chess.com ratings of a chess.com event. They are shown and nothing
+  /// is worked out from them: no performance, no place by rating.
+  final EventOnlineRatings? online;
+
+  /// The rating beside a name: [PlayerCard.rating] is FIDE's, and in a
+  /// chess.com event the one they came with there is shown. 0 when not known.
+  int ratingOf(PlayerCard player) => _ratingOf(online, player);
 
   /// Whether results can come while the page stands open. A finished event, or
   /// one that is days away, is read once and never asked for again.
@@ -158,6 +172,14 @@ class EventAbout {
         },
   };
 }
+
+int _ratingOf(EventOnlineRatings? online, PlayerCard player) =>
+    online == null
+        ? player.rating
+        : online
+                .runOf(watchPlayerKey(fideId: player.fideId, name: player.name))
+                ?.start ??
+            0;
 
 /// The rounds of a tour, read again when a game names one that is new.
 final _roundsProvider = FutureProvider.autoDispose.family<List<Round>, String>((
@@ -466,9 +488,10 @@ EventAbout? buildEventAbout({
       cards[key] = value;
     }
   }
+  final online = onlineRatingsOfCards(models);
   final players =
       cards.values.toList()..sort((a, b) {
-        final byRating = b.rating.compareTo(a.rating);
+        final byRating = _ratingOf(online, b).compareTo(_ratingOf(online, a));
         return byRating != 0 ? byRating : a.name.compareTo(b.name);
       });
   final names = EventNames(players);
@@ -539,6 +562,7 @@ EventAbout? buildEventAbout({
       knockout: story,
       bracket: bracket,
       plan: plan(story: story),
+      online: online,
     );
   }
 
@@ -575,6 +599,7 @@ EventAbout? buildEventAbout({
         knockout: story,
         bracket: bracket,
         plan: plan(story: story, over: over ?? finished),
+        online: online,
         ranked:
             tour.usesExternalStandings ||
             tour.players.isNotEmpty &&

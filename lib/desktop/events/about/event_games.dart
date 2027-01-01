@@ -66,6 +66,7 @@ class EventRound {
     GameStatus.draw => 0.5,
     GameStatus.whiteWins => meWhite ? 1 : 0,
     GameStatus.blackWins => meWhite ? 0 : 1,
+    GameStatus.bothLost => 0,
     _ => null,
   };
 

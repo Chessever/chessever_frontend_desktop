@@ -424,6 +424,10 @@ class Player {
   final String name;
   final String title;
   final int rating;
+
+  /// Their rating on the site the game was played on (chess.com), as the game
+  /// came with it. Only for showing inside the event: [rating] is FIDE's.
+  final int? onlineRating;
   final int fideId;
   final String fed;
   final int clock;
@@ -439,6 +443,7 @@ class Player {
     required this.clock,
     required this.team,
     this.customPoints,
+    this.onlineRating,
   });
 
   factory Player.fromJsonString(String jsonString) {
@@ -462,6 +467,7 @@ class Player {
       clock: (json['clock'] as num?)?.toInt() ?? 0,
       team: json['team'] as String? ?? '',
       customPoints: parseAwardedPoints(json['customPoints']),
+      onlineRating: (json['onlineRating'] as num?)?.toInt(),
     );
   }
 
@@ -475,6 +481,7 @@ class Player {
       'clock': clock,
       'team': team,
       if (customPoints != null) 'customPoints': customPoints,
+      if (onlineRating != null) 'onlineRating': onlineRating,
     };
   }
 }

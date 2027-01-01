@@ -31,6 +31,8 @@ import 'package:forui/forui.dart' show FIcons;
 import 'package:chessever/desktop/events/event_board_timing.dart';
 import 'package:chessever/desktop/events/event_player_marks.dart';
 import 'package:chessever/desktop/events/what_to_watch.dart';
+import 'package:chessever/desktop/events/what_to_watch_games.dart'
+    show isChessComGame;
 import 'package:chessever/desktop/events/what_to_watch_provider.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
@@ -103,6 +105,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_gr
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_screen_mode_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/round_ordering.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
@@ -1720,6 +1723,17 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                             onFire: watch.onFire,
                             unbeaten: watch.unbeaten,
                             pool: watch.pool ?? 'standard',
+                            online: {
+                              for (final tourId in {
+                                for (final game in grouped.allGames)
+                                  if (isChessComGame(game.gameId)) game.tourId,
+                              })
+                                if (ref.watch(
+                                      eventOnlineRatingsProvider(tourId),
+                                    )
+                                    case final ratings?)
+                                  tourId: ratings,
+                            },
                             lowClock:
                                 offerWatch
                                     ? timeTroubleSeconds(
@@ -2268,7 +2282,12 @@ class _RoundSliverSection extends ConsumerWidget {
             groupId: round.id,
             onSelect: onSelectHeader,
             child: RoundHeaderCard(
-              round: round,
+              // A knockout stage is ordered by its latest round. Its heading
+              // says when it began, as the matches under it do.
+              round:
+                  round.id.startsWith(kKnockoutStagePrefix)
+                      ? round.copyWith(startsAt: firstGameStart(games))
+                      : round,
               gameCount: games.length,
               expanded: expanded,
               selected: selectedHeader,

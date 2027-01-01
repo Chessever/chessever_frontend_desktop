@@ -357,6 +357,9 @@ String _named(
   required double at,
   required String Function(BracketParticipant player) nameOf,
   required bool Function(BracketParticipant player) isLoved,
+
+  /// The rating to say; 0 when not known.
+  required int Function(BracketParticipant player) ratingOf,
 }) {
   final stage = (at + 1e-6).floor().clamp(0, story.levels);
   if (at - stage > .001 && stage < story.levels) {
@@ -377,7 +380,7 @@ String _named(
             if (slot.duel?.b case final value?) value,
             if (slot.free case final value?) value,
           ],
-        ].where((p) => (p.rating ?? 0) > (champion.rating ?? 0)).length;
+        ].where((p) => ratingOf(p) > ratingOf(champion)).length;
     final beat =
         last == null
             ? ''
@@ -385,7 +388,7 @@ String _named(
                 '${pointsText(last.pointsOf(last.loser!))} in the final.';
     return (
       '${nameOf(champion)} is the last one standing',
-      (champion.rating ?? 0) > 0 && rated > 0
+      ratingOf(champion) > 0 && rated > 0
           ? '$beat ${capital(countText(rated))} of the last '
               '${1 << story.levels} were rated higher.'
           : beat,
@@ -461,8 +464,8 @@ String _named(
     KnockoutDuel? surprise;
     var most = 0;
     for (final duel in before) {
-      final w = duel.winner!.rating ?? 0;
-      final l = duel.loser!.rating ?? 0;
+      final w = ratingOf(duel.winner!);
+      final l = ratingOf(duel.loser!);
       if (w > 0 && l > 0 && l - w > most) {
         most = l - w;
         surprise = duel;
@@ -474,8 +477,8 @@ String _named(
                 ? ''
                 : 'No surprises: the higher rated player won every match.'
             : 'The surprise: ${nameOf(surprise.winner!)}, rated '
-                '${surprise.winner!.rating}, knocked out '
-                '${nameOf(surprise.loser!)}, ${surprise.loser!.rating}.';
+                '${ratingOf(surprise.winner!)}, knocked out '
+                '${nameOf(surprise.loser!)}, ${ratingOf(surprise.loser!)}.';
   }
   return ('${story.left(stage)} left', line);
 }

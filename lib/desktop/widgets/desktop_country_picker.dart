@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
@@ -84,13 +85,7 @@ class _DesktopCountryPickerDialogState
     final countries =
         query.isEmpty
             ? _allCountries
-            : _allCountries
-                .where((country) {
-                  final name = country.name.toLowerCase();
-                  final code = country.countryCode.toLowerCase();
-                  return name.contains(query) || code.contains(query);
-                })
-                .toList(growable: false);
+            : countriesFor(query, _allCountries);
 
     return Material(
       color: Colors.transparent,
@@ -324,4 +319,17 @@ class _CountryRowState extends State<_CountryRow> {
       ),
     );
   }
+}
+
+/// The [countries] that fit [query] (lower case): those that begin with it
+/// first, so "India" does not open with the British Indian Ocean Territory.
+@visibleForTesting
+List<Country> countriesFor(String query, List<Country> countries) {
+  final fits = countries.where(
+    (country) =>
+        country.name.toLowerCase().contains(query) ||
+        country.countryCode.toLowerCase().contains(query),
+  );
+  bool begins(Country country) => country.name.toLowerCase().startsWith(query);
+  return [...fits.where(begins), ...fits.whereNot(begins)];
 }

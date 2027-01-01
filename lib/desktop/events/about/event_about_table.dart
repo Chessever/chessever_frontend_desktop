@@ -56,7 +56,10 @@ class _EventCrossTableState extends State<EventCrossTable> {
             card: player,
             key: eventPlayerKey(player),
             place: i + 1,
-            end: player.rating > 0 ? '${player.rating}' : '',
+            end: switch (about.ratingOf(player)) {
+              > 0 && final rating => '$rating',
+              _ => '',
+            },
           )
       else
         for (final racer in race.lanes()[widget.at.clamp(0, race.last)])
@@ -397,10 +400,12 @@ class EventCrowd extends StatelessWidget {
     // The column of everyone, from the lowest: points in halves, or hundreds
     // of rating.
     final columns = <int, List<PlayerCard>>{};
+    // Chess.com's ratings go higher than FIDE's.
+    final top = about.online == null ? 27 : 33;
     int most, least;
     if (race == null) {
       for (final player in about.players) {
-        final at = (player.rating / 100).floor().clamp(14, 27);
+        final at = (about.ratingOf(player) / 100).floor().clamp(14, top);
         (columns[at] ??= []).add(player);
       }
       most = columns.keys.fold(0, math.max);
@@ -540,7 +545,7 @@ class EventCrowd extends StatelessWidget {
                         race == null
                             ? value == least
                                 ? 'under ${value * 100 + 100}'
-                                : '${value * 100}${value == 27 ? '+' : ''}'
+                                : '${value * 100}${value == top ? '+' : ''}'
                             : '${value == least && joined ? '≤ ' : ''}'
                                 '${pointsText(value / 2)}',
                         align: TextAlign.center,

@@ -144,6 +144,67 @@ void main() {
     expect(event.leader!.name, 'Gamma, C');
     expect(event.entryOf('Alpha, A', 1)!.place, isNot(1));
   });
+
+  test('a chess.com event shows its own ratings and works out none', () {
+    // By FIDE the order is 1, 2, 3, 4; by chess.com it is the other way round.
+    PlayerCard player(int id) => PlayerCard(
+      name: _names[id]!,
+      federation: '',
+      title: '',
+      rating: 2600 - id * 10,
+      countryCode: '',
+      team: null,
+      fideId: id,
+      onlineRating: 2800 + id * 10,
+    );
+    final games = [
+      for (final (round, white, black) in [(1, 1, 2), (1, 3, 4)])
+        _game(round, white, black, GameStatus.whiteWins).copyWith(
+          gameId: 'chess.com:$round$white$black',
+          whitePlayer: player(white),
+          blackPlayer: player(black),
+        ),
+    ];
+    final standings = [
+      for (final (place, id) in [1, 3, 2, 4].indexed)
+        PlayerStandingModel(
+          countryCode: '',
+          name: _names[id]!,
+          score: 2600 - id * 10,
+          scoreChange: 0,
+          matchScore: place < 2 ? '1 / 1' : '0 / 1',
+          fideId: id,
+          overallRank: place + 1,
+        ),
+    ];
+    final about =
+        buildEventAbout(
+          tour: _festival,
+          sections: [_festival],
+          related: [_festival],
+          knockout: false,
+          rounds: const {'festival': []},
+          rows: const {'festival': []},
+          models: games,
+          standings: standings,
+          now: DateTime.utc(2026, 1, 2, 12),
+        )!;
+    expect(about.players.map(about.ratingOf), [2840, 2830, 2820, 2810]);
+    // FIDE's stays with the player: profiles and favorites are given it.
+    expect(about.players.first.rating, 2560);
+
+    final event = PerformanceEvent.withPlaces(
+      name: 'Blitz',
+      format: '9-round Swiss',
+      standings: standings,
+      games: games,
+      hasOwnRatings: true,
+    );
+    expect(event.table, hasLength(4));
+    for (final entry in event.table) {
+      expect((entry.seed, entry.surplus), (null, null));
+    }
+  });
 }
 
 final _festival = Tour.fromJson({

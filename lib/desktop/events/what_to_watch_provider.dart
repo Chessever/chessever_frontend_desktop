@@ -7,12 +7,15 @@ import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
 import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
+import 'package:chessever/repository/supabase/game/game_repository.dart'
+    show gameRepositoryProvider;
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/utils/fide_time_control_pool.dart';
+import 'package:chessever/utils/online_ratings.dart';
 import 'package:collection/collection.dart'
-    show DeepCollectionEquality, IterableExtension;
+    show DeepCollectionEquality, IterableExtension, IterableIntegerExtension;
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -73,6 +76,152 @@ Future<Map<int, int>> readUnbeatenShields(
     debugPrint('What to watch: shields not read: $error');
     return const {};
   }
+}
+
+/// The highest FIDE rating of each of [fideIds], over classical, rapid and
+/// blitz. Throws when it cannot be read.
+Future<Map<int, int>> readBestFideRatings(Iterable<int> fideIds) async => {
+  // The ids go into the address, so not all of a big event at once.
+  for (final some in fideIds.slices(200))
+    for (final row in await Supabase.instance.client
+        .from('chess_players')
+        .select('fideid,rating,rapid_rating,blitz_rating')
+        .inFilter('fideid', some)
+        .timeout(const Duration(seconds: 10)))
+      if (row['fideid'] case final num id)
+        id.toInt():
+            [
+              for (final list in const [
+                'rating',
+                'rapid_rating',
+                'blitz_rating',
+              ])
+                if (row[list] case final num rating) rating.toInt() else 0,
+            ].max,
+};
+
+/// The FIDE ids of everybody in a chess.com event; nobody of another event,
+/// whose flames need no other ratings.
+Set<int> chessComPlayers(Iterable<WatchGame> games) => {
+  if (isChessComEvent(games))
+    for (final game in games)
+      for (final side in [game.white, game.black])
+        if (side.fideId > 0) side.fideId,
+};
+
+/// The chess.com ratings of a chess.com event ([onlineRatingsOf]), from the
+/// games its page holds.
+final eventOnlineRatingsProvider = Provider.autoDispose
+    .family<EventOnlineRatings?, String>((ref, tourId) {
+      final games = ref.watch(gamesTourProvider(tourId)).valueOrNull;
+      return games == null
+          ? null
+          : onlineRatingsOf(games.map(watchGameOf).nonNulls.toList());
+    });
+
+/// Every game of a chess.com event with its players and result, read once for
+/// what shows a few of its games.
+final _eventResultsReadProvider = FutureProvider.autoDispose
+    .family<List<WatchGame>, String>((ref, tourId) async {
+      final kept = ref.keepAlive();
+      final over = Timer(const Duration(minutes: 5), kept.close);
+      ref.onDispose(over.cancel);
+      try {
+        final events = await ref.read(gameRepositoryProvider).getEventResults([
+          tourId,
+        ]);
+        return (events[tourId] ?? const <Games>[])
+            .map(watchGameOf)
+            .nonNulls
+            .toList(growable: false);
+      } catch (_) {
+        kept.close();
+        rethrow;
+      }
+    });
+
+/// The chess.com ratings of a chess.com event for the games of one round shown
+/// away from the event's page: on Home, among the Countrymen, on a board opened
+/// from there. A game has the rating a player came into it with, so the event
+/// is read again only for a round that began after the last read.
+final eventRoundRatingsProvider = FutureProvider.autoDispose
+    .family<EventOnlineRatings?, ({String tourId, String roundId})>((
+      ref,
+      key,
+    ) async {
+      final read = _eventResultsReadProvider(key.tourId);
+      final games = await ref.read(read.future);
+      return onlineRatingsOf(
+        games.any((game) => game.roundId == key.roundId)
+            ? games
+            : await ref.refresh(read.future),
+      );
+    });
+
+/// The chess.com ratings of the event [tourId] for a game of [roundId]: as the
+/// event's own page has them while it is open, else [eventRoundRatingsProvider].
+/// Null for an event without them.
+EventOnlineRatings? watchEventRatings(
+  WidgetRef ref, {
+  required String tourId,
+  required String roundId,
+}) {
+  final pageIsRead =
+      ref.exists(gamesTourProvider(tourId)) &&
+      ref.watch(
+        completeGamesTourProvider(tourId).select((games) => games.hasValue),
+      );
+  return pageIsRead
+      ? ref.watch(eventOnlineRatingsProvider(tourId))
+      : ref
+          .watch(eventRoundRatingsProvider((tourId: tourId, roundId: roundId)))
+          .valueOrNull;
+}
+
+/// The same for a list with games of several events, by tour id.
+Map<String, EventOnlineRatings> watchRatingsOfGames(
+  WidgetRef ref,
+  Iterable<GamesTourModel> games,
+) {
+  // The newest round listed: a read for it has the rounds before it too.
+  final newest = <String, GamesTourModel>{};
+  for (final game in games) {
+    if (!isChessComGame(game.gameId) || game.tourId.isEmpty) continue;
+    final other = newest[game.tourId];
+    if (other == null ||
+        (game.roundStartsAt?.isAfter(other.roundStartsAt ?? DateTime(0)) ??
+            false)) {
+      newest[game.tourId] = game;
+    }
+  }
+  return {
+    for (final MapEntry(key: tourId, value: game) in newest.entries)
+      if (watchEventRatings(ref, tourId: tourId, roundId: game.roundId)
+          case final ratings?)
+        tourId: ratings,
+  };
+}
+
+/// The rating beside [name] on a board or in its list of the event's games:
+/// chess.com's in a chess.com event, else [fide].
+int watchEventRating(
+  WidgetRef ref, {
+  required String tourId,
+  required String roundId,
+  required String gameId,
+  int? fideId,
+  required String name,
+  required int fide,
+}) {
+  if (!isChessComGame(gameId) || tourId.isEmpty) return fide;
+  final ratings = watchEventRatings(ref, tourId: tourId, roundId: roundId);
+  return ratings == null
+      ? fide
+      : onlineRatingIn(
+        ratings,
+        gameId: gameId,
+        player: watchPlayerKey(fideId: fideId, name: name),
+      );
 }
 
 /// The reader's own side of the filters: who they follow, and their country.
@@ -146,49 +295,66 @@ class WhatToWatchState {
   );
 }
 
-final whatToWatchProvider = StateNotifierProvider.autoDispose
-    .family<WhatToWatchNotifier, WhatToWatchState, WhatToWatchKey>((ref, key) {
-      final notifier = WhatToWatchNotifier();
-      ProviderSubscription<AsyncValue<Map<int, int>>>? unbeaten;
-      UnbeatenKey? unbeatenKey;
-      void readUnbeaten(List<Games> games) {
-        final players = {
-          for (final game in games)
-            for (final player in game.players ?? const <Player>[])
-              if (player.fideId > 0) player.fideId,
-        };
-        final next = (
-          pool: _poolOf(games.first),
-          players: (players.toList()..sort()).join(','),
-        );
-        if (players.isEmpty || next == unbeatenKey) return;
-        unbeatenKey = next;
-        unbeaten?.close();
-        unbeaten = ref.listen(unbeatenShieldsProvider(next), (_, shields) {
-          if (shields.valueOrNull case final found?) notifier.setShields(found);
-        }, fireImmediately: true);
-      }
+final whatToWatchProvider = StateNotifierProvider.autoDispose.family<
+  WhatToWatchNotifier,
+  WhatToWatchState,
+  WhatToWatchKey
+>((ref, key) {
+  final notifier = WhatToWatchNotifier();
+  ProviderSubscription<AsyncValue<Map<int, int>>>? unbeaten;
+  UnbeatenKey? unbeatenKey;
+  void readUnbeaten(List<Games> games) {
+    final players = {
+      for (final game in games)
+        for (final player in game.players ?? const <Player>[])
+          if (player.fideId > 0) player.fideId,
+    };
+    final next = (
+      pool: _poolOf(games.first),
+      players: (players.toList()..sort()).join(','),
+    );
+    if (players.isEmpty || next == unbeatenKey) return;
+    unbeatenKey = next;
+    unbeaten?.close();
+    unbeaten = ref.listen(unbeatenShieldsProvider(next), (_, shields) {
+      if (shields.valueOrNull case final found?) notifier.setShields(found);
+    }, fireImmediately: true);
+  }
 
-      ref
-        ..listen(
-          watchReaderProvider,
-          (_, reader) => notifier.setReader(reader),
-          fireImmediately: true,
-        )
-        ..listen(gamesTourProvider(key.tourId), (_, next) {
-          final games = next.valueOrNull ?? const <Games>[];
-          notifier.setGames(
-            games,
-            // The first look at an event may hold one round of it.
-            complete:
-                ref
-                    .read(gamesTourProvider(key.tourId).notifier)
-                    .isCatalogComplete,
-          );
-          if (games.isNotEmpty && notifier.isCurrent) readUnbeaten(games);
-        }, fireImmediately: true);
-      return notifier;
-    });
+  // Everybody's best rating is read once; who joins later is asked for then.
+  final asked = <int>{};
+  Future<void> readBestRatings() async {
+    final players = notifier.chessComEventPlayers.difference(asked);
+    if (players.isEmpty) return;
+    asked.addAll(players);
+    try {
+      notifier.addBestRatings(await readBestFideRatings(players));
+    } catch (error) {
+      // No flames until the games are read again.
+      asked.removeAll(players);
+      debugPrint('What to watch: ratings not read: $error');
+    }
+  }
+
+  ref
+    ..listen(
+      watchReaderProvider,
+      (_, reader) => notifier.setReader(reader),
+      fireImmediately: true,
+    )
+    ..listen(gamesTourProvider(key.tourId), (_, next) {
+      final games = next.valueOrNull ?? const <Games>[];
+      notifier.setGames(
+        games,
+        // The first look at an event may hold one round of it.
+        complete:
+            ref.read(gamesTourProvider(key.tourId).notifier).isCatalogComplete,
+      );
+      unawaited(readBestRatings());
+      if (games.isNotEmpty && notifier.isCurrent) readUnbeaten(games);
+    }, fireImmediately: true);
+  return notifier;
+});
 
 class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
   WhatToWatchNotifier({DateTime Function()? now})
@@ -207,6 +373,7 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
   String _pool = 'standard';
   WatchReader _reader = const WatchReader();
   Map<int, int> _shields = const {};
+  Map<int, int>? _bestRatings;
   Map<int, int> _unbeaten = const {};
   Map<WatchFilter, Set<String>> _gameMatches = const {};
   Map<String, Map<String, int>> _onFire = const {};
@@ -236,6 +403,15 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
     _readGames();
   }
 
+  /// As [chessComPlayers] gives it, of the whole event.
+  Set<int> get chessComEventPlayers =>
+      _complete ? chessComPlayers(_games) : const {};
+
+  void addBestRatings(Map<int, int> ratings) {
+    _bestRatings = {...?_bestRatings, ...ratings};
+    _readGames();
+  }
+
   /// Puts the clocks in order again now and then while the tab is on screen.
   void setActive(bool active) {
     if (active == (_ticker != null)) return;
@@ -252,7 +428,9 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
   void _readGames() {
     if (!mounted) return;
     final onFire =
-        _complete ? playersOnFire(_games) : const <String, Map<String, int>>{};
+        _complete
+            ? playersOnFire(_games, bestRatings: _bestRatings)
+            : const <String, Map<String, int>>{};
     // The cards below follow this map, so it changes only with its content.
     if (!const DeepCollectionEquality().equals(onFire, _onFire)) {
       _onFire = onFire;
@@ -368,8 +546,16 @@ final openGameFormsProvider = FutureProvider.autoDispose
                   players: players.join(','),
                 )).future,
               );
-      final onFire = playersOnFire(games);
+      final onFire = playersOnFire(
+        games,
+        bestRatings: await ref.watch(
+          _bestRatingsReadProvider(
+            (chessComPlayers(games).toList()..sort()).join(','),
+          ).future,
+        ),
+      );
       final unbeaten = unbeatenPlayers(games, shields);
+      final online = onlineRatingsOf(games);
       PlayerForm? form(WatchSide side) => PlayerForm.of(
         onFire: onFire,
         unbeaten: unbeaten,
@@ -377,6 +563,7 @@ final openGameFormsProvider = FutureProvider.autoDispose
         gameId: key.gameId,
         fideId: side.fideId,
         name: side.name,
+        online: online,
       );
       return (white: form(open.white), black: form(open.black));
     });
@@ -394,6 +581,25 @@ Future<List<Games>> _gamesOfEvent(Ref ref, OpenGameKey key) async {
   // Read before this round was paired.
   return hasGame(games) ? games : ref.refresh(read.future);
 }
+
+/// The best ratings of these FIDE ids (in order, with commas between them),
+/// shared by the boards opened from an event; null when they were not read.
+final _bestRatingsReadProvider = FutureProvider.autoDispose
+    .family<Map<int, int>?, String>((ref, players) async {
+      final kept = ref.keepAlive();
+      final over = Timer(const Duration(minutes: 5), kept.close);
+      ref.onDispose(over.cancel);
+      try {
+        return await readBestFideRatings([
+          for (final id in players.split(','))
+            if (int.tryParse(id) case final id?) id,
+        ]);
+      } catch (error) {
+        kept.close();
+        debugPrint('What to watch: ratings not read: $error');
+        return null;
+      }
+    });
 
 final _eventGamesReadProvider = FutureProvider.autoDispose
     .family<List<Games>, String>((ref, tourId) async {
@@ -447,6 +653,7 @@ WatchGame? watchGameOf(Games game) {
     fideId: player.fideId,
     rating: player.rating,
     federation: player.fed,
+    onlineRating: player.onlineRating,
   );
   return WatchGame(
     id: game.id,

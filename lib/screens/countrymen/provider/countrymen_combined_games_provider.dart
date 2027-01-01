@@ -65,7 +65,7 @@ class CountrymenCombinedGamesState {
       );
     }
     if (liveOnly) {
-      result = result.where(_isUnfinishedGame).toList();
+      result = result.where(isCountrymenGameLive).toList();
     }
     return result;
   }
@@ -553,27 +553,21 @@ class CountrymenCombinedGamesNotifier
     );
   }
 
-  /// Generate a dedupe key based on game content, not IDs.
-  /// Uses: sorted player names + date + result
-  String _generateDedupeKey(GamesTourModel game) {
-    // Normalize player names: lowercase, trim, remove extra spaces
-    final white = _normalizePlayerName(game.whitePlayer.name);
-    final black = _normalizePlayerName(game.blackPlayer.name);
-
-    // Sort players alphabetically so Carlsen|Caruana == Caruana|Carlsen
-    // This handles reversed board orientation between sources
-    final players = [white, black]..sort();
-
-    // Use date if available
-    final date =
-        game.lastMoveTime != null
-            ? '${game.lastMoveTime!.year}-${game.lastMoveTime!.month.toString().padLeft(2, '0')}-${game.lastMoveTime!.day.toString().padLeft(2, '0')}'
-            : 'unknown';
-
-    final result = game.gameStatus.displayText;
-
-    return '${players[0]}|${players[1]}|$date|$result';
-  }
+  /// One game, also when two events carry it: the same players and colours,
+  /// day, result and moves. By players, day and result alone a blitz match
+  /// showed one win of each kind (Speed Chess Championship 2026: 223 games of
+  /// December were missing).
+  String _generateDedupeKey(GamesTourModel game) => [
+    _normalizePlayerName(game.whitePlayer.name),
+    _normalizePlayerName(game.blackPlayer.name),
+    '${game.bucketDate?.toIso8601String().split('T').first}',
+    game.gameStatus.displayText,
+    // A game being played changes; two players have only one at a time.
+    if (game.gameStatus.isFinished && game.hasStarted) ...[
+      game.fen ?? '',
+      game.lastMove!,
+    ],
+  ].join('|');
 
   /// Normalize player name for deduplication.
   /// Handles variations like "Carlsen, Magnus" vs "Magnus Carlsen"
@@ -678,15 +672,15 @@ class CountrymenCombinedGamesNotifier
   }
 }
 
-/// A game counts as "live" for the countrymen pane only if it is unfinished
-/// AND belongs to today. Broadcasts routinely leave finished games with a
-/// null / '*' status (no result stamped), so a purely status-based check
-/// treats games that actually ended on a previous day as live forever. Those
-/// stale rows were leaking into today's live count / live filter, mixing
-/// "yesterday's leftover games" into today. Gating on the day removes them.
-bool _isUnfinishedGame(GamesTourModel game) {
-  return !game.effectiveGameStatus.isFinished && isCountrymenGameToday(game);
-}
+/// A game counts as "live" for the countrymen pane only if it has a move, is
+/// unfinished AND belongs to today. Broadcasts routinely leave finished games
+/// with a null / '*' status (no result stamped), so a purely status-based
+/// check treats games that actually ended on a previous day as live forever,
+/// and a pairing whose round starts tonight as live now.
+bool isCountrymenGameLive(GamesTourModel game) =>
+    game.hasStarted &&
+    !game.effectiveGameStatus.isFinished &&
+    isCountrymenGameToday(game);
 
 /// True when the game's bucket day (PGN date → last-move day → pairing day)
 /// is the local calendar today.
