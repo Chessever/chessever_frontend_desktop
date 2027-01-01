@@ -23,12 +23,26 @@ class _EventResults implements GameRepository {
   List<Games> games;
   int reads = 0;
 
+  /// The rounds the last read had games of.
+  List<String> rounds = const [];
+
+  @override
+  Future<bool> hasOnlineRatings(String tourId) async => games.any(
+    (game) => game.players!.any((player) => player.onlineRating != null),
+  );
+
   @override
   Future<Map<String, List<Games>>> getEventResults(
-    Iterable<String> tourIds,
-  ) async {
+    Iterable<String> tourIds, {
+    Set<String> settledRoundIds = const {},
+  }) async {
     reads++;
-    return {for (final tourId in tourIds) tourId: games};
+    final read = [
+      for (final game in games)
+        if (!settledRoundIds.contains(game.roundId)) game,
+    ];
+    rounds = [for (final game in read) game.roundId];
+    return {for (final tourId in tourIds) tourId: read};
   }
 
   @override
@@ -569,8 +583,22 @@ void main() {
         ];
         expect(await ratingIn(3), 3430);
         expect(repository.reads, 2);
+        // Round 1 was over: not asked for again.
+        expect(repository.rounds, ['round-2', 'round-3']);
         // Paired, but not in the database's answer yet.
         expect(await ratingIn(4), 3430);
+
+        // An event from before the ratings were kept is not read for them.
+        repository
+          ..reads = 0
+          ..games = [game(1)..players!.removeLast()];
+        final old = eventRoundRatingsProvider((
+          tourId: 'old',
+          roundId: 'round-1',
+        ));
+        container.listen(old, (_, _) {});
+        expect(await container.read(old.future), isNull);
+        expect(repository.reads, 0);
       });
 
       test(

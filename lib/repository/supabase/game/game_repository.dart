@@ -878,8 +878,13 @@ class GameRepository extends BaseRepository {
   /// Every game of some events, with who played whom and how it ended only: a
   /// list with a few games of an event cannot tell how its players are doing.
   ///
+  /// Without the games of [settledRoundIds], which the caller has already.
+  ///
   /// The rows carry nothing else and must not replace a loaded game.
-  Future<Map<String, List<Games>>> getEventResults(Iterable<String> tourIds) {
+  Future<Map<String, List<Games>>> getEventResults(
+    Iterable<String> tourIds, {
+    Set<String> settledRoundIds = const {},
+  }) {
     return handleApiCall(() async {
       final ids = tourIds.toSet().toList(growable: false);
       if (ids.isEmpty) return const {};
@@ -891,6 +896,15 @@ class GameRepository extends BaseRepository {
               .inFilter('tour_id', chunk))
             row['id'] as String: row,
       };
+      // By round, not "the event without these": the database walked its whole
+      // games table for that, until it gave up.
+      final open = [
+        for (final id in schedule.keys)
+          if (!settledRoundIds.contains(id)) id,
+      ];
+      if (settledRoundIds.isNotEmpty && open.isEmpty) {
+        return {for (final id in ids) id: const []};
+      }
       Future<List<Games>> read(String tourId) =>
           loadAllTournamentGamePages<Games>(
             fetchPage: (limit, afterId) async {
@@ -898,6 +912,9 @@ class GameRepository extends BaseRepository {
                   .from('games')
                   .select(_gameResultSelectColumns)
                   .eq('tour_id', tourId);
+              if (settledRoundIds.isNotEmpty) {
+                query = query.inFilter('round_id', open);
+              }
               if (afterId != null) query = query.gt('id', afterId);
               final rows = await query
                   .order('id', ascending: true)
@@ -916,6 +933,23 @@ class GameRepository extends BaseRepository {
               in (await Future.wait(chunk.map(read))).indexed)
             chunk[index]: games,
       };
+    });
+  }
+
+  /// Whether any game of [tourId] came with a chess.com rating. An event from
+  /// before they were kept has none, and is not worth reading for them.
+  Future<bool> hasOnlineRatings(String tourId) {
+    return handleApiCall(() async {
+      final rows = await supabase
+          .from('games')
+          .select('id')
+          .eq('tour_id', tourId)
+          .or(
+            'players->0->>onlineRating.not.is.null,'
+            'players->1->>onlineRating.not.is.null',
+          )
+          .limit(1);
+      return rows.isNotEmpty;
     });
   }
 
