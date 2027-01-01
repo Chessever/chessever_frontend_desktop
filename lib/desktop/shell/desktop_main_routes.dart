@@ -16,6 +16,7 @@ class DesktopMainRoute {
     required this.icon,
     this.paletteSubtitle,
     this.showInSidebar = true,
+    this.numbered = true,
   });
 
   final DesktopPane pane;
@@ -26,6 +27,10 @@ class DesktopMainRoute {
 
   /// Hidden discovery routes remain available to the command palette and URLs.
   final bool showInSidebar;
+
+  /// Whether the sidebar row has a number shortcut. A row added between the
+  /// others goes without, so the numbers people know stay where they are.
+  final bool numbered;
 }
 
 const List<DesktopMainRoute> desktopMainRoutes = [
@@ -49,6 +54,14 @@ const List<DesktopMainRoute> desktopMainRoutes = [
     paletteTitle: 'Open Rankings',
     paletteSubtitle: 'Browse FIDE player and federation rankings',
     icon: DesktopNavIcons.rankings,
+  ),
+  DesktopMainRoute(
+    pane: DesktopPane.headToHead,
+    numbered: false,
+    label: 'Head to Head',
+    paletteTitle: 'Open Head to Head',
+    paletteSubtitle: 'The score of two players and their games',
+    icon: DesktopNavIcons.headToHead,
   ),
   DesktopMainRoute(
     pane: DesktopPane.library,
@@ -151,6 +164,7 @@ class DesktopSidebarEntry {
     this.pane,
     this.page,
     this.primaryShortcutKey,
+    this.numbered = true,
   });
 
   final String label;
@@ -158,6 +172,7 @@ class DesktopSidebarEntry {
   final DesktopPane? pane;
   final SitePage? page;
   final String? primaryShortcutKey;
+  final bool numbered;
 }
 
 final desktopSidebarRoutes = <DesktopSidebarEntry>[
@@ -167,6 +182,7 @@ final desktopSidebarRoutes = <DesktopSidebarEntry>[
         label: route.label,
         icon: route.icon,
         pane: route.pane,
+        numbered: route.numbered,
       ),
       if (route.pane == DesktopPane.events)
         const DesktopSidebarEntry(
@@ -177,14 +193,18 @@ final desktopSidebarRoutes = <DesktopSidebarEntry>[
     ],
 ];
 
+final _numberedRoutes = [
+  for (final entry in desktopSidebarRoutes)
+    if (entry.numbered) entry,
+];
+
 String desktopPrimaryShortcutLabel(String key, {bool? isMacOS}) {
   final usesMacOS = isMacOS ?? keyboardUsesMacModifiers;
   return usesMacOS ? '⌘$key' : 'Ctrl+$key';
 }
 
-int? desktopMainRouteShortcutNumber(DesktopPane pane) => _shortcutNumber(
-  desktopSidebarRoutes.indexWhere((route) => route.pane == pane),
-);
+int? desktopMainRouteShortcutNumber(DesktopPane pane) =>
+    _shortcutNumber(_numberedRoutes.indexWhere((route) => route.pane == pane));
 
 int? _shortcutNumber(int index) {
   if (index < 0 || index >= desktopMainRouteShortcutKeys.length) return null;
@@ -203,7 +223,7 @@ String? desktopSidebarShortcutLabel(
   bool? isMacOS,
 }) {
   final number =
-      kIsWeb ? null : _shortcutNumber(desktopSidebarRoutes.indexOf(entry));
+      kIsWeb ? null : _shortcutNumber(_numberedRoutes.indexOf(entry));
   final key = number?.toString() ?? entry.primaryShortcutKey;
   return key == null
       ? null
@@ -212,7 +232,7 @@ String? desktopSidebarShortcutLabel(
 
 Iterable<({LogicalKeyboardKey key, DesktopPane? pane, SitePage? page})>
 desktopMainRouteShortcutBindings() sync* {
-  final routes = desktopSidebarRoutes;
+  final routes = _numberedRoutes;
   for (var i = 0; i < routes.length; i++) {
     if (i >= desktopMainRouteShortcutKeys.length) break;
     yield (

@@ -36,6 +36,7 @@ const _calm = {
   TabKind.news,
   TabKind.library,
   TabKind.repertoire,
+  TabKind.headToHead,
   TabKind.userProfile,
 };
 

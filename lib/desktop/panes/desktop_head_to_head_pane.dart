@@ -9,6 +9,7 @@ import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
+import 'package:chessever/desktop/head_to_head/featured_matchups.dart';
 import 'package:chessever/desktop/head_to_head/versus_matchup.dart';
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
 import 'package:chessever/desktop/head_to_head/versus_picker_dialog.dart';
@@ -36,11 +37,15 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/event_title.dart';
+import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 
 /// Below this pane width the toolbar takes two rows and the matchup sides
 /// shrink their portraits.
 const double _kNarrowBelow = 720;
+
+/// How many of a famous matchup's games everyone sees.
+const int _kFreeGames = 10;
 
 /// What reading a matchup asks of the access policy.
 const DesktopAccessContext kHeadToHeadAccessContext = DesktopAccessContext(
@@ -53,9 +58,10 @@ const DesktopAccessContext kHeadToHeadAccessContext = DesktopAccessContext(
 /// that score listed under it. The phone's Versus screen on desktop and in
 /// the browser build.
 ///
-/// Picking the two sides is free. Their score and games are Premium; the
-/// paywall is asked once the second side completes the pair, and again from
-/// the Unlock button. Search and the filter dialog narrow the score and the
+/// Picking the two sides is free. Their score and games are Premium, except
+/// for the famous matchups ([featuredMatchups]), which everyone sees with
+/// their latest games; the paywall is asked once the second side completes the
+/// pair, and again from the Unlock button. Search and the filter dialog narrow the score and the
 /// games alike, so the score always counts what the list shows.
 class DesktopHeadToHeadPane extends ConsumerStatefulWidget {
   const DesktopHeadToHeadPane({super.key, required this.tabId});
@@ -160,7 +166,18 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
   }
 
   bool get _allowed =>
+      featuredMatchupOf(_side(0).state, _side(1).state) != null ||
       readDesktopAccess(ref.read, kHeadToHeadAccessContext).isAllowed;
+
+  void _showFeatured(FeaturedMatchup matchup) {
+    unawaited(
+      showFeaturedMatchup(
+        ProviderScope.containerOf(context, listen: false),
+        matchup,
+      ),
+    );
+    _jumpToTop();
+  }
 
   Future<void> _unlock() async {
     if (_asking) return;
@@ -260,8 +277,9 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
     final access = ref.watch(
       desktopAccessDecisionProvider(kHeadToHeadAccessContext),
     );
-    final allowed = access.isAllowed;
-    final checking = access.outcome == DesktopAccess.checking;
+    final featured = featuredMatchupOf(a, b) != null;
+    final allowed = access.isAllowed || featured;
+    final checking = !featured && access.outcome == DesktopAccess.checking;
     final filter = ref.watch(versusFilterProvider);
     final narrowing = VersusNarrowing(
       filter: filter,
@@ -283,7 +301,13 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
           final narrow = constraints.maxWidth < _kNarrowBelow;
           // The toolbar's own gutter, so every edge lines up.
           final gutter = narrow ? 12.0 : PageGrid.gutter;
-          final games = shown?.games ?? const <GamesTourModel>[];
+          final all = shown?.games ?? const <GamesTourModel>[];
+          // A famous matchup is free with its latest games; Premium lists
+          // them all.
+          final games =
+              access.isAllowed || all.length <= _kFreeGames
+                  ? all
+                  : all.sublist(0, _kFreeGames);
           final phone = isCompactWebLayout(context);
           // On the phone-width site it slides away while the games scroll and
           // returns on a quick swipe back, as on the pages of an event.
@@ -326,7 +350,7 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
                           b: b,
                           result: loaded,
                           score: shown?.score,
-                          games: games,
+                          games: all,
                           narrowing: narrowing,
                           onFilter: _setFilter,
                           onClearNarrowing: _clearNarrowing,
@@ -344,12 +368,21 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
                         ),
                       ),
                     ),
+                    if (a == null && b == null)
+                      SliverToBoxAdapter(
+                        child: _FamousMatchups(
+                          gutter: gutter,
+                          touch: phone,
+                          onOpen: _showFeatured,
+                        ),
+                      ),
                     ..._body(
                       pair: pair,
                       allowed: allowed,
                       checking: checking,
                       result: result,
                       shownGames: games,
+                      hidden: all.length - games.length,
                       narrowing: narrowing,
                       layout: layout,
                       active: active,
@@ -375,6 +408,7 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
     required bool checking,
     required AsyncValue<VersusResult>? result,
     required List<GamesTourModel> shownGames,
+    required int hidden,
     required VersusNarrowing narrowing,
     required DesktopCardLayout layout,
     required bool active,
@@ -465,6 +499,17 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
             },
           ),
         );
+        if (hidden > 0) {
+          slivers.add(
+            message(
+              'See all ${shownGames.length + hidden} games',
+              body: 'Premium lists every game two players had.',
+              action: 'Unlock with Premium',
+              icon: Icons.lock_open_rounded,
+              onAction: () => unawaited(_unlock()),
+            ),
+          );
+        }
       case AsyncError():
         slivers.add(
           message(
@@ -680,6 +725,131 @@ class _Message extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// The famous matchups, under the two empty sides: one press shows who is
+/// ahead. They are free, and each has an address of its own.
+class _FamousMatchups extends StatelessWidget {
+  const _FamousMatchups({
+    required this.gutter,
+    required this.touch,
+    required this.onOpen,
+  });
+
+  final double gutter;
+  final bool touch;
+  final ValueChanged<FeaturedMatchup> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.chessColors;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'Famous matchups',
+              style: TextStyle(
+                color: colors.foreground,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Free for everyone.',
+            style: TextStyle(color: colors.secondary, fontSize: 13),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final matchup in featuredMatchups)
+                _MatchupPill(
+                  key: ValueKey(matchup.path),
+                  matchup: matchup,
+                  touch: touch,
+                  onOpen: () => onOpen(matchup),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MatchupPill extends StatefulWidget {
+  const _MatchupPill({
+    super.key,
+    required this.matchup,
+    required this.touch,
+    required this.onOpen,
+  });
+
+  final FeaturedMatchup matchup;
+  final bool touch;
+  final VoidCallback onOpen;
+
+  @override
+  State<_MatchupPill> createState() => _MatchupPillState();
+}
+
+class _MatchupPillState extends State<_MatchupPill> {
+  bool _hovered = false;
+
+  Widget _flag(VersusSide side) => FederationFlag(
+    federation: side.federation,
+    width: 20,
+    height: 14,
+    borderRadius: BorderRadius.circular(2),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.chessColors;
+    final (a, b) = versusNames(widget.matchup.pair.a, widget.matchup.pair.b);
+    return DesktopKeyboardAction(
+      label: '$a against $b',
+      focusRingRadius: 10,
+      onPress: widget.onOpen,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: Container(
+          height: widget.touch ? 44 : 36,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: _hovered ? colors.hover : colors.panel,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _flag(widget.matchup.pair.a),
+              const SizedBox(width: 6),
+              Text(
+                '$a – $b',
+                style: TextStyle(
+                  color: colors.foreground,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 6),
+              _flag(widget.matchup.pair.b),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -3,6 +3,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -25,6 +26,13 @@ void openDesktopPaneFromContainer(
 
   if (pane == DesktopPane.rankings) {
     openRankingsLocation(container, rankingsHome, inNewTab: inNewTab);
+    return;
+  }
+
+  // From a matchup the row leads to the page's start, as Rankings' does.
+  if (pane == DesktopPane.headToHead &&
+      container.read(desktopTabsProvider).active?.kind == TabKind.headToHead) {
+    container.read(versusVisitProvider).reset();
     return;
   }
 

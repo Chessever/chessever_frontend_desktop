@@ -127,7 +127,10 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   if (page == 'home/discovery' || page == 'discovery') {
     return local('home');
   }
-  if (const {'feed', 'my-space', 'streaks', 'versus'}.contains(root)) {
+  if (const {'versus', 'head-to-head'}.contains(root)) {
+    return local('head-to-head');
+  }
+  if (const {'feed', 'my-space', 'streaks'}.contains(root)) {
     return handoff();
   }
   if (page == 'profile/account') {

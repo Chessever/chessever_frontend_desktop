@@ -67,6 +67,14 @@ One crawler, ShapBot, gets 10 pages or API answers a minute on chessever.com, th
 - A game's ECO code and opening name link to `/openings/<ECO>?moves=<uci.uci...>` (`lib/desktop/services/opening_page_link.dart`). The Worker sends the reader to the last named opening the game reached. The store edition shows them as plain text, since it opens no website page.
 - `web_worker/discovery.js` lists the guides in the sitemap instead of the 500 plain ECO addresses.
 
+## Head to Head
+
+`/head-to-head` and one page for each famous matchup (`/head-to-head/magnus-carlsen-vs-hikaru-nakamura`) are public and in the sitemap. `web_worker/head_to_head.js` gives search engines the score and the ten latest games, which the app shows everyone on the same addresses; keep it so, or Google reads what a visitor cannot.
+
+- **The list is in two files**, `web_worker/head_to_head.json` and `lib/desktop/head_to_head/featured_matchups.dart`; a test compares them. Taking a matchup off makes its score Premium and its address a 404.
+- The Worker counts as the app does (`versus_models.dart`, `online_play.dart`). Both are tested on the same archive of games: change one, change the other.
+- The score is read anonymously from the games archive, at most every three hours per data center. Without an answer the last one stands for a week; with none a crawler gets a 503 and comes back.
+
 ## The first screen on phones
 
 A phone downloads about 7 MB before the app can draw, 10-15 s on an ordinary connection. So `web_worker/phone_screen.js` puts the top of the page in its document as plain HTML, laid out like the app's own phone screen: home, the events list, an event, a player, a player in an event, a country, rankings, news, a story and a game. The app replaces it when it has drawn (`chessever-arrival-ready`). Crawlers and computers do not get it.

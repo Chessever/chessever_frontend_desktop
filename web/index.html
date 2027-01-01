@@ -366,7 +366,7 @@
         'premium gift events analysis games/search collections books folders databases players favorites countrymen ' +
         'rankings chess-players memorial library settings news broadcast/settings how-to-use play reports repertoire ' +
         'my-likes inbox app/inbox app/likes app/reports app/collections app/repertoire app/library app/my-likes ' +
-        'app/head-to-head app/head-to-head/countries app/profile account calendar broadcast').split(' '));
+        'head-to-head app/profile account calendar broadcast').split(' '));
       function pageName(p, q) {
         var parts = p.split('/');
         var tab = /^\?tab=(about|games|players|bracket|standings|roster|board-prizes)(&combined=1)?$/.exec(q);
@@ -392,6 +392,7 @@
             if (parts[4] === 'team') return 'team_scorecard';
             return section ? 'event_' + section : 'event_games';
           case 'news': return 'article';
+          case 'head-to-head': return 'head_to_head_matchup';
           case 'collections': return section ? 'collection_' + section : 'collection';
           case 'books': case 'folders': case 'databases': return 'database';
           case 'watch': return parts[2] === 'creators' ? 'creators' : 'stream';

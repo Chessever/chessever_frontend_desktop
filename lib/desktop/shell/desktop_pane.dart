@@ -30,6 +30,7 @@ enum DesktopPane {
   repertoire,
   events,
   news,
+  headToHead,
 }
 
 /// Maps a sidebar pane identifier to its corresponding tab kind.
@@ -67,6 +68,8 @@ TabKind tabKindForPane(DesktopPane pane) {
       return TabKind.settings;
     case DesktopPane.repertoire:
       return TabKind.repertoire;
+    case DesktopPane.headToHead:
+      return TabKind.headToHead;
   }
 }
 
@@ -92,7 +95,6 @@ DesktopPane? paneForTabKind(TabKind kind) {
     case TabKind.smartGames:
     case TabKind.likes:
     case TabKind.reports:
-    case TabKind.headToHead:
     case TabKind.sitePage:
       // Tournament detail and smart game collection tabs map back to the
       // Tournaments sidebar entry — they're deeper views of the same category.
@@ -110,6 +112,8 @@ DesktopPane? paneForTabKind(TabKind kind) {
       return DesktopPane.players;
     case TabKind.rankings:
       return DesktopPane.rankings;
+    case TabKind.headToHead:
+      return DesktopPane.headToHead;
     case TabKind.calendar:
       return DesktopPane.calendar;
     case TabKind.countrymen:

@@ -23,7 +23,7 @@ function environment({ website, assets, cutover = true } = {}) {
 test('document routes run the Worker first on app and staging within the route limit', () => {
   const contract = readFileSync(new URL('../../web_worker/public_routes.js', import.meta.url), 'utf8');
   const listedPages = [...contract.slice(0, contract.indexOf('const CHESSCOM_ARCHIVE')).matchAll(/'([^']+)'/g)]
-    .map((match) => match[1]);
+    .map((match) => match[1]).filter((page) => page.startsWith('/'));
   for (const file of ['wrangler.web.jsonc', 'wrangler.web.uat.jsonc']) {
     const source = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
     const config = JSON.parse(source.replace(/^\s*\/\/.*$/gm, ''));
