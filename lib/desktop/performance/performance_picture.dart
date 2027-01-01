@@ -289,6 +289,9 @@ class PerformancePicture extends StatelessWidget {
     final size = math.min(13.0, height * .66);
     final from = story.tower.rating ?? story.rating;
     final name = ratingName;
+    // Chess.com counts in whole points, FIDE in tenths.
+    final digits =
+        games.every((game) => (game.ratingChange ?? 0) % 1 == 0) ? 0 : 1;
     return [
       _big(
         143,
@@ -335,7 +338,7 @@ class PerformancePicture extends StatelessWidget {
                   child: Text(
                     game.ratingChange == null
                         ? ''
-                        : performanceSigned(game.ratingChange!, digits: 1),
+                        : performanceSigned(game.ratingChange!, digits: digits),
                     textAlign: TextAlign.end,
                     style: _medium(size, const Color(0xFFD5D5DA)),
                   ),
