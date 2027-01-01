@@ -1,4 +1,5 @@
 import { loadAuthorDocument } from './author_ssr.js';
+import { loadHeadToHeadDocument } from './head_to_head.js';
 import { discoveryFile } from './discovery.js';
 import { eventSource, fallbackHead } from './public_seo.js';
 import { isBookPath, openingAlias, openings, openingsOn } from '../openings/server/worker.mjs';
@@ -462,6 +463,7 @@ async function serveAppDocument(request, url, env, ctx) {
     ? { head: playerFallbackHead(player), markup: '' } : undefined;
   const document = live ? liveDocument(env, ctx, page)
     : page?.authorId ? loadAuthorDocument(env, page)
+    : page?.headToHead ? loadHeadToHeadDocument(env, page, ctx, !crawler)
     : page?.history || page?.local ? loadPageDocument(null, publicPage)
     : country ? cachedPageHead('country', country.source,
     () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
@@ -508,7 +510,7 @@ async function serveAppDocument(request, url, env, ctx) {
     // A complete article is already readable. Flutter would replace it with
     // a viewport-sized canvas before a crawler can capture the full page.
     if (live) shell = preparePreview(shell);
-    if (crawler && (result.newsDocument || live)) {
+    if (crawler && (result.newsDocument || live || page?.headToHead)) {
       shell = shell.replace(/<body(?: data-public-preview)?>/, '<body data-news-document>')
         .replace(/<script id="flutter-bootstrap">[\s\S]*?<\/script>/, '');
     }

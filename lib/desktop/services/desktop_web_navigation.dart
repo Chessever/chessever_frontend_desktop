@@ -15,8 +15,8 @@ import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/services/chesscom_archive_feed.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 
-// import 'package:chessever/desktop/head_to_head/versus_models.dart';
-// import 'package:chessever/desktop/head_to_head/versus_provider.dart';
+import 'package:chessever/desktop/head_to_head/featured_matchups.dart';
+import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/news/news_providers.dart'
     show
@@ -468,13 +468,15 @@ Future<bool> _openWorkspaceLocation(
     };
     return true;
   }
-  // Head to Head is hidden for now (see DesktopDiscoveryActions).
-  // if (appSegments.firstOrNull == 'head-to-head') {
-  //   // The old `/app/head-to-head/countries` opens the players too. The two
-  //   // sides are picked in the app and kept for the session.
-  //   container.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
-  //   return true;
-  // }
+  if (isHeadToHeadLocation(current)) {
+    container.read(desktopTabsProvider.notifier).open(TabKind.headToHead);
+    // A famous matchup has an address of its own. Any other two sides are
+    // picked on the page and kept for the visit.
+    if (featuredMatchupAt(current) case final matchup?) {
+      unawaited(showFeaturedMatchup(container, matchup));
+    }
+    return true;
+  }
   if (segments.firstOrNull == 'events' || segments.firstOrNull == 'event') {
     final eventUri =
         segments.first == 'event'
