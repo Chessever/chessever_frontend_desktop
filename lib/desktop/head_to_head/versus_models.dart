@@ -533,7 +533,8 @@ DateTime? versusPlayedOn(GamesTourModel game) {
 /// The two carry no shared id, so a broadcast game is the archive's when side
 /// A had the same colour and result within a day of it, or within two weeks
 /// in the same format (some archive events carry their first day on every
-/// game). Each archive game stands for one broadcast game, or a blitz match
+/// game), four in classical: a match for the title lasts over two. Each
+/// archive game stands for one broadcast game, or a blitz match
 /// would lose games.
 List<GamesTourModel> versusGamesNotInArchive(
   VersusPair pair,
@@ -581,9 +582,10 @@ List<GamesTourModel> versusGamesNotInArchive(
             }
             if (row.aWhite != null && row.aWhite != aWhite) return false;
             final apart = dayOf(played).difference(day).inDays.abs();
-            return near
-                ? apart <= 1
-                : apart <= 14 && row.format == versusBroadcastFormat(game);
+            if (near) return apart <= 1;
+            final format = versusBroadcastFormat(game);
+            return row.format == format &&
+                apart <= (format == 'standard' ? 28 : 14);
           });
           if (at < 0) return true;
           open.removeAt(at);

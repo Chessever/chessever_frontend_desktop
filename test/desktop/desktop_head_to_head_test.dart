@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -5,10 +8,12 @@ import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
+import 'package:chessever/desktop/head_to_head/featured_matchups.dart';
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
 import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/panes/desktop_head_to_head_pane.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
@@ -146,10 +151,81 @@ void main() {
     });
   });
 
-  test('web routes do not open the hidden tab', () {
-    // Head to Head is hidden for now; its routes are commented out.
-    expect(desktopWebListKind(Uri.parse('/app/head-to-head')), isNull);
-    expect(desktopWebListKind(Uri.parse('/head-to-head')), isNull);
-    expect(TabKind.headToHead.defaultTitle, 'Head to Head');
+  test('every address of Head to Head opens it, and a famous matchup keeps '
+      'its own', () async {
+    for (final address in [
+      '/head-to-head',
+      '/app/head-to-head',
+      '/app/head-to-head/countries',
+      '/app/versus',
+      featuredMatchups.first.path,
+    ]) {
+      expect(
+        desktopWebListKind(Uri.parse(address)),
+        TabKind.headToHead,
+        reason: address,
+      );
+    }
+    expect(desktopWebListKind(Uri.parse('/head-to-head/a-vs-b')), isNull);
+
+    for (final matchup in featuredMatchups) {
+      final (a, b) = (matchup.pair.a, matchup.pair.b);
+      expect(featuredMatchupAt(Uri.parse(matchup.path)), matchup);
+      expect(headToHeadPath(a, b), matchup.path);
+      expect(headToHeadPath(b, a), matchup.path);
+    }
+    expect(
+      headToHeadPath(featuredMatchups.first.pair.a, null),
+      '/head-to-head',
+    );
+  });
+
+  test('a visitor who lands on a famous matchup sees its two players, and '
+      'Back leads to the page before', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    List<VersusSide?> sides() => [
+      for (final slot in [0, 1]) container.read(versusSideProvider(slot)),
+    ];
+    for (final matchup in featuredMatchups.take(3)) {
+      await openDesktopWebLocation(Uri.parse(matchup.path), container);
+      expect(sides(), [matchup.pair.a, matchup.pair.b]);
+      expect(container.read(desktopWebLocationProvider), matchup.path);
+    }
+
+    await openDesktopWebLocation(Uri.parse('/app/versus'), container);
+    container.read(versusVisitProvider).reset();
+    expect(container.read(desktopWebLocationProvider), '/head-to-head');
+    final back = captureDesktopWebPage(container);
+    final next = featuredMatchups.last;
+    await openDesktopWebLocation(Uri.parse(next.path), container);
+    expect(container.read(desktopWebLocationProvider), next.path);
+    back();
+    expect(sides(), [null, null]);
+    expect(container.read(desktopWebLocationProvider), '/head-to-head');
+  });
+
+  test('the website lists the same famous matchups to search engines', () {
+    final served =
+        jsonDecode(File('web_worker/head_to_head.json').readAsStringSync())
+            as Map<String, dynamic>;
+    final fide = {
+      for (final player in (served['players'] as List).cast<Map>())
+        player['slug'] as String: player['fide'] as int,
+    };
+    expect(
+      [
+        for (final pair in (served['matchups'] as List).cast<List>())
+          (
+            '/head-to-head/${pair[0]}-vs-${pair[1]}',
+            fide[pair[0]],
+            fide[pair[1]],
+          ),
+      ],
+      [
+        for (final matchup in featuredMatchups)
+          (matchup.path, matchup.pair.a.fideId, matchup.pair.b.fideId),
+      ],
+    );
   });
 }

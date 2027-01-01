@@ -1,3 +1,5 @@
+import { headToHeadPath, headToHeadPaths } from './head_to_head_paths.js';
+
 // Canonical destinations carried by Flutter. The apex Worker sends the other
 // requests to the website so indexed detail pages, feeds and APIs stay live.
 const SITE_PAGES = new Set([
@@ -13,7 +15,7 @@ const WORKSPACE_PAGES = new Set([
   '/', '/home', '/events', '/analysis', '/games/search', '/collections',
   '/books', '/folders', '/databases', '/players', '/favorites', '/countrymen',
   '/rankings', '/chess-players', '/memorial', '/library', '/settings', '/news',
-  '/rankings/time-machine', '/rankings/game',
+  '/rankings/time-machine', '/rankings/game', '/head-to-head',
   '/discovery', '/explorer', '/positions', '/search', '/botvinnik',
   '/broadcast/settings', '/how-to-use', '/play', '/reports', '/repertoire',
   '/my-likes', '/inbox', '/app/inbox', '/app/likes', '/app/reports', '/app/collections',
@@ -59,6 +61,7 @@ export const WATCH_PLAYBACK = /^\/watch\/(?:group|tour|round)\/[A-Za-z0-9_-]{1,2
 export function* sitemapCandidates() {
   yield* SITE_PAGES;
   yield* WORKSPACE_PAGES;
+  yield* headToHeadPaths();
   yield* ['/chess-players/countries', '/countrymen/events', '/countrymen/rankings', '/databases/twic',
     '/?tab=current', '/?tab=past', '/?tab=upcoming'];
   for (const filter of ['', 'filter=fide']) {
@@ -224,6 +227,9 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     query.delete('section');
   } else if (path === '/app/calendar') {
     location = '/calendar';
+  } else if ((headToHeadPath(path) ?? path) !== path) {
+    // The phone's address, the old ones, and the two players swapped.
+    location = headToHeadPath(path);
   } else if (path === '/likes' || /^\/likes\/(?:today|week|month|year|about|games|players)$/.test(path)) {
     location = '/app' + path;
   } else if (/^\/watch\/streamers\/language\/[a-z]+(?:-[a-z]+){0,4}$/.test(path)) {
@@ -372,7 +378,7 @@ export function isApexAppPage(url) {
   if (path === '/app/library/database' && !query.size) {
     return true;
   }
-  return SITE_PAGES.has(path) || WORKSPACE_PAGES.has(path) || chesscomArchivePath(path) !== null ||
+  return SITE_PAGES.has(path) || WORKSPACE_PAGES.has(path) || headToHeadPath(path) === path || chesscomArchivePath(path) !== null ||
     MIGRATED_DETAILS.some(pattern => pattern.test(path)) ||
     /^\/app\/(?:games|collections)\/[^/]+$/.test(path);
 }

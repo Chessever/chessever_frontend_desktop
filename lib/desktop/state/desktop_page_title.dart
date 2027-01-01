@@ -1,6 +1,9 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/head_to_head/featured_matchups.dart';
+import 'package:chessever/desktop/head_to_head/versus_provider.dart';
+import 'package:chessever/desktop/head_to_head/versus_words.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/rankings/federation_identities.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
@@ -43,6 +46,15 @@ final desktopPageTitleProvider = Provider.autoDispose<String?>((ref) {
     }
     final code = federationIdentities[location.slug]?.$1;
     return countryRankingTitle(code, location.list, location.all) ?? tab.title;
+  }
+  if (tab.kind == TabKind.headToHead) {
+    final matchup = featuredMatchupOf(
+      ref.watch(versusSideProvider(0)),
+      ref.watch(versusSideProvider(1)),
+    );
+    if (matchup == null) return tab.title;
+    final (a, b) = versusNames(matchup.pair.a, matchup.pair.b);
+    return '$a vs $b: Head to Head';
   }
   if (tab.kind == TabKind.players) {
     // The page title leaves the app (browser history, analytics), so it

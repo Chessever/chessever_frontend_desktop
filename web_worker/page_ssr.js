@@ -3,6 +3,7 @@ import { completeNewsArticle, newsEvents, newsBoards, NEWS_STORY } from './news_
 import { watchMetadata } from './watch_thumbnail.js';
 import { collectPublicHead, fallbackHead, filteredPlayerGames, gonePage, missingPage, publicAppPage } from './public_seo.js';
 import { contestPageInfo, contestPath, homePageInfo } from '../web/home_seo.js';
+import { headToHeadPage } from './head_to_head.js';
 import { rankingHistoryPage, rankingHistoryDocument, rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
 import { appShell, boundedJson, cover, escape, profileHeader, sized } from './app_shell.js';
@@ -133,6 +134,8 @@ export function pageDocument(request, url) {
     description: 'Watch live chess games from current tournaments with live boards, move notation, Stockfish analysis and Toby predictions. See upcoming chess events between rounds.',
   };
   if (path === contestPath) return contestPageInfo();
+  const versus = headToHeadPage(path);
+  if (versus) return versus;
   const history = rankingHistoryPage(path, SITE);
   if (history) return history;
   const logical = path.replace(/^\/app(?=\/)/, '');

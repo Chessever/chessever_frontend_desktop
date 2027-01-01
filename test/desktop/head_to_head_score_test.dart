@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
+import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +29,7 @@ GamesTourModel _game(
   String? fen = _played,
   String? lastMove = 'b8c6',
   String? timeControl = 'standard',
+  DateTime? day,
 }) => GamesTourModel(
   gameId: id,
   whitePlayer: white,
@@ -42,6 +44,7 @@ GamesTourModel _game(
   fen: fen,
   lastMove: lastMove,
   timeControl: timeControl,
+  gameDay: day,
 );
 
 void main() {
@@ -99,6 +102,45 @@ void main() {
     ]);
     expect(score.total.games, 1);
     expect(score.counted, {'ok'});
+  });
+
+  test('a title match the archive dates with its first day counts once', () {
+    // Gukesh and Sindarov, 2026: the archive gave games 1 to 3 one day, two
+    // weeks before game 3, which then counted twice.
+    Map<String, dynamic> row(String id, String day, String color) => {
+      'id': id,
+      'date': '${day}T00:00:00.000Z',
+      'event': 'FIDE World Chess Championship Match',
+      'eco': 'D30',
+      'timeControl': 'CLASSICAL',
+      'result': 'D',
+      'color': color,
+      'outcome': 'draw',
+    };
+    final result = VersusResult.archiveWith(
+      pair,
+      versusArchiveGames([
+        row('1', '2026-11-11', 'white'),
+        row('2', '2026-11-11', 'black'),
+        row('13', '2026-12-10', 'white'),
+      ]),
+      [
+        for (final (id, day, white) in [
+          ('g2', DateTime(2026, 11, 26), false),
+          ('g13', DateTime(2026, 12, 10), true),
+          ('g14', DateTime(2026, 12, 12), false),
+        ])
+          _game(
+            id,
+            white: white ? carlsen : caruana,
+            black: white ? caruana : carlsen,
+            status: GameStatus.draw,
+            day: day,
+          ),
+      ],
+    );
+    // The fourth is new: the archive does not have it yet.
+    expect(result.score.total.games, 4);
   });
 
   test('half points are written as chess writes them', () {

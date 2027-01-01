@@ -1,6 +1,8 @@
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
+import 'package:chessever/desktop/head_to_head/featured_matchups.dart';
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
+import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -19,6 +21,47 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 final versusSideProvider = StateProvider.family<VersusSide?, int>(
   (ref, slot) => null,
 );
+
+/// Puts a famous matchup on the page: its two players at once, and their
+/// ratings when they are read.
+Future<void> showFeaturedMatchup(
+  ProviderContainer container,
+  FeaturedMatchup matchup,
+) async {
+  final sides = [matchup.pair.a, matchup.pair.b];
+  final shown = featuredMatchupOf(
+    container.read(versusSideProvider(0)),
+    container.read(versusSideProvider(1)),
+  );
+  if (shown == matchup) return;
+  for (final (slot, side) in sides.indexed) {
+    container.read(versusSideProvider(slot).notifier).state = side;
+  }
+  container.read(versusQueryProvider.notifier).state = '';
+  container.read(versusFilterProvider.notifier).state = GameFilter();
+  try {
+    final players = await container
+        .read(chessPlayerRepositoryProvider)
+        .getPlayersByFideIds([for (final side in sides) side.fideId!]);
+    for (final slot in const [0, 1]) {
+      final side = container.read(versusSideProvider(slot));
+      final player = players[side?.fideId];
+      // The reader may have picked somebody else meanwhile.
+      if (side == null || player == null || !sides.contains(side)) continue;
+      container
+          .read(versusSideProvider(slot).notifier)
+          .state = VersusSide.player(
+        fideId: side.fideId!,
+        name: side.name,
+        title: side.title,
+        rating: player.rating,
+        federation: side.federation,
+      );
+    }
+  } catch (_) {
+    // The page stands without their ratings.
+  }
+}
 
 /// Every game of a matchup and the score over them.
 class VersusResult {

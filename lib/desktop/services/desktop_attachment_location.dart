@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:chessever/desktop/head_to_head/featured_matchups.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/chesscom_archive.dart';
@@ -127,7 +128,12 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   if (page == 'home/discovery' || page == 'discovery') {
     return local('home');
   }
-  if (const {'feed', 'my-space', 'streaks', 'versus'}.contains(root)) {
+  if (const {'versus', 'head-to-head'}.contains(root)) {
+    // A famous matchup keeps its own address.
+    final matchup = featuredMatchupAt(uri)?.path ?? '/head-to-head';
+    return local(matchup.substring(1));
+  }
+  if (const {'feed', 'my-space', 'streaks'}.contains(root)) {
     return handoff();
   }
   if (page == 'profile/account') {

@@ -1,5 +1,7 @@
 import 'package:chessever/desktop/services/player_games_location.dart';
 import 'package:chessever/desktop/position_search/position_search_location.dart';
+import 'package:chessever/desktop/head_to_head/featured_matchups.dart';
+import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/news/news_providers.dart'
@@ -77,7 +79,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.reports => '/app/reports',
   TabKind.repertoire => '/app/repertoire',
   TabKind.events || TabKind.eventDetail => '/events',
-  TabKind.headToHead => '/app/head-to-head',
+  TabKind.headToHead => '/head-to-head',
   TabKind.sitePage => '/about',
 };
 
@@ -137,8 +139,7 @@ TabKind? desktopWebListKind(Uri uri) {
             path.startsWith('/app/reports/') =>
       TabKind.reports,
     '/repertoire' || '/app/repertoire' => TabKind.repertoire,
-    // Head to Head is hidden for now (see DesktopDiscoveryActions).
-    // '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
+    _ when isHeadToHeadLocation(uri) => TabKind.headToHead,
     _ => null,
   };
 }
@@ -398,7 +399,10 @@ String _locationOf(Ref ref, DesktopTab tab) {
     case TabKind.news:
       return ref.watch(desktopNewsBrowserPathProvider);
     case TabKind.headToHead:
-      return '/app/head-to-head';
+      return headToHeadPath(
+        ref.watch(versusSideProvider(0)),
+        ref.watch(versusSideProvider(1)),
+      );
     case TabKind.reports:
       return reportsQueryUri(ref.watch(reportsQueryProvider)).toString();
     case TabKind.sitePage:
@@ -530,6 +534,9 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final directorySelections = container.read(eventDirectoryByTabProvider);
   final eventGlobes = container.read(eventGlobeByTabProvider);
   final rankings = container.read(rankingsLocationByTabProvider);
+  final versus = [
+    for (final slot in const [0, 1]) container.read(versusSideProvider(slot)),
+  ];
   final newsKey = container.read(desktopNewsSelectedArticleIdProvider);
   final newsArrival = container.read(desktopNewsArrivalLinkProvider);
   final siteLocations = container.read(desktopSitePageLocationByTabIdProvider);
@@ -705,6 +712,11 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     if (tab.kind == TabKind.reports) {
       container.read(reportsQueryProvider.notifier).state = reportQuery;
     }
+    if (tab.kind == TabKind.headToHead) {
+      for (final (slot, side) in versus.indexed) {
+        container.read(versusSideProvider(slot).notifier).state = side;
+      }
+    }
     if (tab.kind == TabKind.tournaments) {
       container.read(selectedGroupCategoryProvider.notifier).state = category;
       container.read(phoneHomePageProvider.notifier).state = homePage;
@@ -873,7 +885,8 @@ bool shouldReplaceWebHistoryEntry({
       prevUri.path == '/games/search' && nextUri.path == '/games/search',
     TabKind.calendar =>
       prevUri.path == '/calendar' && nextUri.path == '/calendar',
-    TabKind.headToHead => true,
+    // Another matchup is another page.
+    TabKind.headToHead => prevUri.path == nextUri.path,
     TabKind.inbox =>
       prevUri.pathSegments.length == 3 &&
           nextUri.pathSegments.length == 3 &&

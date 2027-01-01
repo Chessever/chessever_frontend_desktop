@@ -30,7 +30,7 @@ class DesktopDiscoveryActions {
     required this.onRepertoireTap,
     required this.onMyGamesTap,
     required this.onSmartCollectionTap,
-    // Head to Head is hidden for now; restore with its tile below.
+    // Head to Head has no tile; restore with its entry below.
     // required this.onHeadToHeadTap,
   });
 
@@ -57,9 +57,8 @@ class DesktopDiscoveryActions {
   final VoidCallback onMyGamesTap;
   final ValueChanged<PremiumGamesType> onSmartCollectionTap;
 
-  // Head to Head is hidden for now, as on the phone. The pane, its tab and
-  // its data layer stay in the tree; restore this, the `headToHead` tile and
-  // the `/app/head-to-head` routes together to bring it back.
+  // Head to Head has no tile: the sidebar opens it. Restore this and the
+  // `headToHead` entry below together to give it one.
   // /// The score of two players or two countries (the phone's Discovery ›
   // /// Head to Head).
   // final VoidCallback onHeadToHeadTap;
@@ -180,8 +179,7 @@ List<_DiscoveryEntry> _dockEntries(bool includeMiniatures) => [
 ];
 
 /// Home's Discovery entries. Feed is phone-only; Events is Home itself, so
-/// it has no tile. Head to Head is hidden for now, as on the phone; its
-/// tile is commented out below.
+/// it has no tile. Nor has Head to Head, which the sidebar opens.
 enum _DiscoveryEntry {
   favorites('Favorites'),
   countrymen('Countrymen'),

@@ -161,7 +161,7 @@ class WebSignInPreviewLocation {
     ),
     TabKind.headToHead => const WebSignInPreviewLocation(
       'Head to Head',
-      DesktopPane.tournaments,
+      DesktopPane.headToHead,
       'head-to-head',
     ),
     TabKind.sitePage => const WebSignInPreviewLocation(
