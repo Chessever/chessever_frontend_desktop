@@ -12,7 +12,10 @@ import 'package:chessever/desktop/shell/desktop_shell.dart'
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 import 'package:chessever/web/game_view_storage.dart';
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:chessever/desktop/position_search/position_search_data.dart';
+import 'package:chessever/desktop/position_search/position_search_view.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
@@ -21,6 +24,8 @@ import 'package:chessever/screens/gamebase/models/gamebase_game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
@@ -267,8 +272,11 @@ void main() {
     _Subscription? subscription,
     bool enabled = true,
     _LinkedGames? games,
+    http.Client? search,
   }) => ProviderContainer(
     overrides: [
+      if (search != null)
+        positionSearchClientProvider.overrideWithValue(search),
       // The paywall asks for both over the network, and a test may end first.
       storeRatingsProvider.overrideWith(
         (_) async => (ios: null, android: null),
@@ -543,6 +551,87 @@ void main() {
       },
     );
   }
+
+  // A Chessvision scan opens the position search, not one game. From the
+  // December 2026 cutover until 24.0.308 its visitors met the paywall there.
+  testWidgets(
+    "every game picked on a partner's position link opens, others stay Premium",
+    (tester) async {
+      const ids = [
+        '0f0e0d0c-0b0a-4908-8706-050403020100',
+        '1f0e0d0c-0b0a-4908-8706-050403020100',
+      ];
+      for (final partner in [true, false]) {
+        final games = _LinkedGames();
+        final container = containerFor(
+          _Lookup(),
+          games: games,
+          search: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'games': [
+                  for (final (i, id) in ids.indexed)
+                    {'id': id, 'white': 'White $i', 'black': 'Black $i'},
+                ],
+                'hasMore': false,
+              }),
+              200,
+            ),
+          ),
+        );
+        addTearDown(container.dispose);
+        final presented = <DesktopAccess>[];
+        addTearDown(
+          registerDesktopPaywallPresenter(container, (
+            decision, {
+            context,
+            resume,
+            required surface,
+          }) async {
+            presented.add(decision.outcome);
+            return false;
+          }),
+        );
+        Future<void> show(Widget child) => tester.pumpWidget(
+          UncontrolledProviderScope(
+            key: UniqueKey(),
+            container: container,
+            child: MaterialApp(home: Scaffold(body: child)),
+          ),
+        );
+        final location = Uri(
+          path: '/games/search',
+          queryParameters: {
+            'fen': 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+            if (partner) 'referral': 'chessvision-ai',
+          },
+        );
+        for (final (i, id) in ids.indexed) {
+          await show(PositionSearchView(location: location));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('White $i'));
+          await tester.pump(const Duration(seconds: 1));
+          expect(games.fetched, partner ? ids.sublist(0, i + 1) : isEmpty);
+          if (!partner) continue;
+          final tab = container.read(desktopTabsProvider).activeId!;
+          expect(
+            container.read(boardTabGameArgsByTabIdProvider)[tab]!.gameId,
+            id,
+          );
+          await show(
+            DesktopBoardAccessGate(tabId: tab, child: const Text('The board')),
+          );
+          expect(find.text('The board'), findsOneWidget);
+        }
+        expect(
+          presented,
+          partner
+              ? isEmpty
+              : [DesktopAccess.premiumRequired, DesktopAccess.premiumRequired],
+        );
+      }
+    },
+  );
 
   testWidgets(
     'a game from the list of an opening page opens for members only',
