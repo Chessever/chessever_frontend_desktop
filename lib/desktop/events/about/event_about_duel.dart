@@ -182,7 +182,6 @@ class _EventDuelPanelState extends ConsumerState<EventDuelPanel> {
       games: known?.valueOrNull ?? const [],
       a: duel.a,
       here: [...duel.rounds, ...duel.playoff],
-      from: widget.about.tour.dates.firstOrNull,
       to: widget.about.tour.dates.lastOrNull,
       event: widget.about.tour.name,
     );

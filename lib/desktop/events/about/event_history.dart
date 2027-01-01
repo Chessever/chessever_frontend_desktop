@@ -45,7 +45,7 @@ final pairGamesProvider = FutureProvider.autoDispose
           // archive card has no position until it is opened. Chess960 is a game
           // of its own.
           if (result.score.counted.contains(game.gameId) &&
-              _speedOf(game) != 'freestyle')
+              !result.chess960.contains(game.gameId))
             game,
       ];
     });
@@ -121,29 +121,33 @@ class PairGame {
 /// The games of [a] and [b] before this event, the last one first, and
 /// whether they have met again since.
 ///
-/// [here] are the ones they play in it and [from] its first day. The archive
-/// can have a game of this event too, under another number and some days off:
-/// it is known by its colors, its result and the name of the event, [event].
+/// [here] are the ones they play in it and [to] its last day. [games] can
+/// hold one of them under another number and some days off, the archive's or
+/// another page's: it is known by its colors, its result and the name of the
+/// event, [event]. Each game here has one such copy at most. Any other game of
+/// these days is one of their own, from another section of the event.
 ({List<PairGame> games, bool metSince}) gamesBefore({
   required List<GamesTourModel> games,
   required PlayerCard a,
   required List<EventRound> here,
-  required DateTime? from,
   DateTime? to,
   String event = '',
 }) {
   final ids = {for (final round in here) round.game.gameId};
-  final start = [
-    if (from != null) _dayOf(from),
-    for (final round in here)
-      if (round.startsAt ?? playedOn(round.game) case final day?) _dayOf(day),
-  ].fold<DateTime?>(null, (a, b) => a == null || b.isBefore(a) ? b : a);
+  final known = {for (final game in games) game.gameId};
   final end = [
     if (to != null) _dayOf(to),
     for (final round in here)
       if (round.startsAt ?? playedOn(round.game) case final day?) _dayOf(day),
   ].fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
   final own = shortEventName(event).replaceFirst(RegExp(r'^(GCT: |FIDE )'), '');
+  final copied = [
+    for (final round in here)
+      if (round.points != null &&
+          round.game.hasStarted &&
+          !known.contains(round.game.gameId))
+        round,
+  ];
   var metSince = false;
   final old = <(DateTime, PairGame)>[];
   for (final game in games) {
@@ -152,10 +156,6 @@ class PairGame {
     final played = versusPlayedOn(game);
     if (played == null) continue;
     final day = _dayOf(played);
-    if (start != null && !day.isBefore(start)) {
-      metSince |= end != null && day.difference(end).inDays > 1;
-      continue;
-    }
     final white = game.whitePlayer.fideId == a.fideId;
     final points = switch (game.gameStatus) {
       GameStatus.draw => .5,
@@ -164,14 +164,31 @@ class PairGame {
       _ => null,
     };
     if (points == null) continue;
-    final off = start?.difference(day).inDays;
-    final twin =
-        off != null &&
-        (off <= 1 || off <= 10 && _eventOf(game) == own) &&
-        here.any((round) => round.meWhite == white && round.points == points);
-    if (twin) continue;
     old.add((day, PairGame(game: game, points: points)));
   }
+  for (final round in copied) {
+    final at = round.startsAt ?? playedOn(round.game);
+    int? best;
+    var least = 0;
+    for (final (i, (day, game)) in old.indexed) {
+      if (game.points != round.points ||
+          (game.game.whitePlayer.fideId == a.fideId) != round.meWhite) {
+        continue;
+      }
+      final apart = at == null ? 0 : _dayOf(at).difference(day).inDays.abs();
+      final sameEvent = _eventOf(game.game) == own;
+      if (apart > (sameEvent ? 28 : 1)) continue;
+      // The same event first, then the nearest day.
+      final off = apart + (sameEvent ? 0 : 100);
+      if (best == null || off < least) (best, least) = (i, off);
+    }
+    if (best != null) old.removeAt(best);
+  }
+  old.removeWhere((entry) {
+    final later = end != null && entry.$1.difference(end).inDays > 1;
+    metSince |= later;
+    return later;
+  });
   old.sort((x, y) => y.$1.compareTo(x.$1));
   return (games: [for (final (_, game) in old) game], metSince: metSince);
 }

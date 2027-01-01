@@ -312,12 +312,17 @@ class _Bar extends ConsumerWidget {
                               colors: [Color(0x00000000), Color(0xFF000000)],
                               stops: [0, .36],
                             ).createShader(bounds),
-                        child: EventPhoto(
-                          racer.card,
-                          whole: first,
-                          crowd: !leads,
-                          size: null,
-                          clear: true,
+                        // The mask can end a part of a pixel inside the photo,
+                        // which then stood there as a bright line.
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 1),
+                          child: EventPhoto(
+                            racer.card,
+                            whole: first,
+                            crowd: !leads,
+                            size: null,
+                            clear: true,
+                          ),
                         ),
                       ),
                     ),

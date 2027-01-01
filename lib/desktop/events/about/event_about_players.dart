@@ -280,7 +280,7 @@ class _EventPlayersListState extends State<EventPlayersList> {
     }
     final key = eventPlayerKey(player);
     final on = key == widget.selected;
-    final ink = on ? colors.background : colors.foreground;
+    final ink = colors.foreground;
     return AboutTap(
       onTap: () => widget.onSelect(key),
       selected: on,
@@ -291,7 +291,7 @@ class _EventPlayersListState extends State<EventPlayersList> {
             decoration: BoxDecoration(
               color:
                   on
-                      ? colors.foreground
+                      ? Color.lerp(colors.panel, colors.accent, .17)
                       : hot
                       ? colors.hover
                       : null,

@@ -20,6 +20,8 @@ import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/event_past_winners.dart';
 import 'package:chessever/desktop/events/past_winners_source.dart';
+import 'package:chessever/desktop/events/about/event_about_data.dart'
+    show eventAboutProvider;
 import 'package:chessever/desktop/events/about/event_about_page.dart';
 import 'package:chessever/desktop/events/event_before_start.dart';
 import 'package:chessever/desktop/events/event_board_timing.dart';
@@ -1811,6 +1813,13 @@ class _EventPage extends HookConsumerWidget {
                       ? data.tour
                       : null,
               picture: picture(data, target),
+              pictured:
+                  data.tour == null
+                      ? null
+                      : (
+                        group: opening?.groupId ?? directoryGroupId,
+                        tour: data.tour!,
+                      ),
               pastWinners: pastWinners(data, target),
               related: [
                 if ((target.section ?? data.initialSection) ==
@@ -3417,6 +3426,33 @@ class _EventBoardPrizes extends HookWidget {
   }
 }
 
+/// The broadcast the picture of a page is drawn from, by its group or else by
+/// its tour.
+typedef _Pictured = ({String? group, String tour});
+
+AsyncValue<GroupBroadcast?> _watchPictured(WidgetRef ref, _Pictured key) {
+  final direct = ref.watch(eventBroadcastProvider(key.group ?? key.tour));
+  // A group that is gone still leaves the tour to ask by.
+  return key.group != null &&
+          (direct.hasError ||
+              direct.hasValue && direct.valueOrNull?.id != key.group)
+      ? ref.watch(eventBroadcastProvider(key.tour))
+      : direct;
+}
+
+/// The facts "How it works" tells already, by their titles in the directory.
+Set<String> _toldByPicture(WidgetRef ref, _Pictured key) {
+  final broadcast = _watchPictured(ref, key).valueOrNull;
+  if (broadcast == null) return const {};
+  final (drawn, clock) = ref.watch(
+    eventAboutProvider((event: broadcast.id, tour: key.tour)).select((read) {
+      final about = read.valueOrNull;
+      return (about != null, about?.plan.clock.isNotEmpty ?? false);
+    }),
+  );
+  return {if (drawn) 'Format', if (clock) 'Time control'};
+}
+
 /// [EventAboutPicture] of the broadcast [tour] belongs to.
 class _EventPicture extends ConsumerWidget {
   const _EventPicture({
@@ -3441,14 +3477,7 @@ class _EventPicture extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final direct = ref.watch(eventBroadcastProvider(groupId ?? tour));
-    // A group that is gone still leaves the tour to ask by.
-    final read =
-        groupId != null &&
-                (direct.hasError ||
-                    direct.hasValue && direct.valueOrNull?.id != groupId)
-            ? ref.watch(eventBroadcastProvider(tour))
-            : direct;
+    final read = _watchPictured(ref, (group: groupId, tour: tour));
     final broadcast = read.valueOrNull;
     if (broadcast == null) {
       return read.isLoading
@@ -3474,6 +3503,7 @@ class _EventEntries extends ConsumerWidget {
     required this.section,
     required this.onRound,
     this.picture,
+    this.pictured,
     this.plannedTour,
     this.pastWinners,
     this.related = const [],
@@ -3490,6 +3520,9 @@ class _EventEntries extends ConsumerWidget {
   /// The event as a picture over its words (About), or [otherwise] where
   /// nothing can be drawn from its broadcast.
   final Widget Function(Widget? otherwise)? picture;
+
+  /// What [picture] is drawn from.
+  final _Pictured? pictured;
 
   /// Who won this event before (About).
   final Widget? pastWinners;
@@ -3570,9 +3603,15 @@ class _EventEntries extends ConsumerWidget {
     // The website's own round rows are one section in one order; the days of
     // play say the same and more. An organizer's program stays: it also has
     // the ceremonies and rest days.
+    final told = switch (pictured) {
+      final pictured? when picture != null => _toldByPicture(ref, pictured),
+      _ => const <String>{},
+    };
     final entries = [
       for (final entry in this.entries)
-        if (!listsRounds || entry['round'] == null) entry,
+        if ((!listsRounds || entry['round'] == null) &&
+            !told.contains(entry['title']))
+          entry,
     ];
     final hasHighlights =
         section == EventSection.about &&

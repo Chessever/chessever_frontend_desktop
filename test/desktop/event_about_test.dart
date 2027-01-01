@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/events/about/event_about_data.dart';
+import 'package:chessever/desktop/events/about/event_games.dart';
 import 'package:chessever/desktop/events/about/event_history.dart';
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
 import 'package:chessever/desktop/head_to_head/versus_provider.dart';
@@ -76,11 +77,37 @@ void main() {
       games: games,
       a: _player(2),
       here: const [],
-      from: DateTime.utc(2025, 3, 20),
       to: DateTime.utc(2025, 3, 28),
     );
     expect(before.games.map((game) => game.points), [0]);
     expect(before.metSince, isTrue);
+  });
+
+  test('a game of the same day in another section counts beside these', () {
+    // World Blitz 2026: one game in the Swiss, a match in the knockout that
+    // evening, and the archive has all of them under numbers of its own.
+    final day = DateTime.utc(2026, 12, 30);
+    GamesTourModel game(String id, GameStatus status) =>
+        _game(1, 1, 2, status).copyWith(gameId: id, lastMoveTime: day);
+    final match = [
+      game('match-1', GameStatus.whiteWins),
+      game('match-2', GameStatus.draw),
+    ];
+    final here = [
+      for (final played in match) EventRound(game: played, meWhite: true),
+    ];
+    final before = gamesBefore(
+      games: [
+        game('swiss', GameStatus.whiteWins),
+        game('copy-1', GameStatus.whiteWins),
+        game('copy-2', GameStatus.draw),
+      ],
+      a: _player(1),
+      here: here,
+      to: day,
+    );
+    expect(before.games.map((game) => game.points), [1]);
+    expect(before.metSince, isFalse);
   });
 
   test('a list of players without points is added up from the games', () {

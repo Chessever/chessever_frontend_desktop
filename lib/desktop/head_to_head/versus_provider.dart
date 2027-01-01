@@ -141,6 +141,15 @@ class VersusResult {
   /// The games of [games] that are no archive cards, beside an [_archive].
   final List<GamesTourModel> _fresh;
 
+  /// The Chess960 games, by id: the score keeps them apart, and only the
+  /// archive's own row says it of some.
+  late final Set<String> chess960 = {
+    for (final row in _archive ?? const <VersusArchiveGame>[])
+      if (row.format == 'freestyle') row.id,
+    for (final game in _archive == null ? games : _fresh)
+      if (versusBroadcastFormat(game) == 'freestyle') game.gameId,
+  };
+
   /// This result oriented from side B instead of side A.
   VersusResult flipped() {
     final archive = _archive;

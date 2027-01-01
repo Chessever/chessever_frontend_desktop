@@ -316,6 +316,8 @@ class EventPhoto extends ConsumerWidget {
         alignment: whole ? alignment : Alignment.topCenter,
         memCacheWidth: pixels,
         imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
+        // Without this the server answers with a PNG of sixteen times the size.
+        httpHeaders: const {'Accept': 'image/webp,image/*;q=0.8'},
         fadeInDuration: const Duration(milliseconds: 120),
         fadeOutDuration: Duration.zero,
         placeholder: (_, _) => initials,

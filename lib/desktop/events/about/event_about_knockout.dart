@@ -481,11 +481,24 @@ class EventTree extends StatelessWidget {
           about.live ? math.min(wings - shown, story.done) : wings - shown;
       final large = beside && wings == 1 && wing >= 250;
 
+      // One height for every stage, so each match stands beside the two it
+      // comes from. Only beside the panel there is height to fill.
+      final tall = math.max(
+        beside ? 460.0 : 0.0,
+        shown < 1 ? 0.0 : (about.pairsOf(from).length / 2).ceil() * 104.0,
+      );
+
       Widget side(bool right) {
         final columns = [
           for (var stage = from; stage < from + shown; stage++)
             Expanded(
-              child: _column(context, stage, right: right, large: large),
+              child: _column(
+                context,
+                stage,
+                right: right,
+                large: large,
+                height: tall,
+              ),
             ),
         ];
         final ordered = right ? columns.reversed.toList() : columns;
@@ -616,6 +629,7 @@ class EventTree extends StatelessWidget {
     int stage, {
     required bool right,
     required bool large,
+    required double height,
   }) {
     final story = about.knockout!;
     final pairs = about.pairsOf(stage);
@@ -653,7 +667,7 @@ class EventTree extends StatelessWidget {
           ...body
         else
           SizedBox(
-            height: math.max(460, own.length * 104),
+            height: height,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               crossAxisAlignment: CrossAxisAlignment.stretch,
