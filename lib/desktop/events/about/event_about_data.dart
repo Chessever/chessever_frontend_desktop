@@ -11,7 +11,7 @@ import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
-import 'package:chessever/screens/standings/performance/performance_event.dart'
+import 'package:chessever/repository/supabase/tour/tour_repository.dart'
     show isDecidingStageOf;
 import 'package:chessever/screens/standings/performance/performance_event_provider.dart'
     show eventKindOf, tourSaysTeams;

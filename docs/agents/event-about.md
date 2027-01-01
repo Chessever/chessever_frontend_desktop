@@ -9,8 +9,9 @@ An event told in one picture over its words: a headline, how it works, then who 
 - A list of players without points is added up from the games (`_addedUp`), as the Standings tab does. Many festivals publish none, and everybody stood at 0.
 - `event_games.dart`, `event_story.dart`, `knockout_story.dart`, `event_plan.dart`, `event_rules.dart` and `event_words.dart` follow the phone's files in `lib/screens/tour_detail/about/`. Port a change of wording or logic both ways.
 - The rules are the hub's `formatSummary` and `formatDetail` blocks. Without them the page says what the rounds themselves show.
-- Earlier games of two players come from `versusResultProvider`, as on Head to Head, and are asked for only after the pointer has rested on a pair, or the reader has stayed for a second. What counts is the score's own list (`result.score.counted`): an archive game has no position, so `versusCountsGame` refuses all of them. Chess960 is left out.
-- Small faces are loaded from where they lie, without asking for each whether there is one (`EventPhoto.face`).
+- Earlier games of two players come from `versusResultProvider`, as on Head to Head, and are asked for only after the pointer has rested on a pair, or the reader has stayed for a second. What counts is the score's own list (`result.score.counted`): an archive game has no position, so `versusCountsGame` refuses all of them. Chess960 is left out, known by `VersusResult.chess960`. "All games" is the score of Head to Head: a game of the same days in another section of the event counts, only a copy of a game shown here does not (`gamesBefore`). "Up to here" says that they met again later.
+- Small faces are loaded from where they lie, without asking for each whether there is one (`EventPhoto.face`). Every photo asks for WebP: the image server answers anything else with a PNG of up to sixteen times the size.
+- The format and the clock stand in "How it works" and are left out of the facts under the picture (`_toldByPicture`).
 
 ## The three views
 

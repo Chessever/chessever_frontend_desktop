@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:chessever/desktop/events/what_to_watch_games.dart'
     show watchPlayerKey;
+import 'package:chessever/repository/supabase/tour/tour_repository.dart'
+    show isDecidingStageOf;
 import 'package:chessever/screens/standings/performance/performance_words.dart'
     show isArmageddonGame, shortEventName;
 import 'package:chessever/screens/standings/player_standing_model.dart';
@@ -650,34 +652,6 @@ String? performanceDecidedIn(String section, Iterable<String> sections) {
     if (stages.any(said.hasMatch)) return words;
   }
   return null;
-}
-
-final _womenSection = RegExp(
-  r'\b(women|girls?|female)\b',
-  caseSensitive: false,
-);
-
-/// Whether [stage] settles the title [section] only leads to: "… | Blitz |
-/// Open Knockout" after "… | Blitz | Open", or "… | Playoffs" after
-/// "… | Group A". The women's knockout says nothing about the open section.
-/// The phone has the same rule in its `tour_repository.dart`.
-bool isDecidingStageOf(String stage, String section) {
-  final late = RegExp(
-    r'knock-?out|play-?offs?|tie-?breaks?|\bfinals?\b',
-    caseSensitive: false,
-  );
-  final early = RegExp(
-    r'\b(groups?|pools?|play-?ins?|stages?|qualif\w*|preliminar\w*)\b',
-    caseSensitive: false,
-  );
-  String last(String name) => name.split('|').last;
-  if (!late.hasMatch(last(stage)) || late.hasMatch(last(section))) return false;
-  // The women's playoffs settle nothing for the open groups beside them.
-  if (_womenSection.hasMatch(stage) != _womenSection.hasMatch(section)) {
-    return false;
-  }
-  return stage.toLowerCase().startsWith(section.toLowerCase()) ||
-      early.hasMatch(section);
 }
 
 /// "9.5 / 13" → (9.5, 13); "4.5" → (4.5, null).
