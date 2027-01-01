@@ -10,7 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/events/what_to_watch_provider.dart'
-    show openEventRating;
+    show watchEventRating;
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/state/player_hover_rounds.dart';
@@ -110,7 +110,7 @@ class PlayerHoverPreview extends ConsumerStatefulWidget {
   /// Explicit event scope for players with no games, never inferred from names.
   final List<String> eventTourIds;
 
-  /// Opened from the event: a chess.com event shows its chess.com ratings.
+  /// A game of an event being followed: see [watchEventRating].
   final bool inEvent;
 
   /// Event report activation stays separate from public-profile navigation.
@@ -1022,9 +1022,10 @@ class _PreviewGameRow extends ConsumerWidget {
     // Shown only: the opponent opened from here keeps the FIDE rating.
     final opponentRating =
         inEvent
-            ? openEventRating(
+            ? watchEventRating(
               ref,
               tourId: game.tourId,
+              roundId: game.roundId,
               gameId: game.id,
               fideId: opponent.fideId,
               name: opponent.name,

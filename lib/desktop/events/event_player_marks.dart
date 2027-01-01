@@ -86,8 +86,8 @@ class EventPlayerMarks extends InheritedWidget {
   /// Seconds at which a player is in time trouble, null to mark no clock.
   final int? lowClock;
 
-  /// The chess.com ratings of a chess.com event, on its own page, by the tour
-  /// id of its sections. A section from before they were kept is not in it.
+  /// The chess.com ratings of chess.com events by tour id, one for each section
+  /// of an event. A section from before they were kept is not in it.
   final Map<String, EventOnlineRatings> online;
 
   static EventPlayerMarks? _of(BuildContext context) =>
@@ -107,8 +107,11 @@ class EventPlayerMarks extends InheritedWidget {
   }) {
     final online = _of(context)?.online[tourId];
     if (online == null) return fide;
-    final key = watchPlayerKey(fideId: fideId, name: name);
-    return online.ratingIn(gameId, key) ?? 0;
+    return onlineRatingIn(
+      online,
+      gameId: gameId,
+      player: watchPlayerKey(fideId: fideId, name: name),
+    );
   }
 
   /// Null for a player without a mark. A card knows that its own game is

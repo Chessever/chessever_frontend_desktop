@@ -1468,6 +1468,10 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
                       onFire: marks?.onFire ?? const {},
                       unbeaten: marks?.unbeaten ?? const {},
                       pool: marks?.pool ?? 'standard',
+                      online: {
+                        if (marks?.online case final ratings?)
+                          game.tourId: ratings,
+                      },
                       child: LiveDesktopGameCard(
                         game: game,
                         tournamentTitle: gameEventTitle(game) ?? 'Countrymen',
