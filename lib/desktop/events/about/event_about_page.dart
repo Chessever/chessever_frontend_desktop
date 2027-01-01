@@ -343,10 +343,10 @@ class _PictureState extends ConsumerState<_Picture> {
             ? '${capital(countText(count))} players, one winner.'
             : isRoundRobinFormat(format)
             ? '${capital(countText(count))} players. ${meetsText(format)}'
-            : _data.online != null || top.rating <= 0
+            : _data.ratingOf(top) <= 0
             ? '$count players are in.'
             : '$count players are in. The top seed is ${names.full(top)}, '
-                'rated ${top.rating}.',
+                'rated ${_data.ratingOf(top)}.',
       );
     }
     if (_race case final race?) {

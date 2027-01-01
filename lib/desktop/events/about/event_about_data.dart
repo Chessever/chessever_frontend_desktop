@@ -90,13 +90,27 @@ class EventAbout {
   /// First place leads into a knockout, not to the title.
   final bool qualifies;
 
-  /// The chess.com ratings of a chess.com event. They are shown and nothing
-  /// is worked out from them: no performance, no place by rating.
+  /// The chess.com ratings of a chess.com event: everything here is on that
+  /// scale then.
   final EventOnlineRatings? online;
 
   /// The rating beside a name: [PlayerCard.rating] is FIDE's, and in a
-  /// chess.com event the one they came with there is shown. 0 when not known.
+  /// chess.com event the one they came with there is shown, as in Standings.
   int ratingOf(PlayerCard player) => _ratingOf(online, player);
+
+  /// The rating the opponent of [round] came into the game with.
+  int ratingIn(EventRound round) => switch (online) {
+    null => round.opponent.rating,
+    final online =>
+      online.ratingIn(
+            round.game.gameId,
+            watchPlayerKey(
+              fideId: round.opponent.fideId,
+              name: round.opponent.name,
+            ),
+          ) ??
+          0,
+  };
 
   /// Whether results can come while the page stands open. A finished event, or
   /// one that is days away, is read once and never asked for again.
@@ -179,7 +193,7 @@ int _ratingOf(EventOnlineRatings? online, PlayerCard player) =>
         : online
                 .runOf(watchPlayerKey(fideId: player.fideId, name: player.name))
                 ?.start ??
-            0;
+            player.rating;
 
 /// The rounds of a tour, read again when a game names one that is new.
 final _roundsProvider = FutureProvider.autoDispose.family<List<Round>, String>((

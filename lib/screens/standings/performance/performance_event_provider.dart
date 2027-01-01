@@ -347,6 +347,6 @@ PerformanceEvent buildPerformanceEvent({
     completed: completed,
     nextRoundStart: starts.firstOrNull,
     decidedIn: performanceDecidedIn(tour.name, sections),
-    hasOwnRatings: onlineRatingsOfCards(models) != null,
+    online: onlineRatingsOfCards(models),
   );
 }

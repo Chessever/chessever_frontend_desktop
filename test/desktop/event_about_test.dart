@@ -145,7 +145,7 @@ void main() {
     expect(event.entryOf('Alpha, A', 1)!.place, isNot(1));
   });
 
-  test('a chess.com event shows its own ratings and works out none', () {
+  test('a chess.com event counts with its own ratings', () {
     // By FIDE the order is 1, 2, 3, 4; by chess.com it is the other way round.
     PlayerCard player(int id) => PlayerCard(
       name: _names[id]!,
@@ -198,12 +198,15 @@ void main() {
       format: '9-round Swiss',
       standings: standings,
       games: games,
-      hasOwnRatings: true,
+      online: about.online,
     );
-    expect(event.table, hasLength(4));
-    for (final entry in event.table) {
-      expect((entry.seed, entry.surplus), (null, null));
-    }
+    // Beta is the third seed there and the second by FIDE's ratings.
+    expect(
+      [for (final id in _names.keys) event.entryOf('', id)!.seed],
+      [4, 3, 2, 1],
+    );
+    // The lower rated won: more than half a point above what was expected.
+    expect(event.entryOf('', 1)!.surplus, greaterThan(.5));
   });
 }
 

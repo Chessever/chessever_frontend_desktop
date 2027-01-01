@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/events/what_to_watch_games.dart'
+    show watchPlayerKey;
 import 'package:chessever/screens/standings/performance/performance_words.dart'
     show isArmageddonGame, shortEventName;
 import 'package:chessever/screens/standings/player_standing_model.dart';
@@ -7,6 +9,7 @@ import 'package:chessever/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever/screens/tour_detail/bracket/models/knockout_bracket.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/utils/broadcast_custom_scoring.dart';
+import 'package:chessever/utils/online_ratings.dart';
 import 'package:flutter/foundation.dart';
 
 /// What one event says about all of its players: the table, who was seeded
@@ -39,10 +42,7 @@ class PerformanceEntry {
   final String name;
   final int rating;
   final int place;
-
-  /// Null in an event with ratings of its own, chess.com's: FIDE's say nothing
-  /// there about who was expected where.
-  final int? seed;
+  final int seed;
   final double points;
 
   /// Points scored above (or below) what the ratings expected; null when no
@@ -193,10 +193,22 @@ class PerformanceEvent {
     DateTime? nextRoundStart,
     String? decidedIn,
 
-    /// The event is shown in chess.com's ratings, not in FIDE's: nothing is
-    /// worked out from either.
-    bool hasOwnRatings = false,
+    /// The chess.com ratings of a chess.com event, which count there.
+    EventOnlineRatings? online,
   }) {
+    int ratingIn(GamesTourModel game, PlayerCard player) =>
+        online == null
+            ? player.rating
+            : online.ratingIn(
+                  game.gameId,
+                  watchPlayerKey(fideId: player.fideId, name: player.name),
+                ) ??
+                0;
+    int ratingOf(PlayerStandingModel player) =>
+        online
+            ?.runOf(watchPlayerKey(fideId: player.fideId, name: player.name))
+            ?.start ??
+        player.shownRating;
     final ids = _Identities(standings, games);
     final sums = <String, _Sums>{};
     // A list of players without a single point beside finished games is no
@@ -262,8 +274,9 @@ class PerformanceEvent {
       );
       sums[white]?.add(n, points.white, black, counts: !decider);
       sums[black]?.add(n, points.black, white, counts: !decider);
-      if (hasOwnRatings || decider || isUnplayedGame(game)) continue;
-      final a = game.whitePlayer.rating, b = game.blackPlayer.rating;
+      if (decider || isUnplayedGame(game)) continue;
+      final a = ratingIn(game, game.whitePlayer);
+      final b = ratingIn(game, game.blackPlayer);
       if (a <= 0 || b <= 0) continue;
       final expected = performanceExpected(a, b);
       sums[white]?.addSurplus(whiteScore - expected);
@@ -317,11 +330,11 @@ class PerformanceEvent {
               covered,
             ));
 
-    final seeds = _seeds(sums, byDraw: _isRoundRobin(format));
-    final isSeeded =
-        !hasOwnRatings ||
-        !_isRoundRobin(format) &&
-            sums.values.every((sum) => (sum.player.startNumber ?? 0) > 0);
+    final seeds = _seeds(
+      sums,
+      byDraw: _isRoundRobin(format),
+      ratingOf: ratingOf,
+    );
     final placesAfter = <String, List<int>>{
       for (final key in sums.keys) key: [],
     };
@@ -366,9 +379,9 @@ class PerformanceEvent {
         PerformanceEntry(
           key: key,
           name: value.player.name,
-          rating: value.player.score,
+          rating: ratingOf(value.player),
           place: value.place,
-          seed: isSeeded ? seeds[key] : null,
+          seed: seeds[key]!,
           points: value.official ?? value.total,
           surplus: value.rated == 0 ? null : value.surplus,
           placeAfter: value.trusted ? placesAfter[key]! : const [],
@@ -454,6 +467,7 @@ class PerformanceEvent {
   static Map<String, int> _seeds(
     Map<String, _Sums> sums, {
     required bool byDraw,
+    required int Function(PlayerStandingModel player) ratingOf,
   }) {
     final numbers = {
       for (final sum in sums.values)
@@ -470,7 +484,9 @@ class PerformanceEvent {
     }
     final order =
         sums.keys.toList()..sort((a, b) {
-          final by = sums[b]!.player.score.compareTo(sums[a]!.player.score);
+          final by = ratingOf(
+            sums[b]!.player,
+          ).compareTo(ratingOf(sums[a]!.player));
           return by != 0 ? by : sums[a]!.place.compareTo(sums[b]!.place);
         });
     return {for (final (index, key) in order.indexed) key: index + 1};

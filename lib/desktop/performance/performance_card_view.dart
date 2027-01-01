@@ -20,7 +20,7 @@ typedef PerformanceRating =
     ({
       String label,
       String asset,
-      int? value,
+      String? value,
 
       /// Games of this event are rated on it.
       bool inUse,
@@ -762,7 +762,7 @@ class _Rating extends StatelessWidget {
                       ),
                     ),
                   Text(
-                    rating.value?.toString() ?? '–',
+                    rating.value ?? '–',
                     style: TextStyle(
                       fontSize: withLabel ? 18 : 15,
                       height: 1.15,

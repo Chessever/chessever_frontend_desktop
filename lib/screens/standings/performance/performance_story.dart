@@ -505,12 +505,10 @@ class PerformanceStory {
   /// far worse.
   int get _against {
     final entry = this.entry!;
-    final seed = entry.seed;
-    if (seed == null) return 0;
-    final up = seed - entry.place;
+    final up = entry.seed - entry.place;
     final far = up.abs();
     final seedPoints =
-        event!.table[math.min(event!.table.length, seed) - 1].points;
+        event!.table[math.min(event!.table.length, entry.seed) - 1].points;
     final d = (entry.points - seedPoints).abs();
     final size =
         d >= 2 && far >= 25
@@ -560,7 +558,7 @@ class PerformanceStory {
     }
     if (entry.place == 1) return PerformanceTone.gold;
     return _against >= 1 &&
-            entry.seed! - entry.place >= math.max(5, .15 * event!.table.length)
+            entry.seed - entry.place >= math.max(5, .15 * event!.table.length)
         ? PerformanceTone.win
         : PerformanceTone.none;
   }
@@ -831,17 +829,7 @@ class PerformanceStory {
 
     final entry_ = entry!;
     if (notBegun) {
-      if (entry_.seed == null) {
-        return PerformanceHeadline(
-          [
-            games.any((g) => g.isPlaying)
-                ? 'Plays the first game'
-                : 'One of ${event.table.length} players',
-          ],
-          ['in $named', 'in the event'],
-        );
-      }
-      final seed = entry_.seed == 1 ? 'top' : storyPlace(entry_.seed!);
+      final seed = entry_.seed == 1 ? 'top' : storyPlace(entry_.seed);
       return games.any((g) => g.isPlaying)
           ? PerformanceHeadline(
             ['Plays the first game,'],
@@ -897,11 +885,7 @@ class PerformanceStory {
       }
     }
     if (score == null && _played.isEmpty) return null;
-    final seed = entry_.seed;
-    final seeded =
-        seed == null
-            ? 'with ${performanceGap(entry_.points)}'
-            : 'as the ${storyPlace(seed)} seed';
+    final seeded = 'as the ${storyPlace(entry_.seed)} seed';
     final sharing = [
       for (final other in event.table)
         if (other.key != entry_.key && other.place == entry_.place) other,
@@ -924,7 +908,7 @@ class PerformanceStory {
     if (finished && entry_.place == 1) {
       return PerformanceHeadline(
         ['Won $named', 'Won the event'],
-        [seed == 1 ? 'as the top seed' : seeded],
+        [entry_.seed == 1 ? 'as the top seed' : seeded],
       );
     }
     final gap = _gap;
@@ -981,7 +965,7 @@ class PerformanceStory {
       return PerformanceHeadline(
         ['Finished $pl,'],
         size.abs() >= 2
-            ? ['seeded ${storyPlace(seed!)}']
+            ? ['seeded ${storyPlace(entry_.seed)}']
             : gap > 0
             ? [
               if (event.decidedIn == null)
@@ -995,13 +979,7 @@ class PerformanceStory {
             ],
       );
     }
-    if (seed == null) {
-      return PerformanceHeadline(
-        ['${live ? 'Now' : 'Finished'} $pl'],
-        ['of $of players'],
-      );
-    }
-    if (seed == entry_.place) {
+    if (entry_.seed == entry_.place) {
       return PerformanceHeadline(
         [live ? 'Just where seeded,' : 'Exactly where seeded,'],
         ['$pl of $of'],
@@ -1330,12 +1308,11 @@ class PerformanceStory {
           also: live ? '$them is now $pl.' : '$them finished $pl.',
         );
       }
-      final theirs = rival?.seed;
-      if (theirs != null && table.length > 12 && theirs <= 5) {
-        final seed = theirs == 1 ? 'top' : storyPlace(theirs);
+      if (rival != null && table.length > 12 && rival.seed <= 5) {
+        final seed = rival.seed == 1 ? 'top' : storyPlace(rival.seed);
         add(
           'names',
-          35 - theirs,
+          35 - rival.seed,
           '$beat the $seed seed, rated ${g.opponentRating}',
           short: 'The $seed seed',
           also: '$them was the $seed seed.',

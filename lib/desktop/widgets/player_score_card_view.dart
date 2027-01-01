@@ -1171,8 +1171,8 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
   /// its place "+21" would first be said as "+42".
   ///
   /// [online]: a chess.com event's own ratings, where [onlineKey] is the
-  /// player. The card shows those and what the games did to them; no seed,
-  /// expected points or performance is worked out from them.
+  /// player. Everything on the card is on that scale, as on the narrow card
+  /// and on the phone.
   Widget _buildPerformanceCard({
     required bool pending,
     required PlayerStandingModel player,
@@ -1260,7 +1260,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
       event: event,
       score: score,
       scoreGames: scoreGames,
-      performance: online == null ? metrics.performanceRating : null,
+      performance: metrics.performanceRating,
       ratingDiff: ratingsLoading ? null : metrics.ratingChange,
       rating: rated,
     );
@@ -1295,7 +1295,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
           metrics.gameRatingChanges.every((change) => change == null)
               ? null
               : change(metrics.ratingChange);
-      performance = switch (story.performance) {
+      performance = switch (metrics.performanceRating) {
         null => null,
         final value => (value: '$value', label: 'Performance', color: null),
       };
@@ -1372,7 +1372,10 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
           (
             label: 'Chess.com',
             asset: PngAsset.blitzIcon,
-            value: onlineRun.now,
+            value:
+                onlineRun.now == onlineRun.start
+                    ? '${onlineRun.start}'
+                    : '${onlineRun.start} → ${onlineRun.now}',
             inUse: true,
             change: null,
             performance: null,
@@ -1387,7 +1390,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
           (
             label: _poolName(pool),
             asset: asset,
-            value: ratings?.getRating(pool),
+            value: ratings?.getRating(pool)?.toString(),
             inUse: pools.contains(pool),
             change:
                 lists[pool] == null ? null : change(lists[pool]!.ratingChange),

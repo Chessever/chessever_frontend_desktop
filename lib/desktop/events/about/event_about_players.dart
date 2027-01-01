@@ -202,11 +202,7 @@ class _EventPlayersListState extends State<EventPlayersList> {
     return [
       for (final (i, player) in about.players.indexed)
         if (wanted(player))
-          _Line(
-            player,
-            place: about.online == null ? '${i + 1}' : '',
-            value: _rated(player),
-          ),
+          _Line(player, place: '${i + 1}', value: _rated(player)),
     ];
   }
 
@@ -654,7 +650,7 @@ class EventPlayerStory extends StatelessWidget {
       for (final round in about.games.roundsOf(key))
         if (round.points != null) round,
     ];
-    final performance = about.online == null ? _performance(scored) : null;
+    final performance = _performance(scored);
     final rating = about.ratingOf(player);
     return [
       if (racer?.table case final points?) ...[
@@ -684,7 +680,7 @@ class EventPlayerStory extends StatelessWidget {
             case final won)
           ('$won', '', won == 1 ? 'match won' : 'matches won'),
         if (scored.isNotEmpty) ('${scored.length}', '', 'games'),
-      ] else if (seed > 0 && player.rating > 0 && about.online == null)
+      ] else if (seed > 0 && rating > 0)
         (placeText(seed), '', 'by rating'),
       if (performance != null) ('$performance', '', 'performance'),
       if (rating > 0)
@@ -707,7 +703,7 @@ class EventPlayerStory extends StatelessWidget {
   }
 
   /// As the performance card counts it.
-  static int? _performance(List<EventRound> rounds) =>
+  int? _performance(List<EventRound> rounds) =>
       rounds.isEmpty
           ? null
           : calculateScorecardMetrics(
@@ -717,7 +713,7 @@ class EventPlayerStory extends StatelessWidget {
               for (final round in rounds)
                 ScorecardMetricGame(
                   points: round.points,
-                  opponentRating: round.opponent.rating.toDouble(),
+                  opponentRating: about.ratingIn(round).toDouble(),
                   rated: round.game.hasStarted && !isArmageddonGame(round.game),
                   pool: ratingPoolForGame(round.game),
                 ),

@@ -357,14 +357,12 @@ class PerformancePicture extends StatelessWidget {
 
   List<Widget> _path(BuildContext context) {
     final steps = story.steps;
-    final seed = story.entry!.seed;
-    // The seed takes a row of its own on top.
-    final lead = seed == null ? 0 : 1;
+    final entry = story.entry!;
     final tone = story.tone;
-    final height = math.min(22.0, 292 / (steps.length + lead));
+    final height = math.min(22.0, 292 / (steps.length + 1));
     final size = math.min(12.5, height * .6);
     final lane = performanceLane(
-      [if (seed != null) seed, for (final step in steps) step.place],
+      [entry.seed, for (final step in steps) step.place],
       from: 18,
       to: 94,
       least: 20,
@@ -380,7 +378,7 @@ class PerformancePicture extends StatelessWidget {
               (last ? 14 : 10);
           return (
             x: math.min(lane(step.place), 116 - wide / 2),
-            y: height * (index + lead + .5),
+            y: height * (index + 1.5),
             wide: wide,
             style: style,
             last: last,
@@ -389,13 +387,13 @@ class PerformancePicture extends StatelessWidget {
         }(),
     ];
     final points = [
-      if (seed != null) Offset(lane(seed), height / 2),
+      Offset(lane(entry.seed), height / 2),
       for (final chip in chips) Offset(chip.x, chip.y),
     ];
     return [
       _at(
         top,
-        height * (steps.length + lead),
+        height * (steps.length + 1),
         Stack(
           clipBehavior: Clip.none,
           children: [
@@ -419,19 +417,18 @@ class PerformancePicture extends StatelessWidget {
                 backgroundColor: tone.ink(context),
               ),
             ),
-            if (seed != null)
-              Positioned(
-                left: 124,
-                top: 0,
-                height: height,
-                child: Center(
-                  child: Text(
-                    'Seeded ${storyPlace(seed)} of '
-                    '${story.event!.table.length}',
-                    style: _medium(size, _quiet),
-                  ),
+            Positioned(
+              left: 124,
+              top: 0,
+              height: height,
+              child: Center(
+                child: Text(
+                  'Seeded ${storyPlace(entry.seed)} of '
+                  '${story.event!.table.length}',
+                  style: _medium(size, _quiet),
                 ),
               ),
+            ),
             for (final chip in chips)
               Positioned(
                 left: chip.x - chip.wide / 2,
@@ -465,7 +462,7 @@ class PerformancePicture extends StatelessWidget {
               Positioned(
                 left: 124,
                 right: 0,
-                top: height * (index + lead),
+                top: height * (index + 1),
                 height: height,
                 child:
                     step.game == null
