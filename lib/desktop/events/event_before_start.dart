@@ -126,7 +126,7 @@ EventBeforeStart? resolveEventBeforeStart({
 }
 
 /// Whether a moment has passed; its readers rebuild once when it does.
-final _passedProvider = Provider.autoDispose.family<bool, DateTime>((
+final momentPassedProvider = Provider.autoDispose.family<bool, DateTime>((
   ref,
   moment,
 ) {
@@ -156,7 +156,7 @@ EventBeforeStart? watchEventBeforeStart(
     liveTourIds: liveTourIds,
     firstRound: firstRound,
   );
-  if (event != null) ref.watch(_passedProvider(event.changesAt));
+  if (event != null) ref.watch(momentPassedProvider(event.changesAt));
   return event;
 }
 
@@ -353,21 +353,7 @@ class EventStartStrip extends ConsumerWidget {
         ),
       ],
     );
-    final star = Column(
-      crossAxisAlignment:
-          compact ? CrossAxisAlignment.stretch : CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _StarEventButton(broadcast: broadcast),
-        const SizedBox(height: 6),
-        // A star made here reaches the phone; the browser itself stays quiet.
-        Text(
-          'Round alerts come through the ChessEver phone app.',
-          textAlign: compact ? TextAlign.center : null,
-          style: TextStyle(color: colors.metadata, fontSize: 12),
-        ),
-      ],
-    );
+    final star = EventStarAction(broadcast: broadcast);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -511,6 +497,44 @@ class _Countdown extends ConsumerWidget {
                   semanticsLabel: 'Starts in $text',
                 ),
       ),
+    );
+  }
+}
+
+/// The star of an event still ahead, and what it does.
+class EventStarAction extends StatelessWidget {
+  const EventStarAction({
+    super.key,
+    required this.broadcast,
+    this.atEnd = false,
+  });
+
+  final GroupBroadcast broadcast;
+
+  /// Stands at the right edge of the page.
+  final bool atEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = isCompactWebLayout(context);
+    return Column(
+      crossAxisAlignment:
+          compact
+              ? CrossAxisAlignment.stretch
+              : atEnd
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _StarEventButton(broadcast: broadcast),
+        const SizedBox(height: 6),
+        // A star made here reaches the phone; the browser itself stays quiet.
+        Text(
+          'Round alerts come through the ChessEver phone app.',
+          textAlign: compact ? TextAlign.center : null,
+          style: TextStyle(color: context.chessColors.metadata, fontSize: 12),
+        ),
+      ],
     );
   }
 }

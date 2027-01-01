@@ -5,6 +5,12 @@ import 'package:chessever/desktop/share/share_picture.dart';
 import 'package:chessever/desktop/share/share_poster.dart' show loadSharePhoto;
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/desktop/widgets/plain_desktop_tooltip.dart';
+import 'package:chessever/desktop/performance/performance_card_view.dart';
+import 'package:chessever/desktop/performance/performance_look.dart'
+    show PerformanceEventLine, performanceInitials;
+import 'package:chessever/desktop/performance/performance_share.dart';
+import 'package:chessever/desktop/performance/performance_table.dart';
 import 'package:chessever/desktop/services/player_score_card_results.dart';
 import 'package:chessever/desktop/widgets/official_player_result_row.dart';
 import 'package:chessever/desktop/events/what_to_watch_games.dart'
@@ -18,6 +24,7 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 import 'dart:math' as math;
 
+import 'package:chessground/chessground.dart' as cg;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -30,6 +37,8 @@ import 'package:chessever/desktop/services/player_score_card_board_context.dart'
 import 'package:chessever/desktop/utils/list_keyboard_nav.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
+import 'package:chessever/desktop/auth/desktop_past_event_access.dart'
+    show resolveDesktopGameEventAccess;
 import 'package:chessever/desktop/events/phone_event_header.dart'
     show PhoneEventButton;
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -38,6 +47,8 @@ import 'package:chessever/desktop/shell/phone_web_home.dart'
 
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/desktop/state/active_tournament.dart'
+    show setActiveTournament;
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
 import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
@@ -55,8 +66,12 @@ import 'package:chessever/desktop/widgets/player_name_link.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
-    show buildTournamentBoardTabArgs, openTournamentGameTab;
+    show
+        buildTournamentBoardTabArgs,
+        openTournamentGameTab,
+        tournamentGameAccessContext;
 
+import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/providers/player_backfill_provider.dart';
@@ -64,7 +79,14 @@ import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
+import 'package:chessever/screens/standings/performance/performance_event.dart'
+    show PerformanceEvent, performanceScore;
+import 'package:chessever/screens/standings/performance/performance_event_provider.dart';
+import 'package:chessever/screens/standings/performance/performance_story.dart';
+import 'package:chessever/screens/standings/performance/performance_words.dart'
+    show isArmageddonGame;
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/standings/providers/player_ratings_provider.dart'
     show AllRatingsRequest, AllRatingsResult, allRatingsProvider;
@@ -461,6 +483,12 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     vsync: this,
   );
   int _selectedIndex = -1;
+
+  /// The game the reader put on the wide card's board.
+  String? _boardGameId;
+
+  /// The wide card's photo, asked for once per player.
+  ({int? fideId, Future<String?> url})? _photo;
 
   @override
   void dispose() {
@@ -1012,6 +1040,30 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     }
 
     final compact = isCompactWebLayout(context);
+    // A pair has no places, rating or performance of its own, and a card
+    // without an event has nothing to place its games in: both keep the
+    // summary beside the list, as phones keep it above.
+    if (!compact && hasEventContext && pair == null) {
+      return _buildPerformanceCard(
+        pending: pending,
+        player: player,
+        games: games,
+        results: results,
+        metrics: metrics,
+        ratings: ratings,
+        ratingsLoading:
+            onlineRun == null &&
+            ratingsAsync.isLoading &&
+            !ratingsAsync.hasValue,
+        ratingPools: ratingPools,
+        online: onlineRun == null ? null : online,
+        onlineKey: onlineKey,
+        broadcast: selectedBroadcast,
+        isTwic: profileDataSource == PlayerProfileDataSource.twic,
+        eventTitle: boardContextTitle,
+        railGamesFor: boardRailGamesFor,
+      );
+    }
     final identity = _ScoreCardSummary(
       player: player,
       ratingsAsync: ratingsAsync,
@@ -1034,15 +1086,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         children: [
           _Header(
             player: player,
-            hasTournamentContext:
-                selectedBroadcast != null &&
-                (tabContext?.tourId == null ||
-                    ref
-                            .watch(tourDetailScreenProvider)
-                            .valueOrNull
-                            ?.aboutTourModel
-                            .id ==
-                        tabContext?.tourId),
+            hasTournamentContext: _knowsEventPlayers(selectedBroadcast),
             switcherController: _switcherController,
             onSelectPlayer: _openAnotherPlayer,
             onToggleFavorite: () => _toggleFavorite(player),
@@ -1115,6 +1159,450 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         ],
       ),
     );
+  }
+
+  // ---------------------------------------------------------------------
+  // The wide card: the run through one event, told and drawn by
+  // lib/desktop/performance.
+  // ---------------------------------------------------------------------
+
+  /// [pending]: the side may still turn out to be a consultation pair.
+  /// [ratingsLoading]: the player's K is not read yet. With the usual one in
+  /// its place "+21" would first be said as "+42".
+  ///
+  /// [online]: a chess.com event's own ratings, where [onlineKey] is the
+  /// player. Everything on the card is on that scale, as on the narrow card
+  /// and on the phone.
+  Widget _buildPerformanceCard({
+    required bool pending,
+    required PlayerStandingModel player,
+    required _ResolvedGames games,
+    required List<PlayerScoreCardResult> results,
+    required ScorecardMetricResult metrics,
+    required AllRatingsResult? ratings,
+    required bool ratingsLoading,
+    required List<String> ratingPools,
+    required EventOnlineRatings? online,
+    required String onlineKey,
+    required GroupBroadcast? broadcast,
+    required bool isTwic,
+    required String eventTitle,
+    required List<GamesTourModel> Function(GamesTourModel game) railGamesFor,
+  }) {
+    final pinned = widget.tabContext?.tourId?.trim() ?? '';
+    final tourIds = {
+      for (final game in games.games)
+        if (game.tourId.trim().isNotEmpty) game.tourId.trim(),
+    };
+    // TWIC knows the games of an event, not how it was played.
+    final eventKey =
+        isTwic
+            ? ''
+            : pinned.isNotEmpty
+            ? pinned
+            : (tourIds.toList()..sort()).join(',');
+    final read = ref.watch(performanceEventProvider(eventKey));
+    final event = read.valueOrNull;
+    final waiting =
+        pending ||
+        (event == null &&
+            (read.isLoading || (games.isLoading && results.isEmpty)));
+
+    final onlineRun = online?.runOf(onlineKey);
+    final rated = onlineRun?.start ?? player.score;
+    final rows = <PerformanceGame>[
+      for (final (index, row) in results.indexed)
+        PerformanceGame(
+          index: index,
+          game: row.game ?? _gameOfResult(row, player),
+          isWhite: row.playerIsWhite,
+          label:
+              row.game == null
+                  ? _pointsGlyph(row.points)
+                  : _resultGlyph(row.game!, row.playerIsWhite),
+          unplayed: row.nonPlayed,
+          myRating:
+              online == null
+                  ? row.playerRating ?? player.score
+                  : online.ratingIn(row.game?.gameId ?? '', onlineKey) ?? 0,
+          opponentRating: row.opponent.rating,
+          score: row.points,
+          round: event?.roundNumbers[row.roundId] ?? row.roundNumber,
+          ratingChange:
+              ratingsLoading
+                  ? null
+                  : metrics.rawGameRatingChanges.elementAtOrNull(index) ??
+                      metrics.gameRatingChanges
+                          .elementAtOrNull(index)
+                          ?.toDouble(),
+          pairName: _opponentPair(row)?.shortLabel,
+        ),
+    ];
+    final (:score, :scoreGames) = _eventScore(player, results, event);
+    final story = PerformanceStory(
+      player: player.name,
+      playerTitle: player.title,
+      federation: player.countryCode,
+      fideId: player.fideId,
+      team:
+          player.team ??
+          results
+              .map((row) {
+                final game = row.game;
+                return game == null
+                    ? null
+                    : (row.playerIsWhite ? game.whitePlayer : game.blackPlayer)
+                        .team;
+              })
+              .nonNulls
+              .firstOrNull,
+      games: rows,
+      event: event,
+      score: score,
+      scoreGames: scoreGames,
+      performance: metrics.performanceRating,
+      ratingDiff: ratingsLoading ? null : metrics.ratingChange,
+      rating: rated,
+    );
+
+    // A rating change belongs to one list: games on several have no total, so
+    // each list says its own beside its rating.
+    final pools = ratingPools.toSet();
+    final lists =
+        metrics.byPool.length > 1
+            ? metrics.byPool
+            : const <String, ScorecardPoolMetrics>{};
+    PerformanceHead change(int? read) => (
+      value:
+          ratingsLoading || read == null
+              ? '–'
+              : (read == 0 ? '±0' : performanceSigned(read)),
+      label: 'Rating',
+      color:
+          ratingsLoading || read == null || read == 0
+              ? null
+              : read > 0
+              ? context.chessColors.positive
+              : context.chessColors.danger,
+    );
+    final PerformanceHead? rating;
+    final PerformanceHead? performance;
+    if (lists.isNotEmpty) {
+      rating = (value: '', label: 'Rating', color: null);
+      performance = (value: '', label: 'Performance', color: null);
+    } else {
+      rating =
+          metrics.gameRatingChanges.every((change) => change == null)
+              ? null
+              : change(metrics.ratingChange);
+      performance = switch (metrics.performanceRating) {
+        null => null,
+        final value => (value: '$value', label: 'Performance', color: null),
+      };
+    }
+
+    final title = event?.name ?? eventTitle;
+    PlayerScoreCardResult rowOf(PerformanceGame game) => results[game.index];
+    void open(PerformanceGame game, {bool background = false}) {
+      final own = rowOf(game).game;
+      if (own == null) return;
+      unawaited(
+        _openGameTab(
+          own,
+          eventTitle,
+          background: background,
+          eventGames: railGamesFor(own),
+        ),
+      );
+    }
+
+    return PerformanceCardView(
+      key: ValueKey('performance-card:$eventKey:${widget.player.name}'),
+      header: _Header(
+        player: player,
+        hasTournamentContext: _knowsEventPlayers(broadcast),
+        switcherController: _switcherController,
+        onSelectPlayer: _openAnotherPlayer,
+        onToggleFavorite: () => _toggleFavorite(player),
+        eventTitle: title.isEmpty ? null : title,
+        onOpenEvent:
+            broadcast == null
+                ? null
+                : () => unawaited(
+                  setActiveTournament(
+                    ref,
+                    GroupEventCardModel.fromGroupBroadcast(broadcast, const []),
+                  ),
+                ),
+        onOpenProfile: () => _openProfile(player),
+        onShare:
+            !results.any((row) => row.points != null)
+                ? null
+                : () => _sharePerformance(
+                  story: story,
+                  player: player,
+                  results: results,
+                  eventTitle: title,
+                  linkTitle: eventTitle,
+                  ratingName:
+                      online != null
+                          ? 'Chess.com'
+                          : pools.length == 1
+                          ? _poolName(pools.first)
+                          : null,
+                ),
+      ),
+      story: story,
+      waiting: waiting,
+      loadingGames: games.isLoading,
+      playerName: player.name,
+      face:
+          (size) => FutureBuilder<String?>(
+            future: _photoUrl(player.fideId),
+            builder:
+                (context, photo) => PlayerInitialsAvatar(
+                  photoUrl: photo.data,
+                  initials: performanceInitials(player.name),
+                  size: size,
+                  borderRadius: size / 2,
+                ),
+          ),
+      ratings: [
+        if (onlineRun != null)
+          (
+            label: 'Chess.com',
+            asset: PngAsset.blitzIcon,
+            value:
+                onlineRun.now == onlineRun.start
+                    ? '${onlineRun.start}'
+                    : '${onlineRun.start} → ${onlineRun.now}',
+            inUse: true,
+            change: null,
+            performance: null,
+          ),
+        for (final (pool, asset) in [
+          if (onlineRun == null) ...const [
+            ('standard', PngAsset.classicalIcon),
+            ('rapid', PngAsset.rapidIcon),
+            ('blitz', PngAsset.blitzIcon),
+          ],
+        ])
+          (
+            label: _poolName(pool),
+            asset: asset,
+            value: ratings?.getRating(pool)?.toString(),
+            inUse: pools.contains(pool),
+            change:
+                lists[pool] == null ? null : change(lists[pool]!.ratingChange),
+            performance: lists[pool]?.performanceRating,
+          ),
+      ],
+      rating: rating,
+      ratingFrom: lists.isNotEmpty ? 0 : story.tower.rating ?? rated,
+      performance: performance,
+      onOpenProfile: () => _openProfile(player),
+      onOpen: open,
+      onOpenInBackground: (game) => open(game, background: true),
+      onMenu: (game, position) {
+        final own = rowOf(game).game;
+        if (own == null) return;
+        unawaited(
+          _showRowContextMenu(
+            globalPos: position,
+            game: own,
+            playerIsWhite: game.isWhite,
+            tournamentTitle: eventTitle,
+            eventGames: railGamesFor(own),
+          ),
+        );
+      },
+      onOpenOpponent: (game) {
+        final row = rowOf(game);
+        final own = row.game;
+        if (own != null) return _openOpponentScoreCard(own, game.isWhite);
+        final opponent = row.opponent;
+        if (opponent.name.trim().isEmpty) return;
+        _openAnotherPlayer(
+          synthesizePlayerStandingModel(
+            name: opponent.name,
+            title: opponent.title,
+            countryCode: opponent.federation,
+            rating: opponent.rating,
+            fideId: opponent.fideId,
+          ),
+        );
+      },
+      mayPlay: (game) => _mayPlayMoves(game.game, eventTitle, broadcast?.id),
+      shownGame: (game) => _boardGameId = game.game.gameId,
+      controller: _listController,
+      focus: _listFocus,
+    );
+  }
+
+  static String _poolName(String pool) => scorecardRatingPools[pool] ?? pool;
+
+  static String _pointsGlyph(double? points) => switch (points) {
+    null => '–',
+    .5 => '½',
+    _ => performancePoints(points),
+  };
+
+  /// A published result nobody relayed, as a game without a board: it has no
+  /// ID, so nothing can open it.
+  static GamesTourModel _gameOfResult(
+    PlayerScoreCardResult row,
+    PlayerStandingModel player,
+  ) {
+    final me = PlayerCard(
+      name: player.name,
+      federation: player.countryCode,
+      title: player.title ?? '',
+      rating: player.score,
+      countryCode: player.countryCode,
+      fideId: player.fideId,
+      team: player.team,
+    );
+    final points = row.points;
+    return GamesTourModel(
+      gameId: '',
+      whitePlayer: row.playerIsWhite ? me : row.opponent,
+      blackPlayer: row.playerIsWhite ? row.opponent : me,
+      whiteTimeDisplay: '',
+      blackTimeDisplay: '',
+      whiteClockCentiseconds: 0,
+      blackClockCentiseconds: 0,
+      gameStatus:
+          points == .5
+              ? GameStatus.draw
+              : (points == 1) == row.playerIsWhite
+              ? GameStatus.whiteWins
+              : GameStatus.blackWins,
+      roundId: row.roundId,
+      tourId: row.official?.tourId ?? '',
+    );
+  }
+
+  ConsultationPair? _opponentPair(PlayerScoreCardResult row) {
+    final game = row.game;
+    final tourId = game == null ? null : consultationPairsTourIdFor(game);
+    if (tourId == null) return null;
+    return watchConsultationPairsOrNull(ref, tourId)?.lookup(row.opponent.name);
+  }
+
+  /// The published score, unless more of the player's games are on the card
+  /// already than it counts.
+  static ({double? score, int? scoreGames}) _eventScore(
+    PlayerStandingModel player,
+    List<PlayerScoreCardResult> results,
+    PerformanceEvent? event,
+  ) {
+    final done = [
+      for (final row in results)
+        if (row.points != null) row.points!,
+    ];
+    final (score, games) = performanceScore(player.matchScore);
+    if (score != null && games != null && games >= done.length) {
+      return (score: score, scoreGames: games);
+    }
+    if (done.isEmpty) return (score: null, scoreGames: null);
+    // Opened from a link or a board, the player comes without the table's
+    // score: three points for a win cannot be added up from the results.
+    if (score == null && (event?.hasOwnPoints ?? false)) {
+      final entry = event!.entryOf(player.name, player.fideId);
+      if (entry != null) return (score: entry.points, scoreGames: done.length);
+    }
+    return (
+      score: done.fold<double>(0, (sum, points) => sum + points),
+      scoreGames: done.length,
+    );
+  }
+
+  Future<String?> _photoUrl(int? fideId) {
+    final known = _photo;
+    if (known != null && known.fideId == fideId) return known.url;
+    final url = FidePhotoService.getPhotoUrlOrNull(fideId?.toString());
+    _photo = (fideId: fideId, url: url);
+    return url;
+  }
+
+  /// The final position is open to everybody, as in the event's grid; the
+  /// moves are the game, so a locked one asks for Premium here as well.
+  Future<bool> _mayPlayMoves(
+    GamesTourModel game,
+    String title,
+    String? broadcastId,
+  ) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final access = await resolveDesktopGameEventAccess(
+      container,
+      game: game,
+      access: tournamentGameAccessContext(
+        game,
+        title,
+        accessContext: widget.tabContext?.accessContext,
+        viewSource: playerScoreCardBoardViewSource(
+          tabContext: widget.tabContext,
+          hasSelectedBroadcast: broadcastId != null,
+        ),
+        eventBroadcastId: broadcastId,
+      ),
+      eventBroadcastId: broadcastId,
+    );
+    return requireDesktopAction(container, access, surface: 'score_card_play');
+  }
+
+  void _sharePerformance({
+    required PerformanceStory story,
+    required PlayerStandingModel player,
+    required List<PlayerScoreCardResult> results,
+    required String eventTitle,
+    required String linkTitle,
+    required String? ratingName,
+  }) {
+    final board =
+        ref.read(boardSettingsProviderNew).valueOrNull ??
+        const BoardSettingsNew();
+    unawaited(
+      showPerformanceShareDialog(
+        context,
+        story: story,
+        game:
+            story.games
+                .where((game) => game.game.gameId == _boardGameId)
+                .firstOrNull,
+        share: (
+          eventTitle: eventTitle,
+          initials: performanceInitials(player.name),
+          ratingName: ratingName,
+          url: _scoreCardShareUrl(
+            player: player,
+            results: results,
+            eventTitle: linkTitle,
+          ),
+          board: cg.ChessboardSettings(
+            enableCoordinates: false,
+            animationDuration: Duration.zero,
+            colorScheme: board.colorScheme,
+            pieceAssets: board.pieceAssets,
+          ),
+          photo: () => loadSharePhoto(context, _photoUrl(player.fideId)),
+        ),
+      ),
+    );
+  }
+
+  /// The players of the open event stand in the header's menu, when that is
+  /// the event of this card.
+  bool _knowsEventPlayers(GroupBroadcast? broadcast) {
+    final tourId = widget.tabContext?.tourId;
+    return broadcast != null &&
+        (tourId == null ||
+            ref
+                    .watch(tourDetailScreenProvider)
+                    .valueOrNull
+                    ?.aboutTourModel
+                    .id ==
+                tourId);
   }
 
   /// The consultation pair named [sideName] in any ChessEver tour this card
@@ -1414,6 +1902,8 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
       result.sort((a, b) {
         for (final order in [
           stages[_roundSlug(a)]!.compareTo(stages[_roundSlug(b)]!),
+          // The decider of a round comes after the game it decides.
+          (isArmageddonGame(a) ? 1 : 0) - (isArmageddonGame(b) ? 1 : 0),
           (a.playedAt ?? epoch).compareTo(b.playedAt ?? epoch),
           (a.boardNr ?? 9999).compareTo(b.boardNr ?? 9999),
         ]) {
@@ -1453,6 +1943,34 @@ String playerScoreCardEventTitle({
       '';
 }
 
+/// The public page of this run: the event's address with the player's id.
+String? _scoreCardShareUrl({
+  required PlayerStandingModel player,
+  required List<PlayerScoreCardResult> results,
+  required String eventTitle,
+}) {
+  final fideId = player.fideId ?? 0;
+  if (fideId <= 0) return null;
+  for (final result in results) {
+    final game = result.game;
+    if (game == null ||
+        !isDesktopUrlBackedTourIdentity(
+          tourId: game.tourId,
+          tourSlug: game.tourSlug,
+        )) {
+      continue;
+    }
+    final event = buildDesktopEventShareUrl(
+      id: game.tourId,
+      title: eventTitle,
+      tourId: game.tourId,
+      tourSlug: game.tourSlug,
+    );
+    return '$event/player/$fideId';
+  }
+  return null;
+}
+
 class _ResolvedGames {
   const _ResolvedGames({required this.games, required this.isLoading});
   final List<GamesTourModel> games;
@@ -1481,7 +1999,18 @@ class _Header extends ConsumerWidget {
     required this.onSelectPlayer,
     required this.onToggleFavorite,
     this.consultationPair,
+    this.eventTitle,
+    this.onOpenEvent,
+    this.onOpenProfile,
+    this.onShare,
   });
+
+  /// The wide card says and does these here; the summary of the others has
+  /// them already.
+  final String? eventTitle;
+  final VoidCallback? onOpenEvent;
+  final VoidCallback? onOpenProfile;
+  final VoidCallback? onShare;
 
   final PlayerStandingModel player;
   final bool hasTournamentContext;
@@ -1658,43 +2187,113 @@ class _Header extends ConsumerWidget {
         ),
       );
     }
-    return Container(
-      height: 56,
-      padding: PageGrid.sides(context, top: 8, bottom: 8, phone: 20),
-      decoration: BoxDecoration(color: context.chessColors.background),
-      child: Row(
-        children: [
-          Flexible(child: nameWidget),
-          const SizedBox(width: 4),
-          DesktopTooltip(
-            message: favoriteLabel,
-            child: Semantics(
-              label: favoriteLabel,
-              toggled: isFavorite,
-              child: FButton.icon(
-                style: FButtonStyle.ghost(
-                  (style) => style.copyWith(
-                    iconContentStyle:
-                        (content) =>
-                            content.copyWith(padding: const EdgeInsets.all(8)),
-                  ),
-                ),
-                onPress: onToggleFavorite,
-                child: DesktopIcon(
-                  isFavorite
-                      ? SvgAsset.favouriteRedIcon
-                      : SvgAsset.favouriteIcon2,
-                  color:
-                      !isFavorite && context.chessColors.isLight
-                          ? context.chessColors.secondary
-                          : null,
-                  size: 20,
-                ),
-              ),
+    final favorite = DesktopTooltip(
+      message: favoriteLabel,
+      child: Semantics(
+        label: favoriteLabel,
+        toggled: isFavorite,
+        child: FButton.icon(
+          style: FButtonStyle.ghost(
+            (style) => style.copyWith(
+              iconContentStyle:
+                  (content) =>
+                      content.copyWith(padding: const EdgeInsets.all(8)),
             ),
           ),
-        ],
+          onPress: onToggleFavorite,
+          child: DesktopIcon(
+            isFavorite ? SvgAsset.favouriteRedIcon : SvgAsset.favouriteIcon2,
+            color:
+                !isFavorite && context.chessColors.isLight
+                    ? context.chessColors.secondary
+                    : null,
+            size: 20,
+          ),
+        ),
       ),
+    );
+    final profile = onOpenProfile;
+    if (profile == null) {
+      return Container(
+        height: 56,
+        padding: PageGrid.sides(context, top: 8, bottom: 8, phone: 20),
+        decoration: BoxDecoration(color: context.chessColors.background),
+        child: Row(
+          children: [
+            Flexible(child: nameWidget),
+            const SizedBox(width: 4),
+            favorite,
+          ],
+        ),
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, box) {
+        final small = box.maxWidth < 860;
+        final gutter = PageGrid.gutterFor(box.maxWidth);
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: gutter),
+          child: Row(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  // The name comes first: beside it only the buttons stay.
+                  maxWidth:
+                      small
+                          ? math.max(120, box.maxWidth - 2 * gutter - 236)
+                          : box.maxWidth * .42,
+                ),
+                child: nameWidget,
+              ),
+              const SizedBox(width: 6),
+              favorite,
+              const SizedBox(width: 14),
+              Expanded(child: _eventLink(context)),
+              const SizedBox(width: 14),
+              if (small)
+                DesktopHeaderIconButton(
+                  icon: Icons.person_outline_rounded,
+                  tooltip: 'Player profile',
+                  onPress: profile,
+                )
+              else
+                DesktopHeaderActionButton(
+                  label: 'Player profile',
+                  icon: Icons.person_outline_rounded,
+                  onPress: profile,
+                ),
+              if (onShare case final share?) ...[
+                const SizedBox(width: 10),
+                SharePictureButton(onShare: (_) => share()),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// The event, quietly: a click goes to its page.
+  Widget _eventLink(BuildContext context) {
+    final title = eventTitle;
+    if (title == null) return const SizedBox.shrink();
+    final line = Align(
+      alignment: Alignment.centerLeft,
+      child: PerformanceEventLine(
+        title,
+        orNothing: true,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+          color: context.chessColors.metadata,
+        ),
+      ),
+    );
+    final open = onOpenEvent;
+    if (open == null) return line;
+    return Semantics(
+      link: true,
+      child: ClickCursor(child: GestureDetector(onTap: open, child: line)),
     );
   }
 }
@@ -2035,7 +2634,11 @@ class _ScoreCardSummary extends StatelessWidget {
 
   /// The player's run through this event, as a link or a picture.
   void _share(BuildContext context, Offset position) {
-    final url = _shareUrl();
+    final url = _scoreCardShareUrl(
+      player: player,
+      results: results,
+      eventTitle: eventTitle,
+    );
     showSharePictureMenu(
       context,
       position: position,
@@ -2100,30 +2703,6 @@ class _ScoreCardSummary extends StatelessWidget {
       isWhite: result.playerIsWhite,
       isUnplayed: result.nonPlayed,
     );
-  }
-
-  /// The public page of this run: the event's address with the player's id.
-  String? _shareUrl() {
-    final fideId = player.fideId ?? 0;
-    if (fideId <= 0) return null;
-    for (final result in results) {
-      final game = result.game;
-      if (game == null ||
-          !isDesktopUrlBackedTourIdentity(
-            tourId: game.tourId,
-            tourSlug: game.tourSlug,
-          )) {
-        continue;
-      }
-      final event = buildDesktopEventShareUrl(
-        id: game.tourId,
-        title: eventTitle,
-        tourId: game.tourId,
-        tourSlug: game.tourSlug,
-      );
-      return '$event/player/$fideId';
-    }
-    return null;
   }
 
   _PerformanceData? _computePerformance() {
@@ -2414,43 +2993,13 @@ class _RatingTileState extends State<_RatingTile> {
       ),
     );
     if (!inUse) return tile;
-    return _PlainTooltip(
+    return PlainDesktopTooltip(
       message:
           widget.sharesEvent
               ? 'Some games of this event are rated on the '
                   '${widget.label} list.'
               : 'This event is rated on the ${widget.label} list.',
       child: tile,
-    );
-  }
-}
-
-/// A tooltip that leaves its child's type as it found it.
-///
-/// [DesktopTooltip] puts its child under forui's theme, whose default text
-/// style has another font and line height than the card's. Around one tile
-/// of three, or one word of a row, that would show.
-class _PlainTooltip extends StatelessWidget {
-  const _PlainTooltip({required this.message, required this.child});
-
-  final String message;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final ambient = DefaultTextStyle.of(context);
-    return DesktopTooltip(
-      message: message,
-      child: DefaultTextStyle(
-        style: ambient.style,
-        textAlign: ambient.textAlign,
-        softWrap: ambient.softWrap,
-        overflow: ambient.overflow,
-        maxLines: ambient.maxLines,
-        textWidthBasis: ambient.textWidthBasis,
-        textHeightBehavior: ambient.textHeightBehavior,
-        child: child,
-      ),
     );
   }
 }
@@ -3200,7 +3749,7 @@ class _GameRowState extends State<_GameRow> {
                         ],
                         if (widget.record != TournamentGameRecord.played) ...[
                           const SizedBox(width: 6),
-                          _PlainTooltip(
+                          PlainDesktopTooltip(
                             message: ScoreCardResultLabel.explanation(
                               widget.record == TournamentGameRecord.unplayed,
                             ),

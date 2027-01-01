@@ -581,6 +581,63 @@ void main() {
       expect(match.winner, isNull);
     });
 
+    test('names the winner once the other player cannot catch up', () {
+      KnockoutBracket after(
+        List<String> results, {
+        required int today,
+        int listed = 4,
+        bool lastHasTime = true,
+      }) {
+        final tour = _tour('final', 'Blitz Knockout', day: 1, endDay: 9);
+        return buildKnockoutBracket(
+          selectedTour: tour,
+          siblingTours: [tour],
+          roundsByTourId: {
+            'final': [
+              for (var i = 1; i <= listed; i++)
+                _round(
+                  'g$i',
+                  'final',
+                  'Finals | Game $i',
+                  'game-$i',
+                  day: i,
+                  timed: lastHasTime || i < listed,
+                ),
+            ],
+          },
+          gamesByTourId: {
+            'final': [
+              for (final (i, result) in results.indexed)
+                _game(
+                  'game-$i',
+                  'g${i + 1}',
+                  'final',
+                  i.isEven ? 'Alpha' : 'Beta',
+                  i.isEven ? 'Beta' : 'Alpha',
+                  result,
+                ),
+            ],
+          },
+          now: DateTime.utc(2026, 1, today, 12),
+        );
+      }
+
+      String? winner(KnockoutBracket bracket) =>
+          bracket.stages.single.matches.single.winner?.name;
+
+      expect(winner(after(['1-0', '0-1', '1/2-1/2'], today: 3)), 'Alpha');
+      // The World Blitz final of 2026: over after three games, the fourth was
+      // listed and never got a time.
+      expect(
+        winner(after(['1-0', '0-1', '1/2-1/2'], today: 9, lastHasTime: false)),
+        'Alpha',
+      );
+      expect(winner(after(['1-0', '1/2-1/2'], today: 2)), isNull);
+      expect(winner(after(['1-0', '1-0'], today: 2)), isNull);
+      // Three games listed so far can be three of four.
+      expect(winner(after(['1-0', '0-1'], today: 2, listed: 3)), isNull);
+    });
+
     test('scopes live state to the active round in a single-tour bracket', () {
       final tour = _tour('single-live', 'Single Tour Cup', day: 1);
       final bracket = buildKnockoutBracket(
@@ -1025,6 +1082,7 @@ Round _round(
   String name,
   String slug, {
   required int day,
+  bool timed = true,
 }) => Round(
   id: id,
   slug: slug,
@@ -1032,7 +1090,7 @@ Round _round(
   tourSlug: tourId,
   name: name,
   createdAt: DateTime.utc(2026, 1, day),
-  startsAt: DateTime.utc(2026, 1, day),
+  startsAt: timed ? DateTime.utc(2026, 1, day) : null,
   url: 'https://lichess.org/broadcast/$tourId/$slug/$id',
 );
 

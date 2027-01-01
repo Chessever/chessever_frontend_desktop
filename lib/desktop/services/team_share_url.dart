@@ -11,9 +11,10 @@ final _uuidPattern = RegExp(
 );
 final _lichessShortIdPattern = RegExp(r'^[A-Za-z0-9]{8}$');
 
-/// A genuine URL slug: lowercase words joined by `-` or `_`. Capitals,
+/// A genuine URL slug: lowercase words joined by `-` or `_`, several of them
+/// where a name had other signs between ("norway-chess-2026--open"). Capitals,
 /// spaces or other punctuation mean the value is a written name.
-final _slugPattern = RegExp(r'^[a-z0-9]+(?:[-_][a-z0-9]+)*$');
+final _slugPattern = RegExp(r'^[a-z0-9]+(?:[-_]+[a-z0-9]+)*$');
 
 String? _nonEmpty(String? value) {
   final trimmed = value?.trim();

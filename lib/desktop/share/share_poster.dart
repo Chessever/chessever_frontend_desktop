@@ -739,6 +739,9 @@ class SharePosterPodium extends StatelessWidget {
 ImageProvider shareNetworkImage(String url) => CachedNetworkImageProvider(
   url,
   imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
+  // Without this the image server answers with a PNG many times the size,
+  // which a slow line does not get before the share gives up on the photo.
+  headers: const {'Accept': 'image/webp,image/*;q=0.8'},
 );
 
 /// The photo behind [photoUrl], decoded and ready to paint on a capture's

@@ -206,6 +206,23 @@ void main() {
       );
     },
   );
+  test('an Armageddon keeps its point and is not rated', () {
+    // Norway Chess: a drawn classical game, then the decider of the round.
+    final rows = buildPlayerScoreCardResults(
+      playerName: 'Player',
+      playerFideId: 1,
+      games: [_game('decider', 'round-1-armageddon'), _game('b', 'round-2')],
+    );
+    expect(rows.map((row) => row.points), [1, 1]);
+    expect(
+      calculateScorecardMetrics(
+        playerRating: 1800,
+        kFactor: 20,
+        games: rows.map((row) => row.metricGame),
+      ).gameRatingChanges,
+      [null, 10],
+    );
+  });
   test('ambiguous recorded boards block a synthetic result fallback', () {
     final rows = buildPlayerScoreCardResults(
       playerName: 'Player',

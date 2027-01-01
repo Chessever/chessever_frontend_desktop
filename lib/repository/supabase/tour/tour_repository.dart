@@ -362,6 +362,11 @@ class TourRepository extends BaseRepository {
   }
 }
 
+final _womenSection = RegExp(
+  r'\b(women|girls?|female)\b',
+  caseSensitive: false,
+);
+
 /// Whether [stage] settles the title [section] only leads to: "… | Blitz |
 /// Open Knockout" after "… | Blitz | Open", or "… | Playoffs" after
 /// "… | Group A". The women's knockout says nothing about the open section.
@@ -376,6 +381,10 @@ bool isDecidingStageOf(String stage, String section) {
   );
   String last(String name) => name.split('|').last;
   if (!late.hasMatch(last(stage)) || late.hasMatch(last(section))) return false;
+  // The women's playoffs settle nothing for the open groups beside them.
+  if (_womenSection.hasMatch(stage) != _womenSection.hasMatch(section)) {
+    return false;
+  }
   return stage.toLowerCase().startsWith(section.toLowerCase()) ||
       early.hasMatch(section);
 }

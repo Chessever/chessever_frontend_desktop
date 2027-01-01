@@ -16,6 +16,17 @@ void main() {
     );
   });
 
+  test('a slug with a double dash is a real address', () {
+    // Most events with sections have one: without it they had no "Copy link".
+    expect(
+      isDesktopUrlBackedTourIdentity(
+        tourId: 'kDQUxYbE',
+        tourSlug: 'norway-chess-2026--open',
+      ),
+      isTrue,
+    );
+  });
+
   test('returns null for archive and display-only identities', () {
     expect(
       buildDesktopTeamEventShareUrl(

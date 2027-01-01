@@ -1,5 +1,7 @@
 import 'package:chessever/desktop/events/what_to_watch_games.dart'
     show watchPlayerKey;
+import 'package:chessever/screens/standings/performance/performance_words.dart'
+    show isArmageddonGame;
 import 'package:chessever/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/services/official_round_results.dart';
@@ -118,10 +120,13 @@ class PlayerScoreCardResult {
     );
   }
 
+  /// An Armageddon decides a match or a round; no list rates it.
+  bool get isRated => !nonPlayed && !(game != null && isArmageddonGame(game!));
+
   ScorecardMetricGame get metricGame => ScorecardMetricGame(
     points: points,
     opponentRating: opponent.rating.toDouble(),
-    rated: !nonPlayed,
+    rated: isRated,
   );
 }
 
@@ -229,7 +234,7 @@ List<ScorecardMetricGame> scoreCardMetricGames(
         return ScorecardMetricGame(
           points: row.points,
           opponentRating: row.opponent.rating.toDouble(),
-          rated: !row.nonPlayed,
+          rated: row.isRated,
           pool: pools[index],
           playerRating: rating,
           kFactor: kFactorFor(pools[index], rating),
