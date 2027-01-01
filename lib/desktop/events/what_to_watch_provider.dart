@@ -8,7 +8,7 @@ import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
 import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart'
-    show gameRepositoryProvider;
+    show GameRepository, gameRepositoryProvider;
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
@@ -100,10 +100,14 @@ Future<Map<int, int>> readBestFideRatings(Iterable<int> fideIds) async => {
             ].max,
 };
 
-/// The FIDE ids of everybody in a chess.com event; nobody of another event,
-/// whose flames need no other ratings.
+/// The FIDE ids of everybody in a chess.com event without its own ratings;
+/// nobody of another event, whose flames need no other ratings.
 Set<int> chessComPlayers(Iterable<WatchGame> games) => {
-  if (isChessComEvent(games))
+  if (isChessComEvent(games) &&
+      games.every(
+        (game) =>
+            game.white.onlineRating == null && game.black.onlineRating == null,
+      ))
     for (final game in games)
       for (final side in [game.white, game.black])
         if (side.fideId > 0) side.fideId,
@@ -119,42 +123,109 @@ final eventOnlineRatingsProvider = Provider.autoDispose
           : onlineRatingsOf(games.map(watchGameOf).nonNulls.toList());
     });
 
-/// Every game of a chess.com event with its players and result, read once for
-/// what shows a few of its games.
-final _eventResultsReadProvider = FutureProvider.autoDispose
-    .family<List<WatchGame>, String>((ref, tourId) async {
+/// The games of a chess.com event with their players and results, for what
+/// shows a few of them.
+class _EventResults {
+  _EventResults(this._repository, this._tourId, this._keep);
+
+  final GameRepository _repository;
+  final String _tourId;
+
+  /// Holds on to what was read for some time after the last question.
+  final void Function() _keep;
+
+  static const _fresh = Duration(minutes: 5);
+
+  List<WatchGame> _games = const [];
+  DateTime? _readAt;
+  Future<void> _before = Future.value();
+
+  /// The games with those of [roundId]; none of an event without chess.com
+  /// ratings. One question at a time: the next one may have its answer.
+  Future<List<WatchGame>> withRound(String roundId) {
+    final answer = _before.then((_) => _withRound(roundId));
+    _before = answer.then((_) {}, onError: (_) {});
+    return answer;
+  }
+
+  Future<List<WatchGame>> _withRound(String roundId) async {
+    _keep();
+    final readAt = _readAt;
+    if (readAt == null) {
+      if (!await _repository.hasOnlineRatings(_tourId)) return const [];
+    } else if (DateTime.now().difference(readAt) < _fresh &&
+        _games.any((game) => game.roundId == roundId)) {
+      return _games;
+    }
+    // A round that is over stays as it was read. The last one may be half
+    // here: its other games come later.
+    final open = {
+      for (final game in _games)
+        if (game.whitePoints == null) game.roundId,
+      if (_games.isNotEmpty) _games.last.roundId,
+    };
+    final settled = {
+      for (final game in _games)
+        if (!open.contains(game.roundId)) game.roundId,
+    };
+    final read = await _repository.getEventResults([
+      _tourId,
+    ], settledRoundIds: settled);
+    _readAt = DateTime.now();
+    return _games = [
+      for (final game in _games)
+        if (settled.contains(game.roundId)) game,
+      ...(read[_tourId] ?? const <Games>[]).map(watchGameOf).nonNulls,
+    ]..sort((a, b) => a.id.compareTo(b.id));
+  }
+}
+
+final _eventResultsProvider = Provider.autoDispose
+    .family<_EventResults, String>((ref, tourId) {
       final kept = ref.keepAlive();
-      final over = Timer(const Duration(minutes: 5), kept.close);
-      ref.onDispose(over.cancel);
-      try {
-        final events = await ref.read(gameRepositoryProvider).getEventResults([
-          tourId,
-        ]);
-        return (events[tourId] ?? const <Games>[])
-            .map(watchGameOf)
-            .nonNulls
-            .toList(growable: false);
-      } catch (_) {
-        kept.close();
-        rethrow;
-      }
+      Timer? over;
+      ref.onDispose(() => over?.cancel());
+      return _EventResults(ref.read(gameRepositoryProvider), tourId, () {
+        over?.cancel();
+        over = Timer(const Duration(minutes: 30), kept.close);
+      });
     });
+
+/// The games of an event whose page or list is open, waited for while they
+/// load: a second read would ask for the same ones. Null without a page, or
+/// when its games could not be read.
+Future<List<Games>?> _gamesOfOpenPage(Ref ref, String tourId) async {
+  final container = ref.container;
+  // A board and the list beside it begin in one frame, the board first.
+  await null;
+  final page = gamesTourProvider(tourId);
+  if (!container.exists(page)) return null;
+  try {
+    return await container.read(page.notifier).waitForCompleteCatalog();
+  } catch (_) {
+    return null;
+  }
+}
 
 /// The chess.com ratings of a chess.com event for the games of one round shown
 /// away from the event's page: on Home, among the Countrymen, on a board opened
 /// from there. A game has the rating a player came into it with, so the event
-/// is read again only for a round that began after the last read.
+/// is asked again only for a round that began after the last read, and then for
+/// the rounds that were not over.
 final eventRoundRatingsProvider = FutureProvider.autoDispose
     .family<EventOnlineRatings?, ({String tourId, String roundId})>((
       ref,
       key,
     ) async {
-      final read = _eventResultsReadProvider(key.tourId);
-      final games = await ref.read(read.future);
+      final container = ref.container;
+      final page = await _gamesOfOpenPage(ref, key.tourId);
+      if (page != null && page.any((game) => game.roundId == key.roundId)) {
+        return onlineRatingsOf(page.map(watchGameOf).nonNulls.toList());
+      }
       return onlineRatingsOf(
-        games.any((game) => game.roundId == key.roundId)
-            ? games
-            : await ref.refresh(read.future),
+        await container
+            .read(_eventResultsProvider(key.tourId))
+            .withRound(key.roundId),
       );
     });
 
@@ -572,14 +643,13 @@ final openGameFormsProvider = FutureProvider.autoDispose
 /// opened from that event for some minutes.
 Future<List<Games>> _gamesOfEvent(Ref ref, OpenGameKey key) async {
   bool hasGame(List<Games> games) => games.any((game) => game.id == key.gameId);
-  if (ref.exists(gamesTourProvider(key.tourId))) {
-    final page = ref.read(completeGamesTourProvider(key.tourId)).valueOrNull;
-    if (page != null && hasGame(page)) return page;
-  }
+  final container = ref.container;
+  final page = await _gamesOfOpenPage(ref, key.tourId);
+  if (page != null && hasGame(page)) return page;
   final read = _eventGamesReadProvider(key.tourId);
-  final games = await ref.read(read.future);
+  final games = await container.read(read.future);
   // Read before this round was paired.
-  return hasGame(games) ? games : ref.refresh(read.future);
+  return hasGame(games) ? games : container.refresh(read.future);
 }
 
 /// The best ratings of these FIDE ids (in order, with commas between them),
