@@ -162,9 +162,15 @@ class _LineState extends State<_Line> {
         textAlign: align,
         maxLines: 1,
         style: TextStyle(
-          fontSize: 14,
+          fontSize: 15,
           fontWeight: FontWeight.w700,
-          color: own >= other ? ink : quiet,
+          // The accent goes to whoever is ahead, as in the bar above.
+          color:
+              own > other && !row.on
+                  ? colors.accent
+                  : own >= other
+                  ? ink
+                  : quiet,
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),

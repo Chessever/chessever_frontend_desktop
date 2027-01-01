@@ -29,17 +29,20 @@ import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 
 final _monthYear = DateFormat('MMM yyyy');
 
-/// From this width the photos stand beside the score instead of over it.
-const double _kSideBySideFrom = 760;
+/// From this width the score stands between the photos instead of under them.
+const double _kBetweenFrom = 760;
 
-/// The card beside wide photos: as tall as the usual score, so that it does
-/// not grow when the score arrives.
+/// The card with the score between the photos: as tall as the usual score, so
+/// that it does not grow when the score arrives.
 const double _kWideHeight = 380;
+
+/// The ink on the accent.
+const _kOnAccent = Color(0xFF06181E);
 
 /// The matchup, as on the phone (its versus_matchup.dart): a headline that
 /// says who is ahead, and one card with both players on the colour of their
-/// shirts, the score bar, and the split by format and colour, whose lines are
-/// the filter that people use most.
+/// shirts, each on their own side of the score bar, and the split by format
+/// and colour, whose lines are the filter that people use most.
 class VersusMatchup extends ConsumerStatefulWidget {
   const VersusMatchup({
     super.key,
@@ -246,13 +249,10 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
 
     return LayoutBuilder(
       builder: (context, box) {
-        final wide = box.maxWidth >= _kSideBySideFrom;
+        final wide = box.maxWidth >= _kBetweenFrom;
         final under =
-            names == null
-                ? [if (wide) _hint()]
-                : _score(a!, b!, grounds.$1, grounds.$2, names);
-        final photosWide = math.min(500.0, box.maxWidth * .42);
-        Widget sides(double height) => _sides(grounds, names, height);
+            names == null ? [if (wide) _hint()] : _score(a!, b!, names, wide);
+        final photo = math.min(400.0, box.maxWidth * .25);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -321,11 +321,12 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
               ),
               child:
                   wide
-                      // The photos are as tall as what stands beside them.
+                      // Each player next to their own number. The photos are
+                      // as tall as what stands between them.
                       ? Stack(
                         children: [
                           Padding(
-                            padding: EdgeInsets.only(left: photosWide),
+                            padding: EdgeInsets.symmetric(horizontal: photo),
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(
                                 minHeight: _kWideHeight,
@@ -344,21 +345,31 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
                               ),
                             ),
                           ),
-                          Positioned(
-                            left: 0,
-                            top: 0,
-                            bottom: 0,
-                            width: photosWide,
-                            child: LayoutBuilder(
-                              builder: (context, box) => sides(box.maxHeight),
+                          for (final slot in [0, 1])
+                            Positioned(
+                              left: slot == 0 ? 0 : null,
+                              right: slot == 0 ? null : 0,
+                              top: 0,
+                              bottom: 0,
+                              width: photo,
+                              child: LayoutBuilder(
+                                builder:
+                                    (context, box) => _half(
+                                      slot,
+                                      grounds,
+                                      names,
+                                      box.maxHeight,
+                                    ),
+                              ),
                             ),
-                          ),
                         ],
                       )
                       : Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          sides(
+                          _sides(
+                            grounds,
+                            names,
                             math.min(
                               box.maxWidth / 2 * 1.18,
                               math.max(
@@ -379,41 +390,54 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
 
   Widget _hint() => Padding(
     padding: const EdgeInsets.all(32),
-    child: Text(
-      'See who is ahead, by time control and color, with every game they '
-      'played.',
-      textAlign: TextAlign.center,
-      style: TextStyle(
-        fontSize: 14,
-        height: 1.45,
-        color: context.chessColors.secondary,
-      ),
+    child: Column(
+      children: [
+        const _Seam(),
+        const SizedBox(height: 16),
+        Text(
+          'See who is ahead, by time control and color, with every game they '
+          'played.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 14,
+            height: 1.45,
+            color: context.chessColors.secondary,
+          ),
+        ),
+      ],
     ),
   );
+
+  Widget _half(
+    int slot,
+    (Color, Color) grounds,
+    (String, String)? names,
+    double height,
+  ) {
+    final side = slot == 0 ? widget.a : widget.b;
+    return _Half(
+      key: ValueKey(slot == 0 ? 'versus_slot_a' : 'versus_slot_b'),
+      side: side,
+      name:
+          side == null
+              ? ''
+              : names == null
+              ? versusName(side)
+              : slot == 0
+              ? names.$1
+              : names.$2,
+      ground: slot == 0 ? grounds.$1 : grounds.$2,
+      height: height,
+      left: slot == 0,
+      onTap: () => widget.onPick(slot),
+    );
+  }
 
   Widget _sides(
     (Color, Color) grounds,
     (String, String)? names,
     double height,
   ) {
-    Widget half(int slot, VersusSide? side, Color ground) => Expanded(
-      child: _Half(
-        key: ValueKey(slot == 0 ? 'versus_slot_a' : 'versus_slot_b'),
-        side: side,
-        name:
-            side == null
-                ? ''
-                : names == null
-                ? versusName(side)
-                : slot == 0
-                ? names.$1
-                : names.$2,
-        ground: ground,
-        height: height,
-        left: slot == 0,
-        onTap: () => widget.onPick(slot),
-      ),
-    );
     return SizedBox(
       height: height,
       child: Stack(
@@ -422,12 +446,12 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              half(0, widget.a, grounds.$1),
+              Expanded(child: _half(0, grounds, names, height)),
               SizedBox(
                 width: 2,
                 child: ColoredBox(color: context.chessColors.panel),
               ),
-              half(1, widget.b, grounds.$2),
+              Expanded(child: _half(1, grounds, names, height)),
             ],
           ),
           if (names == null) const Center(child: IgnorePointer(child: _Seam())),
@@ -439,9 +463,8 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
   List<Widget> _score(
     VersusSide a,
     VersusSide b,
-    Color left,
-    Color right,
     (String, String) names,
+    bool wide,
   ) {
     if (widget.locked) {
       return [
@@ -460,8 +483,7 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
                   tally: const VersusTally(aWins: 20, draws: 20, bWins: 20),
                   top: 'They have played many times',
                   foot: '',
-                  left: left,
-                  right: right,
+                  wide: wide,
                 ),
               ),
             ),
@@ -500,7 +522,7 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
     }
     if (widget.loading) {
       return [
-        const _Bar.waiting(),
+        _Bar.waiting(wide: wide),
         // The place of the usual five lines and the choices under them, so
         // the games below hold still.
         Padding(
@@ -546,8 +568,8 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
             tally: const VersusTally(),
             top: '0 of their $every games',
             foot: '',
-            left: left,
-            right: right,
+            wide: wide,
+            names: wide ? names : null,
           ),
           if (under.isEmpty) const SizedBox(height: 6) else ...under,
         ];
@@ -593,7 +615,8 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
                   total.games,
                   format: _format,
                   online: _online,
-                  some: _aWhite != null,
+                  // Between the names there is room for few words.
+                  some: wide || _aWhite != null,
                 )
                 : waiting
                 ? 'Their first '
@@ -610,8 +633,8 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
                 : 'Last time '
                     '${last.points == .5 ? 'a draw' : '${last.points == 1 ? names.$1 : names.$2} won'}, '
                     '${_monthYear.format(last.day)}',
-        left: left,
-        right: right,
+        wide: wide,
+        names: wide ? names : null,
       ),
       if (under.isEmpty) const SizedBox(height: 6) else ...under,
     ];
@@ -793,27 +816,26 @@ class _VersusMatchupState extends ConsumerState<VersusMatchup> {
   }
 }
 
-/// How often two players met and who won: each side's ground is their share
-/// of all the points, with a thin gap between them. With [expected], what the
-/// ratings give the left side; with neither, only the line over it.
+/// The score as one bar: the games each side won, with the draws between
+/// them. The side that is ahead has the accent, here and in the lines under
+/// it, whatever the players wear; two who are level have it neither.
 class _Bar extends StatelessWidget {
   const _Bar({
     required this.tally,
     required this.top,
     required this.foot,
-    required this.left,
-    required this.right,
+    required this.wide,
+    this.names,
     this.expected,
   }) : waiting = false;
 
   /// The bar's place while the score is on its way.
-  const _Bar.waiting()
+  const _Bar.waiting({required this.wide})
     : waiting = true,
       tally = const VersusTally(),
       top = '',
       foot = '',
-      left = const Color(0x00000000),
-      right = const Color(0x00000000),
+      names = null,
       expected = null;
 
   final bool waiting;
@@ -821,48 +843,22 @@ class _Bar extends StatelessWidget {
   final double? expected;
   final String top;
   final String foot;
-  final Color left;
-  final Color right;
+
+  /// Between the photos, where the words stand in the middle.
+  final bool wide;
+
+  /// Who each number belongs to, where the photos do not end right above it.
+  final (String, String)? names;
+
+  static const _word = TextStyle(fontSize: 13, fontWeight: FontWeight.w500);
 
   @override
   Widget build(BuildContext context) {
     final colors = context.chessColors;
     final odds = expected;
     final none = tally.games == 0 && odds == null;
-    final share = odds ?? tally.aPoints / math.max(1, tally.games);
-    final percent = (share * 100).round();
-    final shown = share.clamp(.24, .76);
-    final still = MediaQuery.disableAnimationsOf(context);
-    final duration = still ? Duration.zero : const Duration(milliseconds: 600);
-    const curve = Cubic(.3, .7, .2, 1);
-    Widget number(int wins, int points) {
-      final count = Text(
-        odds == null ? '$wins' : '$points%',
-        style: const TextStyle(
-          fontSize: 25,
-          height: 1.1,
-          fontWeight: FontWeight.w700,
-          color: Colors.white,
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
-      );
-      if (odds != null) return count;
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
-        children: [
-          count,
-          const SizedBox(width: 6),
-          Text(
-            wins == 1 ? 'win' : 'wins',
-            style: const TextStyle(fontSize: 13, color: Color(0xBFFFFFFF)),
-          ),
-        ],
-      );
-    }
-
-    final small = TextStyle(fontSize: 13, color: colors.secondary);
+    final percent = ((odds ?? 0) * 100).round();
+    final align = wide ? TextAlign.center : TextAlign.left;
     return Semantics(
       container: true,
       label:
@@ -879,20 +875,11 @@ class _Bar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 5),
-            child: Text(
-              top,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: colors.foreground,
-              ),
-            ),
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 7),
+            child: _over(context),
           ),
           SizedBox(
-            height: 40,
+            height: 46,
             child:
                 waiting
                     ? Center(
@@ -906,109 +893,227 @@ class _Bar extends StatelessWidget {
                     )
                     : none
                     ? ColoredBox(color: colors.hover.withValues(alpha: .5))
-                    : Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        // Painted and not laid out while it moves.
-                        RepaintBoundary(
-                          child: TweenAnimationBuilder<double>(
-                            tween: Tween(end: shown),
-                            duration: duration,
-                            curve: curve,
-                            builder:
-                                (context, at, _) => CustomPaint(
-                                  painter: _BarPainter(
-                                    share: at,
-                                    left: lifted(left),
-                                    right: lifted(right),
-                                    gap: colors.panel,
-                                  ),
-                                ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: Row(
-                            children: [
-                              number(tally.aWins, percent),
-                              // Between the numbers, near the gap, never over
-                              // either number.
-                              Expanded(
-                                child:
-                                    tally.draws == 0
-                                        ? const SizedBox.shrink()
-                                        : Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                          ),
-                                          child: AnimatedAlign(
-                                            duration: duration,
-                                            curve: curve,
-                                            alignment: Alignment(
-                                              ((share - .5) * 3).clamp(-1, 1),
-                                              0,
-                                            ),
-                                            child: FittedBox(
-                                              fit: BoxFit.scaleDown,
-                                              child: _Draws(tally.draws),
-                                            ),
-                                          ),
-                                        ),
-                              ),
-                              number(tally.bWins, 100 - percent),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                    : _parts(context),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 7),
+            padding: const EdgeInsets.fromLTRB(14, 7, 14, 7),
             child: Text(
               foot,
-              style: small,
+              style: TextStyle(fontSize: 13, color: colors.secondary),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              textAlign: align,
             ),
           ),
         ],
       ),
     );
   }
-}
 
-/// Each side's ground up to its share, and the gap between them.
-class _BarPainter extends CustomPainter {
-  const _BarPainter({
-    required this.share,
-    required this.left,
-    required this.right,
-    required this.gap,
-  });
-
-  final double share;
-  final Color left;
-  final Color right;
-  final Color gap;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final at = size.width * share;
-    canvas
-      ..drawRect(Offset.zero & size, Paint()..color = right)
-      ..drawRect(Rect.fromLTWH(0, 0, at, size.height), Paint()..color = left)
-      ..drawRect(
-        Rect.fromLTWH(at - 1, 0, 2, size.height),
-        Paint()..color = gap,
+  /// The line over the bar: what it counts, between the two names where they
+  /// stand there.
+  Widget _over(BuildContext context) {
+    final ink = context.chessColors.foreground;
+    final about = TextStyle(
+      fontSize: 14,
+      letterSpacing: 0,
+      fontWeight: FontWeight.w500,
+      color: ink,
+    );
+    final names = this.names;
+    if (names == null) {
+      return Text(
+        top,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: wide ? TextAlign.center : TextAlign.left,
+        style: about,
       );
+    }
+    Widget name(String name, Alignment align) => Expanded(
+      child: Align(
+        alignment: align,
+        child: _Snug(
+          name,
+          least: .5,
+          style: about.copyWith(fontSize: 18, fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+    return LayoutBuilder(
+      builder:
+          (context, box) => Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            spacing: 10,
+            children: [
+              name(names.$1, Alignment.bottomLeft),
+              ConstrainedBox(
+                // Long names come first where there is little room.
+                constraints: BoxConstraints(
+                  maxWidth: box.maxWidth * (box.maxWidth < 460 ? .34 : .5),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 1),
+                  child: _Snug(top, least: .7, style: about),
+                ),
+              ),
+              name(names.$2, Alignment.bottomRight),
+            ],
+          ),
+    );
   }
 
-  @override
-  bool shouldRepaint(_BarPainter old) =>
-      old.share != share ||
-      old.left != left ||
-      old.right != right ||
-      old.gap != gap;
+  Widget _parts(BuildContext context) {
+    final colors = context.chessColors;
+    final odds = expected;
+    final percent = ((odds ?? 0) * 100).round();
+    final (a, b) =
+        odds == null ? (tally.aWins, tally.bWins) : (percent, 100 - percent);
+    final ahead = a.compareTo(b);
+    final behind =
+        colors.isLight ? const Color(0xFFD3D3DA) : const Color(0xFF45464D);
+
+    TextSpan side(int count, bool leads) => TextSpan(
+      text: odds == null ? '$count' : '$count%',
+      style: TextStyle(
+        fontSize: 25,
+        height: 1.1,
+        fontWeight: FontWeight.w700,
+        color: leads ? _kOnAccent : colors.foreground,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+      children: [
+        if (odds == null)
+          TextSpan(
+            text: count == 1 ? ' win' : ' wins',
+            style: _word.copyWith(color: leads ? _kOnAccent : colors.secondary),
+          ),
+      ],
+    );
+    final left = side(a, ahead > 0);
+    final right = side(b, ahead < 0);
+    final draws =
+        odds != null || tally.draws == 0
+            ? null
+            : TextSpan(
+              text: '${tally.draws} ${tally.draws == 1 ? 'draw' : 'draws'}',
+              style: _word.copyWith(color: colors.foreground),
+            );
+
+    final base = DefaultTextStyle.of(context).style;
+    final scaler = MediaQuery.textScalerOf(context);
+    double room(TextSpan words) {
+      final painter = TextPainter(
+        text: TextSpan(style: base, children: [words]),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width.ceilToDouble() + 2;
+    }
+
+    Widget part(TextSpan words, Color ground, Alignment align, double edge) =>
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          color: ground,
+          padding: EdgeInsets.symmetric(horizontal: edge),
+          alignment: align,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text.rich(words, maxLines: 1),
+          ),
+        );
+
+    const gap = 2.0;
+    final least = [
+      room(left) + 28,
+      draws == null ? gap : room(draws) + 12 + 2 * gap,
+      room(right) + 28,
+    ];
+    return LayoutBuilder(
+      builder: (context, box) {
+        final shares = _shares(
+          [a, odds == null ? tally.draws : 0, b],
+          least,
+          box.maxWidth,
+        );
+        return RepaintBoundary(
+          child: TweenAnimationBuilder<Offset>(
+            tween: Tween(end: Offset(shares.first, shares.last)),
+            duration:
+                MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 600),
+            curve: const Cubic(.3, .7, .2, 1),
+            builder:
+                (context, at, _) => Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: box.maxWidth * at.dx,
+                      child: part(
+                        left,
+                        ahead > 0 ? kPrimaryColor : behind,
+                        Alignment.centerLeft,
+                        14,
+                      ),
+                    ),
+                    Expanded(
+                      child:
+                          draws == null
+                              ? const SizedBox.shrink()
+                              : Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: gap,
+                                ),
+                                child: part(
+                                  draws,
+                                  colors.hover,
+                                  Alignment.center,
+                                  6,
+                                ),
+                              ),
+                    ),
+                    SizedBox(
+                      width: box.maxWidth * at.dy,
+                      child: part(
+                        right,
+                        ahead < 0 ? kPrimaryColor : behind,
+                        Alignment.centerRight,
+                        14,
+                      ),
+                    ),
+                  ],
+                ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Each part's share of [width] by its games, and never less than the
+  /// [least] its words need.
+  static List<double> _shares(
+    List<int> games,
+    List<double> least,
+    double width,
+  ) {
+    final needed = least.reduce((a, b) => a + b);
+    if (needed >= width) return [for (final part in least) part / needed];
+    final all = math.max(1, games.reduce((a, b) => a + b));
+    final parts = [
+      for (final (i, count) in games.indexed)
+        math.max(least[i], width * count / all),
+    ];
+    final sum = parts.reduce((a, b) => a + b);
+    final take = (sum - width) / (sum - needed);
+    return [
+      for (final (i, part) in parts.indexed)
+        (part - (part - least[i]) * take) / width,
+    ];
+  }
 }
 
 /// "vs" on the seam, until both sides are picked.
@@ -1027,29 +1132,6 @@ class _Seam extends StatelessWidget {
     child: Text(
       'vs',
       style: TextStyle(fontSize: 14, color: context.chessColors.secondary),
-    ),
-  );
-}
-
-class _Draws extends StatelessWidget {
-  const _Draws(this.draws);
-
-  final int draws;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-    decoration: BoxDecoration(
-      color: const Color(0xFF0C0C0E),
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Text(
-      '$draws ${draws == 1 ? 'draw' : 'draws'}',
-      style: const TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-        color: Colors.white,
-      ),
     ),
   );
 }
@@ -1230,7 +1312,7 @@ class _HalfState extends ConsumerState<_Half> {
           const CircleAvatar(
             radius: 22,
             backgroundColor: kPrimaryColor,
-            child: Icon(Icons.add_rounded, size: 28, color: Color(0xFF06181E)),
+            child: Icon(Icons.add_rounded, size: 28, color: _kOnAccent),
           ),
           const SizedBox(height: 10),
           Text(
