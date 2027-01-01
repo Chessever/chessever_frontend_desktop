@@ -212,11 +212,3 @@ Color groundFor(String key) =>
   );
   return (step(a, 1.35, 10), step(b, .62, 0));
 }
-
-/// The same ground a step lighter, for the score bar under it.
-Color lifted(Color c) => Color.fromARGB(
-  255,
-  (c.r * 255 * 1.25 + 12).round().clamp(0, 255),
-  (c.g * 255 * 1.25 + 12).round().clamp(0, 255),
-  (c.b * 255 * 1.25 + 12).round().clamp(0, 255),
-);
