@@ -583,7 +583,7 @@ disabled. `WebUrlSync` owns workspace browser history.
 | Event and event sections | `/events/<slug>[/about|games|players|results|schedule|news]` with `edition`, `tour`, and Games coverage `round`, `tab`, `combined` query parameters |
 | Legacy broadcast details | `/broadcast/<slug>/<id>[/round/<roundId>]` resolves to Events when the website catalog recognizes it |
 | Game and move cursor | `/games/<id>[?ply=<half-move>&flip=1]` |
-| Public position search | `/games/search?fen=<FEN>[&referral=<code>]` opens a board and paged exact matches. The bare URL and collection filters still route to Smart Games. |
+| Public position search | `/games/search?fen=<FEN>[&referral=<code>]` opens a board and paged exact matches. With a partner's `referral` the picked game opens free, like a direct game link; without one a Premium game asks for Premium. The bare URL and collection filters still route to Smart Games. |
 | Standalone position or variation | `/analysis?fen=<FEN>[&flip=1]` |
 | Player profile sections | `/player/<slug>/<identity>[/overview|about|games|events|news]` |
 | Historical player About | `/player/<slug>/<historical-identity>` |

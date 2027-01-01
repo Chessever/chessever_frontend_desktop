@@ -128,6 +128,9 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
         ProviderScope.containerOf(context, listen: false),
         // Back followed by tapping the same row is a deliberate revisit.
         browserNavigation: true,
+        // A partner's link names a position, not one game. The game picked
+        // here opens like a direct link to it, as on the old website.
+        directEntry: url.queryParameters.containsKey('af_sub1'),
       ),
     );
   }

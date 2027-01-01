@@ -85,7 +85,9 @@ final _gameId = RegExp(r'^[A-Za-z0-9:._-]{1,128}$');
 bool isPositionSearchGameId(String id) =>
     id != 'search' && _gameId.hasMatch(id);
 
-/// Game links use the shared position seek and the usual game access rules.
+/// Game links use the shared position seek. A partner's code in the search
+/// address (`af_sub1` here) opens the game like a direct link to it; without
+/// one the usual game access rules apply.
 Uri positionSearchDestination(String path, String fen, {String? referral}) {
   const prefix = '/games/';
   if (path != '/analysis' &&
