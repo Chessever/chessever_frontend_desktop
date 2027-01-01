@@ -14360,6 +14360,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
         }
         Widget preview(TextStyle style) => PlayerHoverPreview(
           triggerLabel: _playerHeaderLabel(name),
+          inEvent: viewSource == ChessboardView.tour,
           player: PlayerHoverPreviewIdentity(
             name: name,
             federation: federation,

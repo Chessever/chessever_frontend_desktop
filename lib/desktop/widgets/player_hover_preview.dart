@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/events/what_to_watch_provider.dart'
+    show openEventRating;
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/state/player_hover_rounds.dart';
@@ -83,6 +85,7 @@ class PlayerHoverPreview extends ConsumerStatefulWidget {
     this.rounds = const [],
     this.officialResults,
     this.eventTourIds = const [],
+    this.inEvent = false,
     required this.onOpenGameInNewTab,
     this.onOpenPlayerInNewTab,
     this.onOpenScoreCard,
@@ -106,6 +109,9 @@ class PlayerHoverPreview extends ConsumerStatefulWidget {
 
   /// Explicit event scope for players with no games, never inferred from names.
   final List<String> eventTourIds;
+
+  /// Opened from the event: a chess.com event shows its chess.com ratings.
+  final bool inEvent;
 
   /// Event report activation stays separate from public-profile navigation.
   final VoidCallback? onOpenScoreCard;
@@ -368,6 +374,7 @@ class _PlayerHoverPreviewState extends ConsumerState<PlayerHoverPreview>
                         ? null
                         : () => _hideBeforeAction(widget.onOpenScoreCard!),
                 games: filteredGames,
+                inEvent: widget.inEvent,
                 opponentPairs: opponentPairs,
                 rounds: widget.rounds,
                 officialResults: missing,
@@ -589,10 +596,12 @@ class _PlayerPreviewCard extends StatelessWidget {
     required this.onOpenOpponent,
     required this.onOpenGame,
     this.opponentPairs = const <String, ConsultationPairs>{},
+    this.inEvent = false,
   });
 
   final PlayerHoverPreviewIdentity player;
   final List<TournamentGameSummary> games;
+  final bool inEvent;
 
   /// Consultation pairs by ChessEver tour id, for the opponent rows.
   final Map<String, ConsultationPairs> opponentPairs;
@@ -758,6 +767,7 @@ class _PlayerPreviewCard extends StatelessWidget {
                         roundLabel: roundLabels[game.roundId],
                         roundName: roundNames[game.roundId],
                         opponent: opponent,
+                        inEvent: inEvent,
                         playerIsWhite: side,
                         onOpenOpponent: () => onOpenOpponent(opponent),
                         onOpenGame: () => onOpenGame(game),
@@ -979,7 +989,7 @@ class _PlayerPreviewHeader extends StatelessWidget {
   }
 }
 
-class _PreviewGameRow extends StatelessWidget {
+class _PreviewGameRow extends ConsumerWidget {
   const _PreviewGameRow({
     required this.game,
     this.roundLabel,
@@ -989,9 +999,11 @@ class _PreviewGameRow extends StatelessWidget {
     required this.onOpenOpponent,
     required this.onOpenGame,
     this.opponentPair,
+    this.inEvent = false,
   });
 
   final TournamentGameSummary game;
+  final bool inEvent;
   final PlayerHoverPreviewIdentity opponent;
 
   /// The opponent side is a consultation pair: its members, each with their
@@ -1005,8 +1017,20 @@ class _PreviewGameRow extends StatelessWidget {
   final VoidCallback onOpenGame;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final result = _resultFor(game.status, playerIsWhite);
+    // Shown only: the opponent opened from here keeps the FIDE rating.
+    final opponentRating =
+        inEvent
+            ? openEventRating(
+              ref,
+              tourId: game.tourId,
+              gameId: game.id,
+              fideId: opponent.fideId,
+              name: opponent.name,
+              fide: opponent.rating,
+            )
+            : opponent.rating;
     final fullName =
         roundName ??
         (game.roundName.isNotEmpty ? game.roundName : game.roundLabel);
@@ -1152,11 +1176,11 @@ class _PreviewGameRow extends StatelessWidget {
                 ),
               ),
             ],
-            if (opponent.rating > 0) ...[
+            if (opponentRating > 0) ...[
               const SizedBox(width: 6),
               Text(
                 key: ValueKey<String>('opponent-rating-${game.id}'),
-                '${opponent.rating}',
+                '$opponentRating',
                 style: TextStyle(
                   color: context.chessColors.secondary,
                   fontSize: 11,

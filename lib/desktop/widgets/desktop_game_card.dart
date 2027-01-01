@@ -874,6 +874,7 @@ int _ratingFor(
 }) => EventPlayerMarks.ratingOf(
   context,
   gameId: data.id,
+  tourId: data.tourId,
   fideId: isWhite ? data.whiteFideId : data.blackFideId,
   name: isWhite ? data.whiteName : data.blackName,
   fide: isWhite ? data.whiteRating : data.blackRating,
