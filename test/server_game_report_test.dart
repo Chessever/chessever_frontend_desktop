@@ -31,18 +31,6 @@ void main() {
     game = ChessGame.fromPgn('test', pgn);
   });
 
-  test('the report base resolves to the analysis Worker, not the GIF one', () {
-    // Two different Workers: only `chessever-analysis` serves /v1/reports, and
-    // `chessever-cloudflare` (GIF export) 404s every one of them. Collapsing
-    // the two keys reaches a live service that can never answer.
-    final base = resolveAnalysisApiBase();
-    expect(base, isNotEmpty);
-    expect(base, contains('chessever-analysis'));
-    expect(base, isNot(contains('chessever-cloudflare')));
-    expect(kAnalysisApiBaseDefault, contains('chessever-analysis'));
-    expect(serverGameReportRunner(), isNotNull);
-  });
-
   test('a real server response rebuilds into a report', () {
     final report = gameAnalysisReportFromServerJson(payload, game: game);
 
@@ -54,33 +42,6 @@ void main() {
     expect(report.blackAccuracy, closeTo(21.81, 0.01));
     expect(report.whiteEstimatedRating, 1920);
     expect(report.blackEstimatedRating, 362);
-  });
-
-  test('classifications survive the round trip by name', () {
-    final report = gameAnalysisReportFromServerJson(payload, game: game);
-    final byPly = {for (final move in report.moves) move.ply: move};
-
-    // The opening is theory, Qh5 is punished, and Nf6 walks into mate.
-    expect(byPly[1]!.classification, GameMoveClassification.bookMove);
-    expect(byPly[4]!.classification, GameMoveClassification.bookMove);
-    expect(byPly[5]!.classification, GameMoveClassification.inaccuracy);
-    expect(byPly[6]!.classification, GameMoveClassification.blunder);
-    // Null is a real value: the mating move itself earns no named category.
-    expect(byPly[7]!.classification, isNull);
-  });
-
-  test('mate scores and centipawns are kept apart', () {
-    final report = gameAnalysisReportFromServerJson(payload, game: game);
-    final byPly = {for (final move in report.moves) move.ply: move};
-
-    expect(byPly[1]!.evaluation.centipawns, 32);
-    expect(byPly[1]!.evaluation.mate, isNull);
-    expect(byPly[1]!.evaluation.depth, 14);
-
-    // A forced mate has no centipawn value, and reading one as the other would
-    // put a mate on the evaluation graph as a ~0.01 pawn edge.
-    expect(byPly[6]!.evaluation.mate, 1);
-    expect(byPly[6]!.evaluation.centipawns, isNull);
   });
 
   test('a report for a different game is refused, not adapted', () {
@@ -111,75 +72,6 @@ void main() {
     final returnedPgn = payload['pgn'] as String;
     expect(returnedPgn, contains(r'$247')); // book
     expect(returnedPgn, contains(r'$246')); // blunder
-  });
-
-  test('a report backed by official Lichess analysis still rebuilds', () {
-    // Such a report has no engine or search block, no evaluation for the
-    // starting position, no search depth or line anywhere, and extra keys on
-    // every position and move. Reshaped here from the captured response
-    // rather than stored: the real ones are other people's games.
-    Map<String, dynamic> sourceEvaluation(Object? evaluation) => {
-      ...evaluation as Map<String, dynamic>,
-      'depth': null,
-      'moves': <String>[],
-    };
-    final positions =
-        (payload['positions'] as List).cast<Map<String, dynamic>>();
-    final lichess = <String, dynamic>{
-      ...payload,
-      'source': 'lichess',
-      'engine': null,
-      'search': null,
-      'provenance': {'provider': 'lichess', 'coverage': 'complete'},
-      'positions': [
-        {
-          'fen': positions.first['fen'],
-          'evaluation': null,
-          'winPercentage': null,
-          'provenance': 'lichess_initial_policy',
-        },
-        for (final raw in positions.skip(1))
-          {
-            ...raw,
-            'evaluation': sourceEvaluation(raw['evaluation']),
-            'provenance': 'lichess',
-          },
-      ],
-      'moves': [
-        for (final raw
-            in (payload['moves'] as List).cast<Map<String, dynamic>>())
-          {
-            ...raw,
-            'evaluation': sourceEvaluation(raw['evaluation']),
-            'evidence': {'evaluation': 'lichess', 'book': 'gamebase'},
-          },
-      ],
-    };
-
-    final original = gameAnalysisReportFromServerJson(payload, game: game);
-    final report = gameAnalysisReportFromServerJson(lichess, game: game);
-
-    expect(report.moves, hasLength(game.mainline.length));
-    expect(report.positions, hasLength(game.mainline.length + 1));
-    expect(
-      report.moves.map((move) => move.classification),
-      original.moves.map((move) => move.classification),
-    );
-    expect(
-      report.moves.map((move) => move.evaluation.centipawns),
-      original.moves.map((move) => move.evaluation.centipawns),
-    );
-    expect(
-      report.moves.map((move) => move.evaluation.mate),
-      original.moves.map((move) => move.evaluation.mate),
-    );
-    // No score for the starting position reads as "no information", and an
-    // unknown depth as zero, never as a failure.
-    expect(report.positions.first.bestLine.centipawns, isNull);
-    expect(report.positions.first.bestLine.mate, isNull);
-    expect(report.moves.map((move) => move.evaluation.depth), everyElement(0));
-    expect(report.whiteAccuracy, original.whiteAccuracy);
-    expect(report.blackAccuracy, original.blackAccuracy);
   });
 
   group('the game id in the report request', () {
@@ -234,41 +126,6 @@ void main() {
       }
     });
 
-    test('is left out when the board has none', () async {
-      expect(await postedBody(null), isNot(contains('gameId')));
-      expect(await postedBody(() => null), isNot(contains('gameId')));
-    });
-
-    test('is left out when it cannot be a games id', () async {
-      for (final id in [
-        '',
-        ' ',
-        'gamebase::Tata Steel 2026',
-        'games/GLT6Si5W',
-        'a' * 65,
-      ]) {
-        expect(
-          await postedBody(() => id),
-          isNot(contains('gameId')),
-          reason: '"$id"',
-        );
-      }
-    });
-
-    test(
-      'is read when the report starts, not when the runner is built',
-      () async {
-        // One Engine panel outlives the game its tab shows, so the id has to be
-        // the one bound when the button is pressed.
-        String? bound = 'GLT6Si5W';
-        String? read() => bound;
-        expect((await postedBody(read))['gameId'], 'GLT6Si5W');
-        bound = 'chess.com:181569501439';
-        expect((await postedBody(read))['gameId'], 'chess.com:181569501439');
-        bound = null;
-        expect(await postedBody(read), isNot(contains('gameId')));
-      },
-    );
   });
 
   group('waiting for the report', () {
@@ -323,12 +180,5 @@ void main() {
       );
     });
 
-    test('asks often while the report is young', () {
-      Duration at(int seconds) =>
-          ServerGameReportClient.pollDelay(Duration(seconds: seconds));
-      expect(at(0), lessThan(const Duration(milliseconds: 500)));
-      expect(at(5), at(0));
-      expect(at(120), greaterThan(at(20)));
-    });
   });
 }

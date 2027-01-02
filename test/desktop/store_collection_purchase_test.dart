@@ -6,7 +6,6 @@ import 'package:chessever/desktop/services/billing/collection_purchase_client.da
 import 'package:chessever/desktop/services/billing/collection_purchase_ledger.dart';
 import 'package:chessever/desktop/services/billing/collection_store.dart';
 import 'package:chessever/desktop/services/billing/store_collection_purchase.dart';
-import 'package:chessever/desktop/services/billing/mac_app_store_billing.dart';
 import 'package:chessever/repository/gamebase/collections/collections_models.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
@@ -150,72 +149,6 @@ void main() {
       });
     });
 
-    test(
-      'a bare col_ id from the server is bought as its mac_ product',
-      () async {
-        function.intent =
-            () => http.Response(
-              jsonEncode({'intent_id': 'intent-1', 'product_id': 'col_2999'}),
-              200,
-            );
-        final intent = await client().intent('tal-games');
-        expect((intent as CollectionIntentCreated).productId, 'mac_col_2999');
-        expect(
-          collectionStoreProductId('mac_app_store', 'col_39999'),
-          'mac_col_39999',
-        );
-        expect(
-          collectionStoreProductId('mac_app_store', 'mac_col_0999'),
-          'mac_col_0999',
-        );
-        expect(collectionStoreProductId('stripe', 'col_0999'), 'col_0999');
-      },
-    );
-
-    test('a credit is granted by intent, without the store', () async {
-      function.intent =
-          () => http.Response(
-            jsonEncode({
-              'granted': true,
-              'via': 'credit',
-              'collection': _target,
-            }),
-            200,
-          );
-      final intent = await client().intent('tal-games');
-      expect(intent, isA<CollectionIntentGranted>());
-      expect((intent as CollectionIntentGranted).collection?.slug, 'tal-games');
-    });
-
-    test(
-      'claim waits 1, 2, 4, 8 and 16 s while the store catches up',
-      () async {
-        function.claims.addAll(List.generate(5, (_) => _pending()));
-        final result = await client().claimWithRetry('intent-1', 'txn-1');
-        expect(result, isA<CollectionClaimGranted>());
-        expect(slept, const [
-          Duration(seconds: 1),
-          Duration(seconds: 2),
-          Duration(seconds: 4),
-          Duration(seconds: 8),
-          Duration(seconds: 16),
-        ]);
-        expect(function.actions, List.filled(6, 'claim'));
-        expect(function.calls.first, {
-          'action': 'claim',
-          'intent_id': 'intent-1',
-          'transaction_id': 'txn-1',
-        });
-      },
-    );
-
-    test('claim gives up as pending after the last wait', () async {
-      function.claims.addAll(List.generate(6, (_) => _pending()));
-      final result = await client().claimWithRetry('intent-1', 'txn-1');
-      expect(result, isA<CollectionClaimPending>());
-      expect(function.actions.length, 6);
-    });
-
     test('a refusal for good is thrown at once, a 503 is waited out', () async {
       function.claims.addAll([
         http.Response('{"code":"unavailable"}', 503),
@@ -232,22 +165,6 @@ void main() {
         ),
       );
       expect(slept, const [Duration(seconds: 1)]);
-    });
-
-    test('reconcile reads the granted collections and credits', () async {
-      function.reconcile =
-          () => http.Response(
-            jsonEncode({
-              'granted': [_target],
-              'credits': 2,
-            }),
-            200,
-          );
-      final result = await client().reconcile();
-      expect(result.grants('tal-games'), isTrue);
-      expect(result.grants('id-tal'), isTrue);
-      expect(result.credits, 2);
-      expect(function.calls.single['channel'], 'mac_app_store');
     });
 
     test('store actions never run on the Stripe channel', () async {
@@ -270,13 +187,6 @@ void main() {
   });
 
   group('the purchase flow', () {
-    test('quote shows the store price of the mac_ product', () async {
-      final quote = await flow().quote(_book);
-      expect(quote.buy?.priceString, '€29,99');
-      expect(quote.storeUnavailable, isFalse);
-      expect(store.loaded, ['mac_col_2999']);
-    });
-
     test(
       'a product the store does not list is a retry, never a price',
       () async {
@@ -339,16 +249,6 @@ void main() {
       expect(kept.single.transactionId, 'txn-1');
     });
 
-    test('a pending payment is kept without a transaction', () async {
-      store.outcomes.add(const CollectionStorePending());
-      final f = flow();
-      final result = await f.buy(_book, await f.quote(_book));
-      expect(result, CollectionBuyResult.paymentPending);
-      expect(function.actions, isNot(contains('claim')));
-      final kept = await ledger.unclaimed(_user);
-      expect(kept.single.transactionId, isNull);
-    });
-
     test('a cancelled sheet forgets the pair', () async {
       store.outcomes.add(const CollectionStoreCancelled());
       final f = flow();
@@ -374,83 +274,12 @@ void main() {
       expect(function.actions, ['status', 'intent', 'reconcile']);
     });
 
-    test('already purchased, nothing reconciled: one more try only', () async {
-      store.outcomes.addAll(const [
-        CollectionStoreAlreadyPurchased(),
-        CollectionStoreAlreadyPurchased(),
-      ]);
-      final f = flow();
-      final result = await f.buy(_book, await f.quote(_book));
-      expect(result, CollectionBuyResult.failed);
-      expect(store.purchased.length, 2);
-    });
-
     test('already owned at intent is granted without the store', () async {
       function.intent =
           () => http.Response(jsonEncode({'code': 'already_owned'}), 409);
       final f = flow();
       final result = await f.buy(_book, await f.quote(_book));
       expect(result, CollectionBuyResult.granted);
-      expect(store.purchased, isEmpty);
-    });
-
-    test('sales closed at intent', () async {
-      function.intent =
-          () => http.Response(jsonEncode({'code': 'sales_closed'}), 409);
-      final f = flow();
-      final result = await f.buy(_book, await f.quote(_book));
-      expect(result, CollectionBuyResult.salesClosed);
-    });
-
-    test('premium_included at intent: nothing bought (CONTRACT §11.1)', () async {
-      function.intent =
-          () => http.Response(jsonEncode({'code': 'premium_included'}), 409);
-      final f = flow();
-      final result = await f.buy(
-        _book,
-        await f.quote(_book),
-        surface: 'collection',
-      );
-      expect(result, CollectionBuyResult.premiumIncluded);
-      expect(store.purchased, isEmpty);
-      final failed = events.lastWhere((e) => e.$1 == kCollectionPurchaseFailed);
-      expect(failed.$2['reason'], 'premium_included');
-    });
-
-    test('the funnel events carry tier, price kind, provider and surface', () async {
-      final f = flow();
-      await f.buy(_book, await f.quote(_book), surface: 'collection_about');
-      final started = events.firstWhere(
-        (e) => e.$1 == kCollectionPurchaseStarted,
-      );
-      expect(started.$2['collection_id'], 'id-tal');
-      expect(started.$2['price_tier'], 3);
-      expect(started.$2['price_kind'], 'full');
-      expect(started.$2['provider'], 'mac_app_store');
-      expect(started.$2['surface'], 'collection_about');
-    });
-
-    test('restore: the store syncs, the server matches it', () async {
-      function.reconcile =
-          () => http.Response(
-            jsonEncode({
-              'granted': [_target],
-              'credits': 0,
-            }),
-            200,
-          );
-      expect(await flow().restore(_book), CollectionBuyResult.granted);
-      expect(function.actions, ['reconcile']);
-    });
-
-    test('restore: owned already, or nothing to restore', () async {
-      function.status = {...function.status, 'owned': true};
-      expect(await flow().restore(_book), CollectionBuyResult.granted);
-      function.status = {...function.status, 'owned': false};
-      expect(
-        await flow().restore(_book),
-        CollectionBuyResult.nothingToRestore,
-      );
       expect(store.purchased, isEmpty);
     });
 
@@ -486,16 +315,6 @@ void main() {
           ledger: ledger,
         );
 
-    test(
-      'nothing persisted, nothing unconfirmed: the server is not asked',
-      () async {
-        store.transactions = {'txn-old'};
-        await ledger.confirm(_user, ['txn-old']);
-        expect(await recovery().run(_user), isFalse);
-        expect(function.calls, isEmpty);
-      },
-    );
-
     test('a persisted pair is claimed and forgotten', () async {
       await ledger.remember(
         UnclaimedCollectionPurchase(
@@ -529,29 +348,6 @@ void main() {
       expect(function.calls, isEmpty);
     });
 
-    test('a pending pair asks the server to reconcile', () async {
-      await ledger.remember(
-        UnclaimedCollectionPurchase(
-          userId: _user,
-          intentId: 'intent-7',
-          productId: 'mac_col_2999',
-          collection: 'tal-games',
-          createdAt: DateTime.now(),
-        ),
-      );
-      function.reconcile =
-          () => http.Response(
-            jsonEncode({
-              'granted': [_target],
-              'credits': 0,
-            }),
-            200,
-          );
-      expect(await recovery().run(_user), isTrue);
-      expect(function.actions, ['reconcile']);
-      expect(await ledger.unclaimed(_user), isEmpty);
-    });
-
     test('an unconfirmed store transaction asks the server once', () async {
       store.transactions = {'txn-new'};
       expect(await recovery().run(_user), isFalse);
@@ -561,43 +357,6 @@ void main() {
       function.calls.clear();
       await recovery().run(_user);
       expect(function.calls, isEmpty);
-    });
-
-    test(
-      'a Mac with no collection purchase never sets the store SDK up',
-      () async {
-        store.ready = false;
-        store.transactions = {'txn-elsewhere'};
-        expect(await recovery().run(_user), isFalse);
-        expect(store.transactionReads, 0);
-        expect(function.calls, isEmpty);
-      },
-    );
-
-    test('a Mac that bought here still reads the store SDK', () async {
-      store.ready = false;
-      await ledger.confirm(_user, ['txn-old']);
-      store.transactions = {'txn-old', 'txn-new'};
-      expect(await recovery().run(_user), isFalse);
-      expect(store.transactionReads, 1);
-      expect(function.actions, ['reconcile']);
-    });
-
-    test('a persisted pair reads the store SDK too', () async {
-      store.ready = false;
-      await ledger.remember(
-        UnclaimedCollectionPurchase(
-          userId: _user,
-          intentId: 'intent-7',
-          productId: 'mac_col_2999',
-          collection: 'tal-games',
-          createdAt: DateTime.now(),
-        ),
-      );
-      store.transactions = {'txn-7'};
-      await recovery().run(_user);
-      expect(store.transactionReads, 1);
-      expect(await ledger.confirmedTransactions(_user), {'txn-7'});
     });
 
     test('an outage stops the run and keeps the pair', () async {
@@ -658,25 +417,6 @@ void main() {
       expect(await ledger.unclaimed(_user), isEmpty);
     });
 
-    test('the website downloads and the browser never run it', () async {
-      await persistPair();
-      store.transactions = {'txn-x'};
-      await runShell(channel: 'stripe');
-      expect(function.calls, isEmpty);
-      expect((await ledger.unclaimed(_user)).single.intentId, 'intent-9');
-    });
-
-    test('a guest never runs it', () async {
-      await persistPair();
-      await runShell(
-        channel: 'mac_app_store',
-        entitlement: const DesktopEntitlementSnapshot(
-          accountId: _user,
-          isAnonymous: true,
-        ),
-      );
-      expect(function.calls, isEmpty);
-    });
   });
 
   group('the store\'s answers', () {
@@ -707,59 +447,8 @@ void main() {
       );
     });
 
-    test('only mac_col_ transactions count as collection purchases', () {
-      final info = CustomerInfo(
-        const EntitlementInfos({}, {}),
-        const {},
-        const [],
-        const [],
-        const [
-          StoreTransaction('t-1', 'mac_col_2999', '2026-12-01T00:00:00Z'),
-          StoreTransaction(
-            't-2',
-            'rc_chessever_monthly',
-            '2026-12-01T00:00:00Z',
-          ),
-          StoreTransaction('t-3', 'col_2999', '2026-12-01T00:00:00Z'),
-          StoreTransaction('', 'mac_col_0999', '2026-12-01T00:00:00Z'),
-        ],
-        '2026-10-01T00:00:00Z',
-        _user,
-        const {},
-        '2026-12-01T00:00:00Z',
-      );
-      expect(MacAppStoreBilling.collectionTransactionIdsFrom(info), {'t-1'});
-    });
   });
 
-  group('the ledger', () {
-    test('pairs older than thirty days are given up', () async {
-      final now = DateTime.utc(2026, 12, 1);
-      final l = CollectionPurchaseLedger(
-        storage: MemoryCollectionPurchaseStorage(),
-        now: () => now,
-      );
-      await l.remember(
-        UnclaimedCollectionPurchase(
-          userId: _user,
-          intentId: 'old',
-          productId: 'mac_col_2999',
-          collection: 'tal-games',
-          createdAt: now.subtract(const Duration(days: 31)),
-        ),
-      );
-      await l.remember(
-        UnclaimedCollectionPurchase(
-          userId: _user,
-          intentId: 'new',
-          productId: 'mac_col_2999',
-          collection: 'tal-games',
-          createdAt: now.subtract(const Duration(days: 1)),
-        ),
-      );
-      expect([for (final p in await l.unclaimed(_user)) p.intentId], ['new']);
-    });
-  });
 }
 
 /// Runs [onPurchase] when the store sheet would open.

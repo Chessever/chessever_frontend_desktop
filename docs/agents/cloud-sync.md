@@ -91,8 +91,7 @@ phone's My Space, in the phone's two stores.
   `smartEvent`, `target_id` the criteria key, `params.request` the favourites
   metadata without `events` and `notificationsEnabled`. Write it exactly as
   the phone's `smartEventSpaceDraft` does
-  (`lib/desktop/state/smart_event_space_pins.dart`;
-  `test/desktop/smart_event_space_pins_test.dart` holds a phone row). Never
+  (`lib/desktop/state/smart_event_space_pins.dart`). Never
   read or write other kinds. A new pin takes the top `sort_index` across all
   kinds. An edit keeps every other `params` key.
 - Starred is the favourites row `smart_event:v2:<criteria>` in

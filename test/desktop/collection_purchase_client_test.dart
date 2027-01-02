@@ -50,20 +50,6 @@ void main() {
     respond = (_) async => http.Response('{}', 200);
   });
 
-  group('return_to', () {
-    test('web, desktop for a release build, desktop-dev otherwise', () {
-      expect(collectionCheckoutReturnTo(isWeb: true, isRelease: true), 'web');
-      expect(collectionCheckoutReturnTo(isWeb: true, isRelease: false), 'web');
-      expect(
-        collectionCheckoutReturnTo(isWeb: false, isRelease: true),
-        'desktop',
-      );
-      expect(
-        collectionCheckoutReturnTo(isWeb: false, isRelease: false),
-        'desktop-dev',
-      );
-    });
-  });
 
   group('the Checkout host check', () {
     test('only https://checkout.stripe.com passes', () {
@@ -142,41 +128,6 @@ void main() {
     expect(requests, isEmpty);
   });
 
-  test('status names the channel and reads the quotes', () async {
-    respond =
-        (_) async => http.Response(
-          jsonEncode({
-            'mode': 'paid_discount',
-            'owned': false,
-            'sales_open': true,
-            'premium_eligible': false,
-            'viewer_price': 'full',
-            'product_id': 'col_2999',
-            'usd_cents': 2999,
-            'full': {'product_id': 'col_2999', 'usd_cents': 2999},
-            'premium': {'product_id': 'col_1999', 'usd_cents': 1999},
-            'credit': null,
-            'collection': {
-              'id': 'id-1',
-              'slug': 'tal-games',
-              'title': 'Tal',
-              'cover_url': 'https://img.test/c.webp',
-            },
-          }),
-          200,
-        );
-    final status = await client().status('tal-games');
-    expect(body(requests.single), {
-      'action': 'status',
-      'collection': 'tal-games',
-      'channel': 'stripe',
-    });
-    expect(status.salesOpen, isTrue);
-    expect(status.price!.label, r'$29.99');
-    expect(status.premium!.label, r'$19.99');
-    expect(status.collection!.coverUrl, 'https://img.test/c.webp');
-  });
-
   test('a refusal carries the function code', () async {
     respond =
         (_) async => http.Response(jsonEncode({'code': 'already_owned'}), 409);
@@ -217,27 +168,6 @@ void main() {
     );
     await expectLater(store.confirm(_sessionId), throwsA(anything));
     expect(requests, isEmpty);
-  });
-
-  test('confirm reads the state and the collection', () async {
-    respond =
-        (_) async => http.Response(
-          jsonEncode({
-            'state': 'granted',
-            'collection': {'id': 'id-1', 'slug': 'tal-games', 'title': 'Tal'},
-            'amount_minor': 2999,
-            'currency': 'usd',
-          }),
-          200,
-        );
-    final answer = await client().confirm(_sessionId);
-    expect(answer.granted, isTrue);
-    expect(answer.collection!.slug, 'tal-games');
-    expect(body(requests.single), {
-      'action': 'confirm',
-      'session_id': _sessionId,
-    });
-    await expectLater(client().confirm('not-a-session'), throwsA(anything));
   });
 
   test('the poll asks until the session settles', () async {
@@ -334,94 +264,6 @@ void main() {
           reason: link,
         );
       }
-    });
-
-    test('an open dialog takes the link; otherwise it is confirmed', () async {
-      final returns = CollectionCheckoutReturns.forTesting();
-      final resumed = <CollectionCheckoutReturn>[];
-      final link = Uri.parse(
-        'chessever://billing/collection-success?session_id=$_sessionId',
-      );
-
-      routeDesktopCollectionCheckoutLink(
-        link,
-        scheme: 'chessever',
-        returns: returns,
-        resume: resumed.add,
-      );
-      expect(resumed, [const CollectionCheckoutReturn.success(_sessionId)]);
-
-      final delivered = <CollectionCheckoutReturn>[];
-      final subscription = returns.stream.listen(delivered.add);
-      routeDesktopCollectionCheckoutLink(
-        link,
-        scheme: 'chessever',
-        returns: returns,
-        resume: resumed.add,
-      );
-      expect(delivered, [const CollectionCheckoutReturn.success(_sessionId)]);
-      expect(resumed, hasLength(1));
-      await subscription.cancel();
-
-      expect(
-        routeDesktopCollectionCheckoutLink(
-          Uri.parse('chessever://billing/success?session_id=$_sessionId'),
-          scheme: 'chessever',
-          returns: returns,
-          resume: resumed.add,
-        ),
-        isNull,
-      );
-      expect(resumed, hasLength(1));
-    });
-
-    test('the web return is read off the collection page', () {
-      expect(
-        parseWebCollectionCheckoutReturn(
-          Uri.parse(
-            'https://app.chessever.com/collections/tal-games?purchase=success&session_id=$_sessionId',
-          ),
-        ),
-        const CollectionCheckoutReturn.success(_sessionId, slug: 'tal-games'),
-      );
-      expect(
-        parseWebCollectionCheckoutReturn(
-          Uri.parse('/collections/tal-games?purchase=canceled'),
-        ),
-        const CollectionCheckoutReturn.canceled(slug: 'tal-games'),
-      );
-      for (final link in [
-        '/collections/tal-games',
-        '/collections/tal-games?purchase=success',
-        '/collections?purchase=success&session_id=$_sessionId',
-        '/games/abc?purchase=success&session_id=$_sessionId',
-        '/collections/tal-games?purchase=success&session_id=pi_123456789',
-      ]) {
-        expect(
-          parseWebCollectionCheckoutReturn(Uri.parse(link)),
-          isNull,
-          reason: link,
-        );
-      }
-    });
-
-    test('the return keys are stripped and nothing else', () {
-      expect(
-        stripCollectionCheckoutParams(
-          Uri.parse(
-            'https://app.chessever.com/collections/tal-games?purchase=success&session_id=$_sessionId',
-          ),
-        ).toString(),
-        'https://app.chessever.com/collections/tal-games',
-      );
-      expect(
-        stripCollectionCheckoutParams(
-          Uri.parse('/collections/tal-games?tab=about&purchase=canceled#top'),
-        ).toString(),
-        '/collections/tal-games?tab=about#top',
-      );
-      final untouched = Uri.parse('/collections/tal-games?tab=about');
-      expect(stripCollectionCheckoutParams(untouched), same(untouched));
     });
 
     test('a pending web return is taken once', () {

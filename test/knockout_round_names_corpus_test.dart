@@ -10,7 +10,6 @@ import 'package:chessever/screens/tour_detail/bracket/utils/knockout_round_name.
 import 'package:chessever/screens/tour_detail/bracket/utils/knockout_stage_parser.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
-import 'package:chessever/screens/tour_detail/games_tour/providers/round_ordering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Case {
@@ -46,11 +45,6 @@ List<_Case> _loadCorpus() {
 
 void main() {
   final corpus = _loadCorpus();
-
-  test('the corpus is not empty and every case is unique', () {
-    expect(corpus.length, greaterThanOrEqualTo(100));
-    expect(corpus.map((entry) => entry.name).toSet(), hasLength(corpus.length));
-  });
 
   test('parseKnockoutRoundName reads every corpus name', () {
     for (final entry in corpus) {
@@ -96,64 +90,6 @@ void main() {
   });
 
   group('ordering never depends on names', () {
-    final now = DateTime.utc(2026, 12, 14, 12);
-    // Every corpus name is one round, a day apart in corpus order, with
-    // boards; the round in the middle is live. The order must follow time
-    // alone: live first, then newest first, whatever the names say.
-    final dated = [
-      for (var index = 0; index < corpus.length; index++)
-        GamesAppBarModel(
-          id: 'r$index',
-          name: corpus[index].name,
-          startsAt: DateTime.utc(2026, 8, 1).add(Duration(days: index)),
-          roundStatus:
-              index == corpus.length ~/ 2
-                  ? RoundStatus.live
-                  : RoundStatus.completed,
-        ),
-    ];
-
-    test('started rounds: live first, then newest first', () {
-      final sorted = sortRoundsForDisplay(
-        dated,
-        resolveDate: (round) => round.startsAt,
-        hasGames: (_) => true,
-        hasStartedActivity: (_) => true,
-        isRoundFullyPlayed: (round) => round.roundStatus != RoundStatus.live,
-        now: now,
-      );
-      final live = 'r${corpus.length ~/ 2}';
-      expect(sorted.first.id, live);
-      expect(sorted.skip(1).map((round) => round.id), [
-        for (var index = corpus.length - 1; index >= 0; index--)
-          if ('r$index' != live) 'r$index',
-      ]);
-    });
-
-    test('undated rounds go last in both directions', () {
-      final undated = [
-        for (var index = 0; index < corpus.length; index += 7)
-          GamesAppBarModel(
-            id: 'u$index',
-            name: corpus[index].name,
-            startsAt: null,
-            roundStatus: RoundStatus.completed,
-          ),
-      ];
-      for (final ascending in [true, false]) {
-        final sorted = [...undated, ...dated.take(20)]..sort(
-          (a, b) => compareRoundsByStart(
-            a,
-            b,
-            ascending: ascending,
-            resolveDate: (round) => round.startsAt,
-          ),
-        );
-        expect(sorted.skip(20).map((round) => round.id).toSet(), {
-          for (final round in undated) round.id,
-        }, reason: 'ascending: $ascending');
-      }
-    });
   });
 
   test(

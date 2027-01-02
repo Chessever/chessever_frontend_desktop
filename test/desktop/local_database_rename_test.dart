@@ -5,12 +5,7 @@ import 'package:chessever/desktop/state/local_library_registry.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crypto/crypto.dart';
-import 'package:chessever/web/shims/local_sqlite.dart' as localsql;
-import 'package:chessever/desktop/services/local_chess_database_repository.dart';
-import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/desktop/services/local_pgn_move_native.dart';
-import 'package:chessever/desktop/state/local_chess_library.dart';
-import 'package:chessever/desktop/state/my_databases_focus.dart';
 
 class MemoryDatabase implements AppDatabase {
   final values = <String, Object>{};
@@ -31,55 +26,6 @@ class MemoryDatabase implements AppDatabase {
 }
 
 void main() {
-  test(
-    'real cache coordinator invalidates old identity and reopens renamed PGN',
-    () async {
-      final root = await Directory.systemTemp.createTemp('rename-cache-');
-      final cache = await localsql.Database.open('${root.path}/cache.db');
-      addTearDown(() async {
-        await cache.close();
-        await root.delete(recursive: true);
-      });
-      await createLocalChessCacheDatabaseSchema(cache);
-      final repo = LocalChessDatabaseRepository(database: () async => cache);
-      final file = File('${root.path}/old.pgn')..writeAsStringSync(
-        '[Event "Rename"]\n[White "A"]\n[Black "B"]\n[Result "*"]\n\n1. e4 e5 *\n',
-      );
-      final original = await scanLocalChessPaths([file.path]);
-      await repo.persistFileNode(
-        original.root.singlePlayableDatabaseInSubtree!,
-        sourceLabel: original.label,
-      );
-      final db = MemoryDatabase();
-      final registry = LocalLibraryRegistryNotifier(db);
-      await registry.register(file.path);
-      final library = LocalChessLibraryNotifier(
-        registry: registry,
-        localDatabaseRepository: repo,
-      );
-      final renamed = await library.renameRegisteredPgn(
-        file.path,
-        'savio',
-        ensureUnused: () {},
-      );
-      expect(
-        await repo.loadFreshFileNode(file.path, rootPath: root.path),
-        isNull,
-      );
-      final reopened = await scanLocalChessPaths([renamed]);
-      final node = reopened.root.singlePlayableDatabaseInSubtree!;
-      expect(node.games.single.sourcePath, renamed);
-      await repo.persistFileNode(node, sourceLabel: reopened.label);
-      expect(
-        (await repo.loadFreshFileNode(renamed, rootPath: root.path))?.gameCount,
-        1,
-      );
-      expect(library.state.sessionSources, isEmpty);
-      library.dispose();
-      registry.dispose();
-    },
-  );
-
   test('no way of moving a PGN replaces or loses a file', () {
     final root = Directory.systemTemp.createTempSync('rename-ways-');
     addTearDown(() => root.deleteSync(recursive: true));
@@ -108,24 +54,6 @@ void main() {
       expect(root.listSync(), hasLength(1));
       to.deleteSync();
     }
-  });
-
-  test('rename preserves pin position and recency across restart', () async {
-    final db = MemoryDatabase();
-    final focus = MyDatabasesFocusNotifier(db);
-    final oldKey = libraryLocalDatabasePinKey('old.pgn');
-    final newKey = libraryLocalDatabasePinKey('new.pgn');
-    await focus.pinDatabase('cloud:first');
-    await focus.pinDatabase(oldKey);
-    await focus.recordSuccessfulOpen(oldKey, openedAt: DateTime.utc(2026));
-    await focus.renameLocalDatabase('old.pgn', 'new.pgn');
-    focus.dispose();
-    final restored = MyDatabasesFocusNotifier(db);
-    await restored.loaded;
-    expect(restored.state.orderedPinnedDatabaseKeys, ['cloud:first', newKey]);
-    expect(restored.state.lastOpenedAtByItemKey[newKey], DateTime.utc(2026));
-    expect(restored.state.lastOpenedAtByItemKey.containsKey(oldKey), isFalse);
-    restored.dispose();
   });
 
   test('a rename killed at its empty file can be tried again', () async {

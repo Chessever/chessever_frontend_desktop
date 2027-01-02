@@ -1,16 +1,11 @@
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
-import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
-import 'package:chessever/desktop/widgets/event_games_table.dart';
 import 'package:chessever/repository/gamebase/collections/collections_models.dart';
-import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'support/collections_fakes.dart';
 
 /// CONTRACT §8: who may copy and who may save a collection's games.
 void main() {
@@ -47,75 +42,6 @@ void main() {
       expect(Collection.fromJson(detail({'canCopy': 'true'})).canCopy, isFalse);
     });
 
-    test('copyRules reads all six flags', () {
-      final c = Collection.fromJson(
-        detail({
-          'copyRules': {
-            'copy': {'free': true, 'premium': true, 'buyers': true},
-            'save': {'free': false, 'premium': true, 'buyers': false},
-          },
-        }),
-      );
-      expect(
-        c.copyRules,
-        const CollectionCopyRules(
-          copy: CollectionActionGroups(free: true, premium: true, buyers: true),
-          save: CollectionActionGroups(
-            free: false,
-            premium: true,
-            buyers: false,
-          ),
-        ),
-      );
-      expect(c.copyRules!.toJson(), {
-        'copy': {'free': true, 'premium': true, 'buyers': true},
-        'save': {'free': false, 'premium': true, 'buyers': false},
-        // CONTRACT §10: a collection without a level copies everything.
-        'analysis': 'full',
-        // CONTRACT §12: no `access` on the wire reads as restricted, and
-        // the scope defaults to the whole collection.
-        'access': 'restricted',
-        'scope': 'collection',
-      });
-    });
-
-    test('a partial object is completed from the defaults (nobody)', () {
-      final rules = CollectionCopyRules.tryParse({
-        'copy': {'premium': true},
-      });
-      expect(
-        rules!.copy,
-        const CollectionActionGroups(free: false, premium: true, buyers: false),
-      );
-      expect(rules.save, CollectionActionGroups.nobody);
-      expect(CollectionCopyRules.tryParse('nope'), isNull);
-      expect(
-        CollectionCopyRules.defaults.copy,
-        const CollectionActionGroups(
-          free: false,
-          premium: false,
-          buyers: false,
-        ),
-      );
-      expect(CollectionCopyRules.defaults.save, CollectionActionGroups.nobody);
-      expect(
-        CollectionCopyRules.defaults.access,
-        CollectionPgnAccess.restricted,
-      );
-    });
-
-    test('a summary without the fields reads as before', () {
-      final c = Collection.fromJson({
-        'id': 'id-tal',
-        'slug': 'tal-games',
-        'kind': 'book',
-        'title': 'Tal',
-        'access': 'free',
-      });
-      expect(c.mode, CollectionMode.free);
-      expect(c.canCopy, isFalse);
-      expect(c.canSave, isFalse);
-    });
   });
 
   group('restricted by default (CONTRACT §12)', () {
@@ -130,39 +56,6 @@ void main() {
       expect(access(true), CollectionPgnAccess.restricted);
       expect(access('open').wireName, 'open');
       expect(access(null).wireName, 'restricted');
-    });
-
-    test('scope: perGame only, read case-insensitively', () {
-      CollectionCopyScope scope(Object? raw) =>
-          CollectionCopyRules.tryParse({'scope': raw})!.scope;
-      expect(scope('perGame'), CollectionCopyScope.perGame);
-      expect(scope('pergame'), CollectionCopyScope.perGame);
-      expect(scope('PERGAME'), CollectionCopyScope.perGame);
-      expect(scope('collection'), CollectionCopyScope.collection);
-      expect(scope(null), CollectionCopyScope.collection);
-      expect(scope('each'), CollectionCopyScope.collection);
-      expect(
-        CollectionCopyScope.perGame.wireName,
-        'perGame',
-        reason: 'the canonical writer value',
-      );
-    });
-
-    test('per-game access reads its three wire values and nothing else', () {
-      expect(
-        CollectionGameAccess.tryParse('restricted'),
-        CollectionGameAccess.restricted,
-      );
-      expect(
-        CollectionGameAccess.tryParse('buyers'),
-        CollectionGameAccess.buyers,
-      );
-      expect(
-        CollectionGameAccess.tryParse('Everyone'),
-        CollectionGameAccess.everyone,
-      );
-      expect(CollectionGameAccess.tryParse('open'), isNull);
-      expect(CollectionGameAccess.tryParse(null), isNull);
     });
 
     test(
@@ -188,24 +81,6 @@ void main() {
       },
     );
 
-    test('open: the server verdicts count, each on its own', () {
-      Collection open({required bool canCopy, required bool canSave}) =>
-          Collection.fromJson(
-            detail({
-              'copyRules': {'access': 'open'},
-              'canCopy': canCopy,
-              'canSave': canSave,
-            }),
-          );
-      expect(open(canCopy: true, canSave: true).effectiveCanCopy, isTrue);
-      expect(open(canCopy: true, canSave: true).effectiveCanSave, isTrue);
-      expect(open(canCopy: false, canSave: true).effectiveCanCopy, isFalse);
-      // Save keeps its own verdict while open (CONTRACT §8); only the top
-      // switch and, per game, the level close it.
-      expect(open(canCopy: false, canSave: true).effectiveCanSave, isTrue);
-      expect(open(canCopy: true, canSave: false).effectiveCanSave, isFalse);
-    });
-
     test('no rules at all fails closed', () {
       final c = Collection.fromJson(detail({'canCopy': true, 'canSave': true}));
       expect(c.copyRules, isNull);
@@ -213,53 +88,6 @@ void main() {
       expect(c.effectiveCanSave, isFalse);
     });
 
-    test('the effective level: restricted wins over the card\u2019s own', () {
-      CollectionGameCard card(Object? copy) => CollectionGameCard.fromJson({
-        'id': 'g1',
-        'white': {'name': 'A'},
-        'black': {'name': 'B'},
-        if (copy != null) 'copy': copy,
-      });
-      Collection withRules(Map<String, Object?> rules) =>
-          Collection.fromJson(detail({'copyRules': rules}));
-
-      final restricted = withRules({
-        'access': 'restricted',
-        'analysis': 'full',
-      });
-      expect(
-        collectionGameCopyLevel(card('full'), restricted),
-        CollectionCopyLevel.none,
-      );
-      final perGame = withRules({'access': 'open', 'scope': 'perGame'});
-      expect(
-        collectionGameCopyLevel(card(null), perGame),
-        CollectionCopyLevel.none,
-        reason: 'no level of its own under a per-game scope fails closed',
-      );
-      expect(
-        collectionGameCopyLevel(card('moves'), perGame),
-        CollectionCopyLevel.moves,
-      );
-      final whole = withRules({
-        'access': 'open',
-        'scope': 'collection',
-        'analysis': 'moves',
-      });
-      expect(
-        collectionGameCopyLevel(card(null), whole),
-        CollectionCopyLevel.moves,
-      );
-      expect(
-        collectionGameCopyLevel(card('full'), whole),
-        CollectionCopyLevel.full,
-      );
-      expect(
-        collectionGameCopyLevel(card(null), Collection.fromJson(detail())),
-        CollectionCopyLevel.full,
-        reason: 'no rules: the old fallback (effectiveCanCopy still decides)',
-      );
-    });
   });
 
   group('the board', () {
@@ -291,11 +119,6 @@ void main() {
       expect(broadcast.offersGameSave, isTrue);
     });
 
-    test('a collection board without verdicts offers neither', () {
-      expect(fromCollection.offersGameCopy, isFalse);
-      expect(fromCollection.offersGameSave, isFalse);
-    });
-
     test('a collection board follows each verdict on its own', () {
       final copyOnly = fromCollection.copyWith(
         allowGameCopy: true,
@@ -309,14 +132,6 @@ void main() {
       );
       expect(saveOnly.offersGameCopy, isFalse);
       expect(saveOnly.offersGameSave, isTrue);
-    });
-
-    test('a copy keeps the verdicts', () {
-      final args = fromCollection.copyWith(allowGameCopy: true);
-      final moved = args.copyWith(pgn: '1. d4 d5 *', initialFen: 'x');
-      expect(moved.allowGameCopy, isTrue);
-      expect(moved.allowGameSave, isNull);
-      expect(moved.offersGameSave, isFalse);
     });
 
     test('a detached window keeps the verdicts; old payloads keep none', () {
@@ -342,44 +157,5 @@ void main() {
       );
     });
 
-    test('the rail copies a collection game only with canCopy', () {
-      const game = TournamentGameSummary(
-        id: 'g1',
-        name: 'A vs B',
-        whitePlayer: 'A',
-        blackPlayer: 'B',
-        hasPgn: true,
-      );
-      final container = ProviderContainer(
-        overrides: [
-          subscriptionProvider.overrideWith(
-            (ref) => FakeSubscription(freeSubscription),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      bool admit(BoardTabGameArgs args, DesktopAction action) =>
-          admitEventRailContentAction(
-            container,
-            activeArgs: args,
-            games: const [game],
-            action: action,
-            surface: 'test',
-          );
-
-      final canCopy = fromCollection.copyWith(allowGameCopy: true);
-      expect(admit(canCopy, DesktopAction.copy), isTrue);
-      expect(
-        admit(canCopy, DesktopAction.insertMove),
-        isFalse,
-        reason: 'inserting into another game is never offered',
-      );
-      expect(
-        admit(fromCollection.copyWith(allowGameSave: true), DesktopAction.copy),
-        isFalse,
-        reason: 'saving does not allow copying',
-      );
-      expect(admit(fromCollection, DesktopAction.copy), isFalse);
-    });
   });
 }

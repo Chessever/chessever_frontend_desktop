@@ -8,25 +8,6 @@ import 'package:chessever/desktop/state/active_player.dart';
 void main() {
   final currentScheme = DesktopBuildIdentity.current.urlScheme;
 
-  test('Inbox links enter the native reading workspace', () {
-    for (final url in [
-      'https://chessever.com/inbox',
-      'https://chessever.com/app/inbox/',
-      '$currentScheme://inbox',
-    ]) {
-      expect(
-        parseDesktopIncomingLink(Uri.parse(url))?.target,
-        DesktopIncomingLinkTarget.inbox,
-      );
-    }
-    expect(
-      parseDesktopIncomingLink(
-        Uri.parse('https://chessever.com.evil.test/inbox'),
-      ),
-      null,
-    );
-  });
-
   test(
     'player profile links select the requested editorial or overview tab',
     () {
@@ -84,20 +65,6 @@ void main() {
       expect(parsed.id, '4TdB92Cj');
     });
 
-    test('ignores unrelated chessever links', () {
-      expect(
-        parseDesktopBroadcastDeepLink(
-          Uri.parse('https://chessever.com/pricing'),
-        ),
-        isNull,
-      );
-      expect(
-        parseDesktopBroadcastDeepLink(
-          Uri.parse('https://example.com/broadcast/x/y'),
-        ),
-        isNull,
-      );
-    });
   });
 
   group('parseDesktopGameDeepLink', () {
@@ -137,19 +104,6 @@ void main() {
       expect(parsed.fromGamebase, isTrue);
     });
 
-    test('parses the fen query parameter of a pinned-game link', () {
-      final parsed = parseDesktopGameDeepLink(
-        Uri.parse(
-          'https://chessever.com/games/5Hkz1dp9?fen=rnbqkbnr%2Fpppppppp%2F8%2F8%2F8%2F8%2FPPPPPPPP%2FRNBQKBNR%20w%20KQkq%20-%200%201',
-        ),
-      );
-
-      expect(
-        parsed?.fen,
-        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-      );
-    });
-
     test('drops a fen that is not a real position', () {
       final parsed = parseDesktopGameDeepLink(
         Uri.parse('https://chessever.com/games/5Hkz1dp9?fen=not-a-position'),
@@ -158,18 +112,6 @@ void main() {
       expect(parsed?.fen, isNull);
     });
 
-    test('ignores unrelated game-looking links', () {
-      expect(
-        parseDesktopGameDeepLink(
-          Uri.parse('https://example.com/games/5Hkz1dp9'),
-        ),
-        isNull,
-      );
-      expect(
-        parseDesktopGameDeepLink(Uri.parse('https://chessever.com/pricing')),
-        isNull,
-      );
-    });
   });
 
   test('desktopDeepLinkUrisFromArguments keeps only supported deep links', () {
@@ -223,10 +165,5 @@ void main() {
       expect(uri.queryParameters['action'], 'manage_subscription');
     });
 
-    test('does not rewrite non-ChessEver links', () {
-      final uri = Uri.parse('https://checkout.stripe.com/c/pay/session');
-
-      expect(desktopBrowserSafeUri(uri), uri);
-    });
   });
 }

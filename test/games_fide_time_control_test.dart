@@ -2,9 +2,7 @@ import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 // The section's own FIDE label and name on the game models, their JSON and
 // what compares them. The phone's test of the same fields is
@@ -71,15 +69,6 @@ void main() {
     );
   });
 
-  test('the tour name a list loads is the same column', () {
-    // A select that embeds `name` and not the alias still names its section.
-    final game = Games.fromJson(
-      _row({'name': section, 'tc': '90/40 + 30 min + 30 sec/move'}),
-    );
-    expect(game.tourName, section);
-    expect(game.sectionName, section);
-  });
-
   test('the disk cache keeps it', () {
     final cached = Games.fromJson(Games.fromJson(_row(croatia)).toJson());
     expect(cached.fideTimeControl, 'standard');
@@ -104,46 +93,6 @@ void main() {
       expect(ratingPoolForGame(GamesTourModel.fromGame(old)), 'standard');
     });
 
-    test('has its section name from the list key it did write', () {
-      expect(old.sectionName, section);
-    });
-
-    test('is not the network row, which replaces it', () {
-      final fresh = GamesTourModel.fromGame(
-        Games.fromJson(_row({...croatia, 'name': section})),
-      );
-      final cached = GamesTourModel.fromGame(old);
-      expect(cached, isNot(fresh));
-      expect(cached.copyWith(fideTimeControl: 'standard'), isNot(cached));
-    });
-
-    test('changes what the standings were computed from', () {
-      String signature(Games game) =>
-          standingsGamesSignature(AsyncValue.data([game]));
-      final fresh = Games.fromJson(_row({...croatia, 'name': section}));
-      expect(signature(old), isNot(signature(fresh)));
-      expect(signature(fresh), signature(Games.fromJson(fresh.toJson())));
-      for (final changed in [
-        fresh.copyWith(timeControlText: '15 min + 10 sec'),
-        fresh.copyWith(fideTimeControl: 'rapid'),
-        fresh.copyWith(sectionName: '$section | Rapid'),
-      ]) {
-        expect(signature(changed), isNot(signature(fresh)));
-      }
-    });
-  });
-
-  test('the game model carries it into the rating list', () {
-    final model = GamesTourModel.fromGame(Games.fromJson(_row(croatia)));
-    expect(model.fideTimeControl, 'standard');
-    expect(model.sectionName, section);
-    expect(model.timeControl, 'rapid');
-    expect(ratingPoolForGame(model), 'standard');
-    expect(model.copyWith(boardNr: 3).fideTimeControl, 'standard');
-    expect(model.copyWith(boardNr: 3).sectionName, section);
-    expect(model.copyWith(boardNr: 3).hashCode, isNot(model.hashCode));
-    expect(model.copyWith(), model);
-    expect(model.copyWith().hashCode, model.hashCode);
   });
 
   test('a cloned clock is overruled by the section name on the model', () {

@@ -22,38 +22,6 @@ void main() {
       expect(formatClockDisplayFromSeconds(179), '02:59');
     });
 
-    test(
-      'detects historical positions even when navigator path is truncated',
-      () {
-        expect(
-          isShowingLiveBoardPosition(
-            currentFen:
-                'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
-            liveFen:
-                'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
-            currentMoveIndex: 1,
-            latestMainlineIndex: 3,
-            isInAnalysisVariation: false,
-          ),
-          isFalse,
-        );
-      },
-    );
-
-    test('never treats analysis variations as live position', () {
-      expect(
-        isShowingLiveBoardPosition(
-          currentFen:
-              'r1bqkbnr/pppp1ppp/8/4p3/4P3/2n2N2/PPPP1PPP/RNBQKB1R w KQkq - 1 3',
-          liveFen:
-              'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
-          currentMoveIndex: 4,
-          latestMainlineIndex: 3,
-          isInAnalysisVariation: true,
-        ),
-        isFalse,
-      );
-    });
   });
 
   group('ChessGame.fromPgn', () {

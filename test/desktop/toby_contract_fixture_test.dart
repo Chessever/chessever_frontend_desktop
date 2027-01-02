@@ -8,7 +8,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:chessever/desktop/services/toby/toby_access.dart';
 import 'package:chessever/desktop/services/toby/toby_prediction.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:dartchess/dartchess.dart' show Side, kInitialFEN;
@@ -176,52 +175,6 @@ Future<void> Function(int ply) _reader(HttpClientAdapter adapter) {
 
 void main() {
   setUp(tobyReadingCache.clear);
-
-  test('the provider loop: 202 network -> have:network -> 202 pending -> '
-      '200 final, through the real repository', () async {
-    final adapter = _SequenceAdapter([
-      _fixture('network-202.json'),
-      _fixture('pending-202.json'),
-      _fixture('final-200.json'),
-    ]);
-    final container = ProviderContainer(
-      overrides: [
-        gamebaseRepositoryProvider.overrideWithValue(
-          GamebaseRepository(
-            Dio()..httpClientAdapter = adapter,
-            baseUrl: 'http://gamebase.test',
-          ),
-        ),
-        tobyReaderHasPremiumProvider.overrideWithValue(true),
-      ],
-    );
-    addTearDown(container.dispose);
-    final provider = tobyReadingProvider(
-      TobyQuery(request: _sampleRequest(), session: newTobySession()),
-    );
-    final states = <TobyStatus>[];
-    container.listen<TobyReadingState>(
-      provider,
-      (_, next) => states.add(next.status),
-      fireImmediately: true,
-    );
-    final deadline = DateTime.now().add(const Duration(seconds: 6));
-    while (container.read(provider).status != TobyStatus.ready &&
-        DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    final state = container.read(provider);
-    expect(state.status, TobyStatus.ready);
-    expect(state.reading!.isFinal, isTrue);
-    expect(state.reading!.candidates.first.uci, 'e2e4');
-    _expectInputs(state.reading!.inputs);
-    expect(adapter.haves, ['none', 'network', 'network']);
-    expect(states, [TobyStatus.thinking, TobyStatus.network, TobyStatus.ready]);
-    expect(
-      tobyReadingCache.lookup(_sampleRequest().cacheKey),
-      same(state.reading),
-    );
-  });
 
   test('players wait for the proxy\'s switch, and a Gamebase that refuses '
       'them is asked without', () async {

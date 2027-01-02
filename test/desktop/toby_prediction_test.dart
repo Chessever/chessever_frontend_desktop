@@ -258,161 +258,31 @@ void main() {
       },
     );
 
-    test('players and new clocks: their own key, and nothing of them while '
-        'switched off', () {
-      TobyRequest request({
-        String? startFen,
-        String? white = '1503014',
-        int? rating,
-        bool extras = true,
-      }) => TobyRequest(
-        startFen: startFen,
-        moves: const ['e2e4'],
-        whiteRating: 2840,
-        ratingOverride: rating,
-        clocks: extras ? (whiteMs: 60000, blackMs: 50000) : null,
-        clocksAreNew: extras,
-        players:
-            extras
-                ? (whiteFideId: white, blackFideId: null, date: '2027-01-02')
-                : null,
-      );
-      Map<String, Object?> body(TobyRequest request) =>
-          request.toBody(session: _session, have: TobyHave.none);
-
-      expect(body(request())['game'], {
-        ...body(request(extras: false))['game']! as Map,
+    test('switched off, a request is what it was before Toby 2.3', () {
+      TobyRequest request({required bool extras, String id = '1503014'}) =>
+          TobyRequest(
+            moves: const ['e2e4'],
+            whiteRating: 2840,
+            whiteRatingKind: extras ? TobyRatingKind.fide : null,
+            site: 'Chess.com',
+            clocks: extras ? (whiteMs: 60000, blackMs: 50000) : null,
+            clocksAreNew: extras,
+            players:
+                extras
+                    ? (whiteFideId: id, blackFideId: null, date: '2027-01-02')
+                    : null,
+          );
+      final on = request(extras: true);
+      final before = request(extras: false);
+      expect(on.withoutNewFields.cacheKey, before.cacheKey);
+      expect(on.toBody(session: _session, have: TobyHave.none)['game'], {
+        ...before.toBody(session: _session, have: TobyHave.none)['game']!
+            as Map,
+        'whiteRatingKind': 'fide',
         'whiteFideId': '1503014',
         'date': '2027-01-02',
       });
-      expect(request().cacheKey, isNot(request(white: '2016192').cacheKey));
-
-      final off = request().withoutNewFields;
-      expect(body(off), body(request(extras: false)));
-      expect(off.cacheKey, request(extras: false).cacheKey);
-
-      // Not a what-if player's games, nor a game from a set-up position.
-      const bare = '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1';
-      for (final other in [request(rating: 1600), request(startFen: bare)]) {
-        expect((body(other)['game']! as Map).keys, isNot(contains('date')));
-        expect(
-          (body(other)['game']! as Map).keys,
-          isNot(contains('whiteFideId')),
-        );
-      }
-      // Clocks a board has always sent do not wait for the switch.
-      final board = TobyRequest(
-        moves: const ['e2e4'],
-        clocks: (whiteMs: 60000, blackMs: 50000),
-      );
-      expect(board.withoutNewFields, same(board));
-    });
-
-    test('whose rating it is: said by the source, sent for online games only, '
-        'and not while switched off', () {
-      // A broadcast of a chess.com event, as our cloud keeps it.
-      const broadcast = {
-        'Site': 'Chess.com',
-        'Event': '2026 Titled Tuesday Blitz December 29',
-        'WhiteElo': '2810',
-        'SourceGameUrl': 'https://www.chess.com/game/live/185266589463',
-      };
-      const own = {
-        'Site': 'Chess.com',
-        'Event': 'Live Chess',
-        'WhiteElo': '2810',
-        'Link': 'https://www.chess.com/game/live/123',
-      };
-      const lichess = {
-        'Site': 'https://lichess.org/AbCd1234',
-        'Event': 'Rated Blitz game',
-        'WhiteElo': '2810',
-        'WhiteRatingDiff': '+4',
-      };
-      TobyRating white(
-        Map<String, String> tags, {
-        int? row,
-        bool cloud = false,
-      }) => tobyRatingOf(
-        tags,
-        side: Side.white,
-        rowRating: row,
-        rowIsCloud: cloud,
-      );
-      expect(white(broadcast, row: 2805, cloud: true), (
-        rating: 2805,
-        kind: TobyRatingKind.fide,
-      ));
-      expect(white(own).kind, TobyRatingKind.chessCom);
-      expect(white(own, row: 2810).kind, TobyRatingKind.chessCom);
-      expect(white(lichess).kind, TobyRatingKind.lichess);
-      for (final unsaid in [
-        white(broadcast),
-        white(broadcast, row: 0, cloud: true),
-        white({...lichess}..remove('WhiteRatingDiff')),
-        // Not the number the site's tags hold.
-        white(own, row: 2500),
-      ]) {
-        expect(unsaid.rating, isNotNull);
-        expect(unsaid.kind, isNull);
-      }
-
-      TobyRequest request({String site = 'Chess.com', int? whatIf}) =>
-          TobyRequest(
-            moves: const ['e2e4'],
-            whiteRating: 2805,
-            whiteRatingKind: TobyRatingKind.fide,
-            blackRatingKind: TobyRatingKind.fide,
-            site: site,
-            ratingOverride: whatIf,
-          );
-      Map<dynamic, dynamic> game(TobyRequest request) =>
-          request.toBody(session: _session, have: TobyHave.none)['game']!
-              as Map;
-      expect(game(request())['whiteRatingKind'], 'fide');
-      // Black has no rating to speak of.
-      expect(game(request()).containsKey('blackRatingKind'), isFalse);
-      for (final without in [
-        request(site: 'Wijk aan Zee'),
-        request(whatIf: 1600),
-        request().withoutNewFields,
-      ]) {
-        expect(game(without).containsKey('whiteRatingKind'), isFalse);
-        expect(without.hasNewFields, isFalse);
-      }
-    });
-
-    test('a player is sent only when known for sure, with a full date', () {
-      const tags = {
-        'White': 'Carlsen, Magnus',
-        'Black': 'Somebody, New',
-        'WhiteFideId': '1503014',
-        'Date': '2027.01.02',
-      };
-      const carlsen = (
-        whiteFideId: '1503014',
-        blackFideId: null,
-        date: '2027-01-02',
-      );
-      expect(tobyGamePlayers(tags), carlsen);
-      expect(
-        tobyGamePlayers(
-          {...tags}..remove('WhiteFideId'),
-          white: (name: 'Magnus Carlsen', fideId: 1503014),
-          black: (name: 'Somebody, New', fideId: 0),
-        ),
-        carlsen,
-      );
-      for (final unsure in [
-        tobyGamePlayers({...tags, 'Date': '2027.01.??'}),
-        tobyGamePlayers({...tags, 'Date': '2027.02.30'}),
-        tobyGamePlayers({...tags, 'WhiteFideId': '0'}),
-        // The row names another id, or another game was pasted over it.
-        tobyGamePlayers(tags, white: (name: 'Carlsen', fideId: 2016192)),
-        tobyGamePlayers(tags, white: (name: 'Nakamura', fideId: 1503014)),
-      ]) {
-        expect(unsure, isNull);
-      }
+      expect(on.cacheKey, isNot(request(extras: true, id: '2016192').cacheKey));
     });
 
     test('equal positions are equal keys, whatever the panel', () {

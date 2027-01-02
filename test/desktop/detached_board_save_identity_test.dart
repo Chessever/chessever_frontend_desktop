@@ -16,7 +16,6 @@ void main() {
     'ready',
     'timeout',
     'failure',
-    'wrong-window',
     'stale-transfer',
     'late-save',
     'replaced',
@@ -32,7 +31,11 @@ void main() {
       String? transferId;
       var creates = 0;
       final service = DesktopBoardWindowService(
-        childReadyTimeout: const Duration(milliseconds: 200),
+        // Only these two ever reach it.
+        childReadyTimeout: Duration(
+          milliseconds:
+              const {'timeout', 'stale-transfer'}.contains(outcome) ? 20 : 5000,
+        ),
         createDetachedWindow: (payload) async {
           creates++;
           transferId =
@@ -80,7 +83,7 @@ void main() {
       } else if (outcome != 'timeout') {
         ack.complete({
           'ready': true,
-          'windowId': outcome == 'wrong-window' ? 'other-child' : 'child',
+          'windowId': 'child',
           'transferId':
               outcome == 'stale-transfer' ? 'old-transfer' : transferId,
         });

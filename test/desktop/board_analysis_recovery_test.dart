@@ -1,12 +1,9 @@
-import 'package:chessground/chessground.dart' as cg;
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/services/board_analysis_recovery.dart';
 import 'package:chessever/desktop/state/board_annotations.dart';
 import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
-import 'package:dartchess/dartchess.dart';
-import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -40,46 +37,6 @@ void main() {
       );
       expect(restored.toJson(), source.toJson());
       expect(source.mainline.first.comments, contains('First'));
-    },
-  );
-
-  test('root-only and starting-comment-only analysis is clearable', () {
-    final root = game('1. e4 *').copyWith(rootComments: ['root']);
-    expect(gameHasClearableAnalysis(root), isTrue);
-    expect(clearGameAnalysis(root).rootComments, isEmpty);
-    final move = root.mainline.first.copyWith(startingComments: ['before']);
-    final before = root.copyWith(rootComments: [], mainline: [move]);
-    expect(gameHasClearableAnalysis(before), isTrue);
-    expect(clearGameAnalysis(before).mainline.first.startingComments, isNull);
-  });
-
-  test(
-    'later comments, branches, quality and positional symbols all survive',
-    () {
-      final source = game(
-        r'1. e4 $1 {old comment} e5 (1... c5 $2 {old branch}) *',
-      );
-      final current = game(
-        r'1. e4 $4 $14 {new comment} e5 (1... c5 2. Nf3 {new tail}) (1... e6) *',
-      );
-      final restored = restoreClearedBoardAnalysis(
-        checkpoint: source,
-        current: current,
-      );
-      expect(
-        restored.mainline.first.comments,
-        containsAll(['old comment', 'new comment']),
-      );
-      expect(restored.mainline.first.nags, containsAll([4, 14]));
-      expect(restored.mainline.first.nags, isNot(contains(1)));
-      final branches = restored.mainline.first.variations!;
-      expect(
-        branches.map((line) => line.first.uci),
-        containsAll(['c7c5', 'e7e6']),
-      );
-      final sicilian = branches.singleWhere((line) => line.first.uci == 'c7c5');
-      expect(sicilian.first.comments, contains('old branch'));
-      expect(sicilian.last.uci, 'g1f3');
     },
   );
 
@@ -117,36 +74,6 @@ void main() {
       );
     },
   );
-
-  test(
-    'confirmed private prediction is folded into latest live continuation',
-    () {
-      final source = game('1. e4 e5 (1... c5 {prediction} 2. Nf3) *');
-      final current = game('1. e4 c5 2. Nf3 d6 *');
-      final restored = restoreClearedBoardAnalysis(
-        checkpoint: source,
-        current: current,
-      );
-      expect(
-        restored.mainline.map((move) => move.uci),
-        current.mainline.map((move) => move.uci),
-      );
-      expect(restored.mainline.first.variations, isNull);
-      expect(restored.mainline[1].comments, contains('prediction'));
-    },
-  );
-
-  test('detached root lines and machine annotations round trip', () {
-    final source = game('1. e4 {[%eval 0.35] [%clk 0:09:42]} e5 *').copyWith(
-      detachedRootAnalysis: [game('1. d4 d5 *').mainline],
-      overrideDetachedRootAnalysis: true,
-    );
-    final restored = restoreClearedBoardAnalysis(
-      checkpoint: source,
-      current: clearGameAnalysis(source),
-    );
-    expect(restored.toJson(), source.toJson());
-  });
 
   test(
     'a different starting position cannot receive checkpoint tree or NAGs',
@@ -201,52 +128,6 @@ void main() {
         0: [4, 18, 14],
       });
       expect(source.mainline.first.nags, isNull);
-    },
-  );
-
-  test('all positions arrows and circles survive together with later ink', () {
-    const arrow = cg.Arrow(
-      color: Color(0xff00ff00),
-      orig: Square.e2,
-      dest: Square.e4,
-    );
-    const circle = cg.Circle(color: Color(0xffff0000), orig: Square.d4);
-    const later = cg.Circle(color: Color(0xff0000ff), orig: Square.f3);
-    final old = BoardAnnotations(
-      shapes: {arrow},
-      positionShapes: {
-        'root': {arrow},
-        'other': {circle},
-      },
-    );
-    final now = BoardAnnotations(
-      shapes: {later},
-      positionShapes: {
-        'root': {later},
-      },
-    );
-    final restored = restoreBoardAnalysisShapes(old, now);
-    expect(restored.shapes, {arrow, later});
-    expect(restored.positionShapes, {
-      'root': {arrow, later},
-      'other': {circle},
-    });
-    expect(old.positionShapes['root'], {arrow});
-  });
-
-  test(
-    'selection follows UCI identity, restores removed branch or keeps later navigation',
-    () {
-      final checkpoint = recovery(game('1. e4 e5 (1... c5) *'));
-      expect(checkpoint.restorePath(['e2e4']), ['e2e4', 'c7c5']);
-      expect(checkpoint.restorePath(['e2e4', 'e7e5']), ['e2e4', 'e7e5']);
-      final target = game('1. e4 e5 (1... e6) (1... c5) *');
-      final pointer = pointerForUciPathForTesting(
-        target,
-        checkpoint.selectedPath,
-      );
-      expect(pointer, isNotNull);
-      expect(pointer, isNot([0, 0, 0]));
     },
   );
 

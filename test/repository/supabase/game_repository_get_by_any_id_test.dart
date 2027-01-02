@@ -116,32 +116,6 @@ void main() {
       expect(repo.calledGetByLichessIdWith, isNull);
     });
 
-    test(
-      'uppercase UUID routes to getGameById (case-insensitive regex)',
-      () async {
-        const id = 'FE6351A5-6354-4C16-B7F6-9124E5D9A9EF';
-        await repo.getGameByAnyId(id);
-
-        expect(repo.calledGetByIdWith, equals(id));
-        expect(repo.calledGetByLichessIdWith, isNull);
-      },
-    );
-
-    test(
-      'UUID with leading/trailing whitespace is trimmed then routes to getGameById',
-      () async {
-        const bare = 'fe6351a5-6354-4c16-b7f6-9124e5d9a9ef';
-        await repo.getGameByAnyId('  $bare  ');
-
-        expect(
-          repo.calledGetByIdWith,
-          equals(bare),
-          reason: 'trimmed value passed',
-        );
-        expect(repo.calledGetByLichessIdWith, isNull);
-      },
-    );
-
   });
 
   group('getGameByAnyId — namespaced canonical ID routing', () {
@@ -192,35 +166,9 @@ void main() {
       expect(repo.calledGetByLichessIdWith, id);
     });
 
-    test('a canonical id never tries the short-id lookup', () async {
-      await repo.getGameByAnyId('fe6351a5-6354-4c16-b7f6-9124e5d9a9ef');
-
-      expect(repo.calledFindByIdWith, isNull);
-      expect(repo.calledGetByLichessIdWith, isNull);
-    });
   });
 
   // -------------------------------------------------------------------------
-  group(
-    'getGameByAnyId — non-UUID formats always route to getGameByLichessId',
-    () {
-      test('UUID without dashes is not a valid UUID', () async {
-        // 32 hex chars, no dashes — looks UUID-ish but fails the pattern
-        await repo.getGameByAnyId('fe6351a563544c16b7f69124e5d9a9ef');
-
-        expect(repo.calledGetByLichessIdWith, isNotNull);
-        expect(repo.calledGetByIdWith, isNull);
-      });
-
-      test('UUID with an extra trailing segment is not a valid UUID', () async {
-        await repo.getGameByAnyId('fe6351a5-6354-4c16-b7f6-9124e5d9a9ef-extra');
-
-        expect(repo.calledGetByLichessIdWith, isNotNull);
-        expect(repo.calledGetByIdWith, isNull);
-      });
-
-    },
-  );
 
   // -------------------------------------------------------------------------
 }

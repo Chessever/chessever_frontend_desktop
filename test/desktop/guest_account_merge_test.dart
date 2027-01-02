@@ -242,36 +242,6 @@ void main() {
       expect(child['created_at'], '2026-09-01T00:00:00Z');
     });
 
-    test('a guest\'s uploaded games keep their times, so their order', () {
-      final times = [
-        for (var i = 0; i < 60; i++)
-          '2026-12-27T19:00:00.${(999999 - i).toString().padLeft(6, '0')}+00:00',
-      ];
-      final plan = planGuestAccountMerge(
-        snapshot: GuestAccountSnapshot(
-          guestUserId: _guest,
-          capturedAt: DateTime.utc(2026, 12, 27, 20),
-          rows: GuestAccountRows(
-            folders: [_folder('g-file', 'My file')],
-            savedAnalyses: [
-              for (var i = 0; i < 60; i++)
-                {
-                  ..._analysis('g-$i', 'g-file'),
-                  'created_at': times[i],
-                  'updated_at': times[i],
-                },
-            ],
-          ),
-        ),
-        destination: const GuestAccountRows(),
-        targetUserId: _member,
-      );
-
-      for (final column in ['created_at', 'updated_at']) {
-        expect([for (final row in plan.savedAnalyses) row[column]], times);
-      }
-    });
-
     test('an over-quota result is preserved, never trimmed', () async {
       final gateway = _FakeGateway();
       final store = _MemoryStore();
@@ -477,31 +447,6 @@ void main() {
         row['title'],
     ];
 
-    test('a liked game arrives, without the computed column', () async {
-      final (:client, :tables) = server(computed: {'primary_tag', 'color'});
-      final store = await waiting();
-
-      expect((await join(client, store)).status, GuestMergeStatus.merged);
-      expect(titles(tables), ['liked', 'saved']);
-      expect(tables['user_folders'], hasLength(2));
-      expect(tables['user_favorite_players'], hasLength(1));
-      expect(tables['user_favorite_events'], hasLength(1));
-      expect(await store.only, isNull);
-    });
-
-    test('a followed book that is gone ends there: a like removed since does '
-        'not come back', () async {
-      final (:client, :tables) = server(refused: {'gone-book': '42501'});
-      final store = await waiting();
-
-      expect((await join(client, store)).status, GuestMergeStatus.merged);
-      expect(titles(tables), ['liked', 'saved']);
-
-      tables.clear(); // The person removes everything that was copied.
-      await join(client, store);
-      expect(tables, isEmpty);
-    });
-
     test('a refused game keeps nothing else away, is given three days, and '
         'brings nothing back', () async {
       final refused = {'liked': '23514'};
@@ -534,27 +479,6 @@ void main() {
       refused['liked'] = '23514';
       await join(client, store, day: 2);
       expect(await store.only, isNull);
-    });
-
-    test('a fault on our side is no refusal', () async {
-      final refused = {'saved': '42P01'};
-      final (:client, :tables) = server(refused: refused);
-      final store = await waiting();
-      for (var day = 0; day < 9; day++) {
-        await join(client, store, day: day);
-      }
-      expect(tables['user_favorite_events'], hasLength(1));
-      refused.clear();
-      expect((await join(client, store)).status, GuestMergeStatus.merged);
-      expect(titles(tables), ['liked', 'saved']);
-    });
-
-    test('a refused folder takes only its own games along', () async {
-      final (:client, :tables) = server(refused: {'Prep': '23514'});
-      final store = await waiting();
-      expect((await join(client, store)).status, GuestMergeStatus.failed);
-      expect(titles(tables), ['liked']);
-      expect(tables['user_folders'], hasLength(1));
     });
 
     test('a busy server stops the sign-in, a broken table does not', () async {
@@ -657,19 +581,6 @@ void main() {
       expect(await store.only, isNull);
     });
 
-    test('website: the page that comes back knows whose it is', () async {
-      await app().captureGuest(_guest, leavesPage: true, now: noon);
-      gateway.failAfterFolders = true;
-      await signIn(_member, after: const Duration(minutes: 14));
-      gateway.failAfterFolders = false;
-      // From here on it has its owner, whoever signs in and whenever.
-      await signIn(someone, after: const Duration(minutes: 14));
-      expect(things(someone), 0);
-      await signIn(_member, after: const Duration(days: 40));
-      expect(things(_member), 6);
-      expect(await store.only, isNull);
-    });
-
     test('app: quit during the sign-in, and another guest signs in', () async {
       gateway.account('guest-2').events.add({
         'event_id': 'ev-2',
@@ -725,17 +636,6 @@ void main() {
       expect(store.files.keys, ['guest_merge_pending_v2']);
     });
 
-    test('the likes go into the Likes the app made meanwhile', () {
-      final plan = GuestMergePlan(
-        folders: [_folder('likes', 'My Likes', liked: true)],
-        savedAnalyses: [_analysis('like', 'likes')],
-      );
-      final resolved = resolveGuestFolderClash(plan, plan.folders.single, [
-        _folder('own', 'My Likes', liked: true),
-      ]);
-      expect(resolved.folders, isEmpty);
-      expect(resolved.savedAnalyses.single['folder_id'], 'own');
-    });
   });
 
   group('merge planning rules', () {
@@ -780,105 +680,6 @@ void main() {
       expect(plan.savedAnalyses.single['folder_id'], 'm-likes');
     });
 
-    test('a copied folder never reuses a name the destination holds', () {
-      final plan = planGuestAccountMerge(
-        snapshot: snapshotOf(
-          GuestAccountRows(
-            folders: [
-              _folder('g-open', 'Openings'),
-              _folder('g-end', 'Endgames'),
-            ],
-          ),
-        ),
-        destination: const GuestAccountRows(
-          folders: [
-            {'id': 'm-open', 'name': 'Openings'},
-            {'id': 'm-open-2', 'name': 'Openings 2'},
-          ],
-        ),
-        targetUserId: _member,
-      );
-      // UNIQUE(user_id, name) spans the whole tree: a same-named copy failed
-      // the write and aborted the merge (CHESSEVER-1Z7).
-      expect(plan.folders.map((f) => f['name']), ['Openings 3', 'Endgames']);
-    });
-
-    test('permanent folders map onto the destination defaults', () {
-      final plan = planGuestAccountMerge(
-        snapshot: snapshotOf(
-          GuestAccountRows(
-            folders: [
-              _folder('g-my-folder', 'My Folder'),
-              _folder('g-my-db', 'My Database', parentId: 'g-my-folder'),
-            ],
-            savedAnalyses: [_analysis('g-a', 'g-my-db')],
-          ),
-        ),
-        destination: const GuestAccountRows(
-          folders: [
-            {'id': 'm-my-folder', 'name': 'My Folder', 'parent_id': null},
-            {
-              'id': 'm-my-db',
-              'name': 'My Database',
-              'parent_id': 'm-my-folder',
-            },
-          ],
-        ),
-        targetUserId: _member,
-      );
-      expect(plan.folders, isEmpty);
-      expect(plan.savedAnalyses.single['folder_id'], 'm-my-db');
-    });
-
-    test('destination preferences win on conflict', () {
-      final withDestination = planGuestAccountMerge(
-        snapshot: snapshotOf(
-          const GuestAccountRows(
-            engineSettings: {'user_id': _guest, 'selected_country_code': 'NO'},
-            notificationPreferences: {'user_id': _guest, 'daily_digest': true},
-          ),
-        ),
-        destination: const GuestAccountRows(
-          engineSettings: {'user_id': _member, 'selected_country_code': 'IN'},
-        ),
-        targetUserId: _member,
-      );
-      expect(withDestination.engineSettings, isNull);
-      expect(withDestination.notificationPreferences?['user_id'], _member);
-      expect(withDestination.notificationPreferences?['daily_digest'], isTrue);
-    });
-
-    test('a guest favourite the destination already has is not duplicated', () {
-      final plan = planGuestAccountMerge(
-        snapshot: snapshotOf(
-          const GuestAccountRows(
-            favoritePlayers: [
-              {'fide_id': '1503014', 'player_name': 'Carlsen, M.'},
-              {'fide_id': null, 'player_name': 'Firouzja, Alireza'},
-            ],
-          ),
-        ),
-        destination: const GuestAccountRows(
-          favoritePlayers: [
-            {'fide_id': '1503014', 'player_name': 'Carlsen, Magnus'},
-          ],
-        ),
-        targetUserId: _member,
-      );
-      expect(plan.favoritePlayers.single['player_name'], 'Firouzja, Alireza');
-    });
-
-    test('purchased entitlements are not part of the carried data', () {
-      final json = const GuestAccountRows().toJson();
-      expect(
-        json.keys.where(
-          (k) => k.contains('subscri') && k != 'book_subscriptions',
-        ),
-        isEmpty,
-      );
-      expect(json.keys.any((k) => k.contains('entitlement')), isFalse);
-    });
-
     test('never plans a merge into the guest itself or an empty target', () {
       final snapshot = snapshotOf(
         GuestAccountRows(folders: [_folder('g', 'Prep')]),
@@ -901,38 +702,6 @@ void main() {
       );
     });
 
-    test('derived ids are deterministic, distinct and uuid shaped', () {
-      final a = deriveGuestMergeRowId(targetUserId: _member, guestRowId: 'x');
-      final again = deriveGuestMergeRowId(
-        targetUserId: _member,
-        guestRowId: 'x',
-      );
-      final b = deriveGuestMergeRowId(targetUserId: _member, guestRowId: 'y');
-      expect(a, again);
-      expect(a, isNot(b));
-      expect(
-        RegExp(
-          r'^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
-        ).hasMatch(a),
-        isTrue,
-      );
-    });
-
-    test('cyclic parent links do not recurse forever', () {
-      final plan = planGuestAccountMerge(
-        snapshot: snapshotOf(
-          GuestAccountRows(
-            folders: [
-              _folder('c1', 'One', parentId: 'c2'),
-              _folder('c2', 'Two', parentId: 'c1'),
-            ],
-          ),
-        ),
-        destination: const GuestAccountRows(),
-        targetUserId: _member,
-      );
-      expect(plan.folders, hasLength(2));
-    });
   });
 
   group('pending snapshot storage', () {

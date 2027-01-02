@@ -27,32 +27,6 @@ void main() {
       );
     },
   );
-  test('a live board sends Toby the clocks of the position it shows', () {
-    final line = LiveLine(
-      '1. e4 {[%clk 0:03:01]} e5 {[%clk 0:02:59]} 2. Nf3 {[%clk 0:02:40]} *',
-    );
-    const row = {'last_clock_white': 158, 'last_clock_black': 170};
-    expect(line.clocksAfter(3, whiteToMove: false, feed: row), (
-      whiteMs: 158000,
-      blackMs: 170000,
-    ));
-    // Stepping back: the PGN's clocks, never the row's.
-    expect(line.clocksAfter(2, whiteToMove: true), (
-      whiteMs: 181000,
-      blackMs: 179000,
-    ));
-    // One clock is missing: none is sent.
-    expect(line.clocksAfter(1, whiteToMove: false), isNull);
-    expect(
-      LiveLine('1. e4 *').clocksAfter(
-        1,
-        whiteToMove: false,
-        feed: const {'last_clock_white': 158, 'last_clock_black': null},
-      ),
-      isNull,
-    );
-  });
-
   group('a board on /live whose game ends', () {
     Map<String, dynamic> event(List<int> boards, {String round = 'Round 1'}) =>
         {

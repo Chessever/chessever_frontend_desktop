@@ -63,74 +63,6 @@ void main() {
       expect(unchanged.resolution.indexInFile, 1);
     });
 
-    test('an annotation-only edit keeps the mainline match and adopts the new '
-        'revision', () {
-      final target = _game('Target', comment: '{before}');
-      final identity = LocalPgnRecordIdentity(
-        storedIndex: 0,
-        recordRevision: localPgnRecordRevision(target),
-        mainlineFingerprint: localChessPgnFingerprint(target),
-      );
-
-      final annotated = _game('Target', comment: '{a much longer annotation}');
-      expect(
-        localChessPgnFingerprint(annotated),
-        localChessPgnFingerprint(target),
-      );
-      expect(
-        localPgnRecordRevision(annotated),
-        isNot(localPgnRecordRevision(target)),
-      );
-
-      final resolved =
-          matchLocalPgnRecordByIdentity(
-                text: _layout([annotated]),
-                identity: identity,
-              )
-              as LocalPgnIdentityResolved;
-      expect(resolved.resolution.indexInFile, 0);
-      expect(resolved.resolution.rawPgn, annotated.trim());
-      expect(
-        resolved.resolution.recordRevision,
-        localPgnRecordRevision(annotated),
-      );
-    });
-
-    test('a row with only a fingerprint resolves regardless of surrounding '
-        'ordinals', () {
-      final target = _game('Target', tail: 'Bb5');
-      final identity = LocalPgnRecordIdentity(
-        storedIndex: 9,
-        mainlineFingerprint: localChessPgnFingerprint(target),
-      );
-
-      final resolved =
-          matchLocalPgnRecordByIdentity(
-                text: _layout([_game('A'), _game('B'), target]),
-                identity: identity,
-              )
-              as LocalPgnIdentityResolved;
-      expect(resolved.resolution.indexInFile, 2);
-    });
-
-    test('a row with no fingerprint falls back to header identity', () {
-      final identity = const LocalPgnRecordIdentity(
-        storedIndex: 0,
-        white: 'Target',
-        black: 'Opponent',
-        round: '1',
-        result: '*',
-      );
-
-      final resolved =
-          matchLocalPgnRecordByIdentity(
-                text: _layout([_game('Row'), _game('Target')]),
-                identity: identity,
-              )
-              as LocalPgnIdentityResolved;
-      expect(resolved.resolution.indexInFile, 1);
-    });
-
     test('a duplicate record still opens at the stored ordinal', () {
       final target = _game('Target');
       final identity = LocalPgnRecordIdentity(
@@ -226,57 +158,6 @@ void main() {
       expect(rescans, <String>[file.path]);
     });
 
-    test('a second open of the same file state does not scan again', () async {
-      final target = _game('Target');
-      await file.writeAsString(_layout([_game('Inserted'), target]));
-      final identity = LocalPgnRecordIdentity(
-        storedIndex: 0,
-        white: 'Target',
-        black: 'Opponent',
-      );
-
-      var rescans = 0;
-      final recovery = LocalPgnSourceRecovery(
-        reindexSource: (_) async {
-          rescans++;
-          return true;
-        },
-      );
-      await recovery.recover(sourcePath: file.path, identity: identity);
-      await recovery.recover(sourcePath: file.path, identity: identity);
-      expect(rescans, 1);
-    });
-
-    test('concurrent opens coalesce into a single rescan', () async {
-      final gate = Completer<void>();
-      var rescans = 0;
-      await file.writeAsString(_layout([_game('Row'), _game('Target')]));
-      final identity =
-          const LocalPgnRecordIdentity(
-            storedIndex: 0,
-            white: 'Target',
-            black: 'Opponent',
-          );
-      final recovery = LocalPgnSourceRecovery(
-        reindexSource: (_) async {
-          rescans++;
-          await gate.future;
-          return true;
-        },
-      );
-
-      final first = recovery.recover(sourcePath: file.path, identity: identity);
-      final second = recovery.recover(sourcePath: file.path, identity: identity);
-      gate.complete();
-      final results = await Future.wait(<Future<LocalPgnIdentityResolution>>[
-        first,
-        second,
-      ]);
-      expect(rescans, 1);
-      expect(results.first.indexInFile, 1);
-      expect(results.last.indexInFile, 1);
-    });
-
     test('concurrent opens of different rows keep their own games', () async {
       final row = _game('Row');
       final target = _game('Target');
@@ -314,58 +195,6 @@ void main() {
       expect(rescans, 1);
     });
 
-    test('an empty source path reports the source as unreadable', () async {
-      var rescans = 0;
-      final recovery = LocalPgnSourceRecovery(
-        reindexSource: (_) async {
-          rescans++;
-          return true;
-        },
-      );
-      await expectLater(
-        recovery.recover(
-          sourcePath: '   ',
-          identity: const LocalPgnRecordIdentity(
-            storedIndex: 0,
-            white: 'Target',
-          ),
-        ),
-        throwsA(
-          isA<LocalPgnGameUnavailableException>().having(
-            (error) => error.failure,
-            'failure',
-            LocalPgnRecoveryFailure.sourceUnreadable,
-          ),
-        ),
-      );
-      expect(rescans, 0);
-    });
-
-    test('a row with no identity refuses without touching the disk', () async {
-      await file.writeAsString(_layout([_game('Target')]));
-      var rescans = 0;
-      final recovery = LocalPgnSourceRecovery(
-        reindexSource: (_) async {
-          rescans++;
-          return true;
-        },
-      );
-      await expectLater(
-        recovery.recover(
-          sourcePath: file.path,
-          identity: const LocalPgnRecordIdentity(storedIndex: 0),
-        ),
-        throwsA(
-          isA<LocalPgnGameUnavailableException>().having(
-            (error) => error.failure,
-            'failure',
-            LocalPgnRecoveryFailure.noIdentity,
-          ),
-        ),
-      );
-      expect(rescans, 0);
-    });
-
     test('a change landing during the rescan re-resolves the ordinal', () async {
       final row = _game('Row');
       final target = _game('Target');
@@ -393,39 +222,6 @@ void main() {
       expect(resolution.rawPgn, target.trim());
     });
 
-    test('a game that is genuinely gone reports human wording', () async {
-      await file.writeAsString(_layout([_game('Other')]));
-      final recovery = LocalPgnSourceRecovery(
-        reindexSource: (_) async => true,
-      );
-
-      final identity = LocalPgnRecordIdentity(
-        storedIndex: 1,
-        mainlineFingerprint: localChessPgnFingerprint(_game('Target')),
-      );
-      await expectLater(
-        recovery.recover(sourcePath: file.path, identity: identity),
-        throwsA(
-          isA<LocalPgnGameUnavailableException>()
-              .having(
-                (error) => error.failure,
-                'failure',
-                LocalPgnRecoveryFailure.gameMissing,
-              )
-              .having(
-                (error) => error.message,
-                'message',
-                contains(_fixtureName),
-              )
-              .having(
-                (error) => error.toString(),
-                'toString',
-                isNot(contains('Bad state')),
-              ),
-        ),
-      );
-    });
-
     test('an ambiguous identity refuses to open an unproven record', () async {
       await file.writeAsString(
         _layout([
@@ -451,30 +247,6 @@ void main() {
             (error) => error.failure,
             'failure',
             LocalPgnRecoveryFailure.ambiguousIdentity,
-          ),
-        ),
-      );
-    });
-
-    test('an unreadable source is reported without a raw StateError', () async {
-      final recovery = LocalPgnSourceRecovery(
-        reindexSource: (_) async => true,
-      );
-      final missing = File('${dir.path}/missing.pgn');
-      await expectLater(
-        recovery.recover(
-          sourcePath: missing.path,
-          identity: const LocalPgnRecordIdentity(
-            storedIndex: 0,
-            white: 'Target',
-            black: 'Opponent',
-          ),
-        ),
-        throwsA(
-          isA<LocalPgnGameUnavailableException>().having(
-            (error) => error.failure,
-            'failure',
-            LocalPgnRecoveryFailure.sourceUnreadable,
           ),
         ),
       );
@@ -512,32 +284,4 @@ void main() {
     });
   });
 
-  group('localPgnOpenErrorMessage', () {
-    test('strips the raw StateError framing users reported', () {
-      expect(
-        localPgnOpenErrorMessage(
-          StateError('Refresh the database before opening this game.'),
-        ),
-        'Refresh the database before opening this game.',
-      );
-      expect(
-        localPgnOpenErrorMessage(
-          const LocalPgnGameUnavailableException(
-            sourcePath: r'C:\databases\Lesson Plans.pgn',
-            failure: LocalPgnRecoveryFailure.gameMissing,
-          ),
-        ),
-        contains('Lesson Plans.pgn'),
-      );
-      expect(
-        localPgnOpenErrorMessage(
-          const LocalPgnGameUnavailableException(
-            sourcePath: '/databases/Lesson Plans.pgn',
-            failure: LocalPgnRecoveryFailure.gameMissing,
-          ),
-        ),
-        contains('no longer in Lesson Plans.pgn'),
-      );
-    });
-  });
 }

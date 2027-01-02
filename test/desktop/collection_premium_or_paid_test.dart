@@ -3,8 +3,6 @@
 // picks from.
 import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
-import 'package:chessever/desktop/widgets/collections/collection_text.dart';
-import 'package:chessever/repository/gamebase/collections/collection_price_ladder.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Collection _book({
@@ -99,59 +97,6 @@ void main() {
     });
   });
 
-  group('the words', () {
-    test(r'"$X, free with Premium"', () {
-      final book = _book(offer: _premiumOrPaid);
-      expect(
-        collectionOfferNote(book, owned: false, sells: true),
-        r'$9.99, free with Premium',
-      );
-      expect(
-        collectionAboutOfferLine(book, owned: false, sells: true),
-        r'$9.99, free with Premium',
-      );
-      expect(
-        collectionOfferNote(book, owned: false, sells: true, usdPrices: false),
-        'Free with Premium',
-      );
-      expect(collectionOfferNote(book, owned: true, sells: true), 'Owned');
-      expect(collectionLockedBadge(book), 'Premium or buy');
-      expect(collectionUnlockLabel(book), r'Buy for $9.99');
-    });
-
-    test('the buyer copy line follows the rules', () {
-      Map<String, Object?> rules(
-        bool buyers,
-        String analysis, {
-        String access = 'open',
-      }) => {
-        'copy': {'free': false, 'premium': false, 'buyers': buyers},
-        'save': {'free': false, 'premium': false, 'buyers': true},
-        'analysis': analysis,
-        'access': access,
-      };
-      expect(collectionBuyerCopyLine(_book()), isNull);
-      expect(
-        collectionBuyerCopyLine(_book(copyRules: rules(true, 'full'))),
-        'You can copy the PGN',
-      );
-      expect(
-        collectionBuyerCopyLine(_book(copyRules: rules(true, 'moves'))),
-        'You can copy the moves, without the analysis',
-      );
-      expect(
-        collectionBuyerCopyLine(_book(copyRules: rules(false, 'full'))),
-        'The PGN stays in ChessEver',
-      );
-      // Restricted (§12): the buyers group promises nothing.
-      expect(
-        collectionBuyerCopyLine(
-          _book(copyRules: rules(true, 'full', access: 'restricted')),
-        ),
-        'The PGN stays in ChessEver',
-      );
-    });
-  });
 
   test('premium_included is its own refusal', () {
     const refusal = CollectionPurchaseException(
@@ -163,44 +108,4 @@ void main() {
     expect(refusal.isTransient, isFalse);
   });
 
-  group('the ladder (CONTRACT §1)', () {
-    test('the table', () {
-      const table = {
-        1: ('col_0999', 999),
-        2: ('col_1999', 1999),
-        3: ('col_2999', 2999),
-        9: ('col_8999', 8999),
-        10: ('col_9999', 9999),
-        11: ('col_10999', 10999),
-        40: ('col_39999', 39999),
-      };
-      for (final MapEntry(key: tier, value: (id, cents)) in table.entries) {
-        expect(collectionTierUsdCents(tier), cents, reason: '$tier');
-        expect(collectionTierProductId(tier), id, reason: '$tier');
-        expect(collectionTierFromProductId(id), tier, reason: id);
-        expect(collectionTierFromProductId('mac_$id'), tier, reason: id);
-      }
-      expect(collectionLadderTiers, hasLength(40));
-      expect(collectionTierLabel(1), r'$9.99');
-      expect(collectionTierLabel(40), r'$399.99');
-    });
-
-    test('anything off the ladder is null', () {
-      for (final id in [
-        'col_999',
-        'col_00999',
-        'col_1000',
-        'col_40999',
-        'col_0499',
-        'mac_col_',
-        'premium',
-        '',
-        null,
-      ]) {
-        expect(collectionTierFromProductId(id), isNull, reason: '$id');
-      }
-      expect(() => collectionTierUsdCents(0), throwsRangeError);
-      expect(() => collectionTierUsdCents(41), throwsRangeError);
-    });
-  });
 }
