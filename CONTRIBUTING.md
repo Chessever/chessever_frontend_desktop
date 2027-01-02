@@ -36,7 +36,8 @@ Run locally with `flutter run -d macos` or `flutter run -d windows`.
 ## Before you open a pull request
 
 - `flutter analyze` must be clean. This is the table-stakes signal.
-- Add or update tests under `test/` for behavior you change.
+- Run `scripts/quick_tests.sh`. Tests are only for payments, sign-in, saved
+  data, links, live games and chess rules; check everything else in the app.
 - Keep desktop-only code under `lib/desktop/`. Do not put desktop-specific
   widgets in `lib/screens/`.
 - A change that builds on one platform but breaks the other is not done.

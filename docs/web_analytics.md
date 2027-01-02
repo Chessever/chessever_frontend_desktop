@@ -309,16 +309,10 @@ settings are changed by this patch or its tests.
 
 ## Verification and release gaps
 
-Run `node --test test/web/analytics_bootstrap_test.mjs`. These tests execute the
-actual inline shipped script in Node VM with instrumented browser APIs and
-assert the queued commands/loader, opt-outs, origins, duplicate evaluation and
-sensitive-arrival suppression. They make zero Google requests or analytics hits.
-They do not substitute for the Google runtime, the Flutter app, real browser
-headers/cookies, GA ingestion, or consent/legal approval. GA DebugView/Realtime
+No automated test covers this.
+GA DebugView/Realtime
 and real browser network checks require a separately authorized release or
-controlled test plan; do not create production test hits from this suite.
+controlled test plan; do not create production test hits.
 
-Targeted Flutter tests cover the native no-op, navigation decisions, popup
-account classification and search actions. Also run the Worker routing and
-SSR tests. Production deployment, stream administration and live GA ingestion
+Production deployment, stream administration and live GA ingestion
 verification require separate authorization.

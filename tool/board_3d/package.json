@@ -3,8 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "bundle": "esbuild src/bridge.ts --bundle --format=esm --target=es2022 --minify --legal-comments=inline --outfile=../../assets/board_3d/board.js",
-    "test": "node --import tsx --test test/*.test.*"
+    "bundle": "esbuild src/bridge.ts --bundle --format=esm --target=es2022 --minify --legal-comments=inline --outfile=../../assets/board_3d/board.js"
   },
   "dependencies": {
     "chess.js": "1.4.0",

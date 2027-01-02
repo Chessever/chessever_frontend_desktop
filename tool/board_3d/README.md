@@ -6,7 +6,7 @@ host with a bridge to the Flutter board and uses paths relative to the viewer.
 Chess.js is only used to recognize the source renderer's seasonal capture
 effects. Flutter owns legal moves, annotations and game state.
 
-Use Node 22 or newer. From this folder, run `npm ci`, `npm test` and
+Use Node 22 or newer. From this folder, run `npm ci` and
 `npm run bundle`. Commit the updated `assets/board_3d/board.js` with renderer
 source changes so Flutter runners and release jobs can use the same bundle
 without a Node build. The MediaPipe model and runtime stay separate and are
@@ -17,5 +17,3 @@ The Halloween, Diwali and Christmas manifests identify the original Chessever mo
 
 Regenerate the twelve Christmas models and their manifest with
 `node scripts/christmas.mjs`. The script uses the pinned Three.js exporter.
-The Christmas renderer test loads the resulting files through the seasonal
-loader and exercises capture effects, reduced motion and material restoration.

@@ -13,7 +13,7 @@ About shows who won a recurring event before. When About opens, `lib/utils/past_
 | `own_names.tsv` | the event names of those series |
 | `links.tsv` | single events whose name says the wrong thing: whose winners they show, or none; server only |
 
-After a change run `python3 tool/past_winners/build.py`, then `flutter test test/desktop/past_winners_test.dart`. Then `build.py publish --apply`. The files are what a release shows when the server cannot be reached.
+After a change run `python3 tool/past_winners/build.py`, look at an event's About, then run `build.py publish --apply`. The files are what a release shows when the server cannot be reached.
 
 ## The server
 

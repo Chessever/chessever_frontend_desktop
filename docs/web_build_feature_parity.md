@@ -648,9 +648,7 @@ Auto-pinning loads sibling games only for eligible knockout stages.
 
 When the initial response selects Games, the pane keeps that response through
 the automatic URL change to Games. A different event, edition, tour, round or
-section still has its own request. The timing tests in
-`test/desktop/desktop_events_test.dart` use simulated delays and compare
-the first painted card with the first tappable board. See
+section still has its own request. See
 [browser analytics](web_analytics.md) for the production measurements.
 
 On chessever.com these requests go straight to the website binding. The
@@ -670,7 +668,7 @@ as its route; a closed tab reopens from its address. Native tab navigation and t
 shell's global search shortcuts remain in their existing owners.
 
 Tests: `flutter test test/desktop/desktop_web_location_test.dart
- test/desktop/desktop_tabs_test.dart test/desktop/desktop_deep_link_router_test.dart
+ test/desktop/desktop_deep_link_router_test.dart
  test/desktop/desktop_deep_link_incoming_test.dart`.
 
 

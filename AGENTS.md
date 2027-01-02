@@ -5,7 +5,6 @@ ChessEver's desktop app (macOS Silicon and Intel, Windows, Linux, plus a Mac App
 ## Working rules
 
 - Do not run `flutter build` or `flutter run` to check your work; the owner runs the app, and builds belong to the release workflows. Use `flutter analyze` and `scripts/quick_tests.sh`.
-- Browser tests need the SQLite module served first: `python3 test/web_browser/serve_wasm.py`, then `flutter test --platform chrome --wasm <file>`.
 - Work on `main` unless given a branch; push or open a PR only when asked.
 - Every commit that changes shipped code bumps `version:` in `pubspec.yaml`, patch and build together (`20.27.6+276` → `20.27.7+277`), with the version at the end of the subject (`Fix X (20.27.7).`); docs, test, CI and tooling commits are exempt.
 - Every value compiled into the app is recoverable from the binary with `strings`, so a credential with write, send or admin rights lives only server-side, and the `# - .env` asset line in `pubspec.yaml` stays commented out.
@@ -14,14 +13,14 @@ ChessEver's desktop app (macOS Silicon and Intel, Windows, Linux, plus a Mac App
 
 ## Tests
 
-- Before a push run `scripts/quick_tests.sh` (usually under a minute): the tests your change affects plus the core set in `test/ci/core_tests.txt`. Green means push and merge. Do not wait for GitHub, and never run the whole suite on this Mac.
-- Never run mutation loops or "prove it fails on old code" reruns locally. Reviewers read the diff and run at most one focused file (`scripts/quick_tests.sh <file>`), never full suites locally.
-- GitHub runs everything after a merge to `main`; it blocks neither merging nor deploys. If it goes red, whoever merged last fixes it before their next merge: fix the code, or delete the test if it no longer guards anything. There is no list of accepted failures. `scripts/ci_tests.sh` runs it for a pushed branch when a change is risky.
-- Add a test for a real bug that reached users, or for logic where a mistake costs money, access or data: checkout and plans, sign-in, saved games and sync, URLs and Back, event pages loading, live games, the updater. Put it in an existing file.
-- Do not test looks, sizes, positions, wording, trivial code, or source files read as text. No screenshot tests.
-- Test logic with plain `test()`. A `testWidgets` test is the exception: at most 60 files have them, and a new main screen gets one line in `main_screens_smoke_test.dart`. Check what the user gets, not which method was called; find widgets by key or type; use fake time, never a real wait.
-- `BUDGET` in `scripts/ci/run_tests.py` caps test files, widget test files and total test time, and the checks fail above it. Merge or delete tests to get back under it; do not raise it.
-- Test files run combined in shared processes. One that cannot share says why in a `// test-bundle: alone (why)` line.
+- Check looks and behaviour in the running app or browser, and fix what turns up later. Do not write widget, layout, wording, animation, screenshot, browser or timing tests.
+- Write a test only for what costs users money, access or data and is hard to see by opening the app: payments and Premium access, sign-in, saved games and sync, links and public routes, live games with their clocks and results, shared chess rules and the review classifier, answers that released versions depend on, the updater.
+- Such a test is a plain, fast `test()` in an existing file, with fake time. When in doubt leave it out, and delete one that no longer guards such a risk.
+- Before a push run `scripts/quick_tests.sh`: the whole suite, under a minute. Green means push and merge; do not wait for GitHub. GitHub runs the same script after a merge to `main`, and whoever merged last fixes a red one.
+- Once before a release, never on a push, run `scripts/e2e.mjs` on the web build (usage at its top): the site opens, an account is taken up, a live game opens, Premium shows its plans. It opens no window and buys nothing.
+- All tests share two processes, so a test resets the globals it changes.
+- Never run mutation loops or "prove it fails on old code" reruns.
+- GitHub does not run the tests in `supabase/functions/`. After a change there run `deno test --no-check --allow-read --allow-env --allow-net=127.0.0.1 <folder>` in it.
 
 ## Hazards
 
