@@ -334,7 +334,7 @@ async function standingsPreview(site, event, data, render) {
   };
 }
 
-async function tabContent(site, event, data, selection, ctx, env) {
+async function tabContent(site, event, data, selection, ctx, env, { standingsFromResults = false } = {}) {
   const { view } = event;
   const path = eventPath(data.card.slug);
   const render = rows => eventRows(rows, path, selection);
@@ -371,7 +371,7 @@ async function tabContent(site, event, data, selection, ctx, env) {
     }
     case 'standings': {
       if (event.combined || !data.tour || !data.sections.includes('results')) break;
-      const results = await relatedSection(site, event, data, 'results');
+      const results = standingsFromResults ? data : await relatedSection(site, event, data, 'results');
       if (!results) return { html: '' };
       html = render(list(results.entries).filter(row => row?.group === 'standings' && list(row.cells).length));
       break;
@@ -394,7 +394,7 @@ async function tabContent(site, event, data, selection, ctx, env) {
   return { html: html ?? '' };
 }
 
-async function detail(data, event, site, ctx, env) {
+async function detail(data, event, site, ctx, env, { standingsFromResults = false } = {}) {
   const path = eventPath(data?.card?.slug);
   if (!path || typeof data.card.title !== 'string' || !Array.isArray(data.sections)) return {};
   const sections = data.sections.filter(key => Object.hasOwn(SECTIONS, key));
@@ -420,11 +420,10 @@ async function detail(data, event, site, ctx, env) {
   const hasGames = sections.includes('games');
   // The landing page can name just some panels. Supplement those links
   // from the same edition and tour without changing the visible tabs.
-  const content = tabContent(site, event, data, selection, ctx, env);
+  const content = tabContent(site, event, data, selection, ctx, env, { standingsFromResults });
   const available = new Set(coverage);
   let gamesData;
-  if (hasGames && event.section !== 'games' &&
-      [...GAME_PANELS.keys()].some(view => view !== 'standings' && !available.has(coverageTab(view)))) {
+  if (hasGames && event.section !== 'games' && !available.size) {
     gamesData = await relatedSection(site, event, data, 'games');
     for (const tab of list(gamesData?.coverage)) available.add(tab);
   }
@@ -500,8 +499,14 @@ async function detail(data, event, site, ctx, env) {
 export async function loadEventDocument(site, event, document, ctx, env) {
   try {
     // A reader gets a finished event before its winner has been worked out.
+    const standingsFromResults = event.view === 'standings' && !event.combined;
     const endpoint = new URL(event.endpoint);
-    if (event.section === 'about' || event.section === undefined) endpoint.searchParams.set('wait', '1');
+    if (standingsFromResults) {
+      endpoint.searchParams.set('section', 'results');
+      endpoint.searchParams.delete('tab');
+    } else if (event.section === 'about' || event.section === undefined) {
+      endpoint.searchParams.set('wait', '1');
+    }
     const response = await site.fetch(new Request(endpoint, {
       headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(8000),
     }));
@@ -511,15 +516,17 @@ export async function loadEventDocument(site, event, document, ctx, env) {
     }
     const data = await boundedJson(response, 4_000_000);
     const preview = event.endpoint.pathname.endsWith('/directory')
-      ? { body: directory(data, event.endpoint.searchParams) } : await detail(data, event, site, ctx, env);
+      ? { body: directory(data, event.endpoint.searchParams) }
+      : await detail(data, event, site, ctx, env, { standingsFromResults });
     if (!preview.body) return {};
 
     // Filtered directories intentionally omit JSON-LD. Only synthesize
     // breadcrumbs when the website preview itself was unavailable.
     const metadata = await document;
     const breadcrumbs = metadata?.head || metadata?.schema?.length ? '' : eventBreadcrumbs(data, event);
+    const bootstrapApi = standingsFromResults ? endpoint.href : event.endpoint.href;
     const markup = appShell('/events', data.card?.title ?? 'Events', preview.body) + breadcrumbs +
-      `<script type="application/json" id="events-bootstrap" data-api="${escape(event.endpoint.href)}"` +
+      `<script type="application/json" id="events-bootstrap" data-api="${escape(bootstrapApi)}"` +
       ` data-rendered-at="${Date.now()}">${scriptJson(data)}</script>`;
     return { markup, seo: preview.seo };
   } catch {

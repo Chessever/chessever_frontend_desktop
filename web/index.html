@@ -924,7 +924,9 @@
         // (every card moving) a few seconds later. The wait runs beside the
         // app's own download. The website's read takes 2-3.2 s; 3 s cut that
         // in half on production, so the budget is the edge's maximum.
-        if (initial.pathname === "/api/events/directory") headers["X-ChessEver-Settle"] = "4000";
+        if (initial.pathname === "/api/events/directory" || initial.pathname === "/api/events/detail") {
+          headers["X-ChessEver-Settle"] = "4000";
+        }
         var pending = nativeFetch(api, {
           headers: headers,
           priority: "high",
@@ -933,7 +935,12 @@
           if (response.status !== 200 || !response.headers.get("Content-Type")?.startsWith("application/json")) {
             return null;
           }
-          return { bytes: await response.arrayBuffer(), headers: { "Content-Type": "application/json" } };
+          var kept = { "Content-Type": "application/json" };
+          ["Age", "X-ChessEver-Apex-Cache", "X-ChessEver-Apex-Stored-At"].forEach(function (name) {
+            var value = response.headers.get(name);
+            if (value !== null) kept[name] = value;
+          });
+          return { bytes: await response.arrayBuffer(), headers: kept };
         }).catch(function () { return null; });
         return function (raw, input, init) {
           if (!pending || Date.now() >= expires || typeof raw !== "string") return null;

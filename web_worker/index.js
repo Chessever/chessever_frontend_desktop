@@ -187,7 +187,9 @@ async function serveApex(request, url, env, ctx) {
     const start = Date.now();
     let upstream;
     try {
-      upstream = await cachedEventApi(request, env.RANKINGS_SITE, ctx);
+      upstream = await cachedEventApi(request, env.RANKINGS_SITE, ctx, undefined, {
+        crawler: isCrawlerRequest(request),
+      });
     } catch (error) {
       // A cold read that times out or throws (with no last good entry to
       // fall back to) must not escape as Cloudflare's 1101 error page. The
@@ -438,7 +440,7 @@ async function serveAppDocument(request, url, env, ctx) {
   // is shared with the archive preview and never forwards browser cookies.
   // An event page's head is kept at the edge (metadata_cache.js): reading it
   // from Next took about 2 s and held the whole document.
-  const site = env.RANKINGS_SITE && cachedEventSite(env.RANKINGS_SITE, ctx);
+  const site = env.RANKINGS_SITE && cachedEventSite(env.RANKINGS_SITE, ctx, { crawler });
   const country = env.RANKINGS_SITE && countryPage(page, shell);
   const phone = !crawler && env.PHONE_SCREEN !== 'off' && isPhone(request);
   const standings = country && countryPreview(country, page, url.origin, env.RANKINGS_SITE, ctx, crawler, phone);
@@ -472,7 +474,7 @@ async function serveAppDocument(request, url, env, ctx) {
       : cachedPageHead('player', new URL(player.canonical),
         () => loadPlayerDocument(env.RANKINGS_SITE, player, true), ctx, globalThis.caches?.default, playerHead))
     : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx,
-      globalThis.caches?.default, browserHead, crawler && event.endpoint.searchParams.has('slug'))
+      globalThis.caches?.default, browserHead, crawler)
       // A browser's Watch page needs only the head; crawlers still read the
       // rendered body, which is never stored.
       : !crawler && publicPage?.metadataOnly && isWatchHeadPath(publicPage.source.pathname)

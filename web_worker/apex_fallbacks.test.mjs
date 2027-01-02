@@ -399,3 +399,218 @@ test('the openings board has the colors of the app board', async () => {
   assert.equal(own('hl2'), hex(app, 'kBlueBoardMoveDark = Color'));
   assert.equal(own('selected'), hex(app, 'kPrimaryColor = Color'));
 });
+
+function memoryCache(stored = new Map()) {
+  return {
+    match: async key => {
+      const entry = stored.get(key.url ?? key);
+      return entry ? new Response(entry.bytes.slice(0), { status: entry.status, headers: entry.headers }) : null;
+    },
+    put: async (key, response) => {
+      const bytes = await response.arrayBuffer();
+      stored.set(key.url ?? key, { status: response.status, headers: new Headers(response.headers), bytes });
+    },
+    delete: async key => { stored.delete(key.url ?? key); },
+  };
+}
+
+test('event_api_cache keeps live shield, never serves unverified copies to crawlers, evicts 404, and falls back on 5xx', async t => {
+  const { cachedEventApi } = await import('./event_api_cache.js');
+  const stored = new Map();
+  let now = 1_000_000, reads = 0, nextResponse = null;
+  const seenHeaders = [];
+  t.mock.method(Date, 'now', () => now);
+  const cache = memoryCache(stored);
+  const site = {
+    fetch: async req => {
+      reads++;
+      seenHeaders.push(req.headers.get('Cache-Control'));
+      return nextResponse(reads);
+    },
+  };
+  const ask = (url, headers = {}, options = {}) =>
+    cachedEventApi(new Request(url, { headers }), site, ctx, cache, options);
+
+  // Non-live event detail (ttl=600): crawler must bypass unverified copy, evict on 404, fall back on 5xx.
+  nextResponse = n => Response.json({ version: n }, { headers: { 'X-ChessEver-Event-Edge-TTL': '600' } });
+  const r1 = await ask(DETAIL, {}, { crawler: true });
+  assert.equal((await r1.json()).version, 1);
+  assert.equal(r1.headers.get('X-ChessEver-Apex-Cache'), 'miss');
+  now += 5000;
+  const r2 = await ask(DETAIL, {}, { crawler: true });
+  assert.equal((await r2.json()).version, 2);
+  assert.equal(r2.headers.get('X-ChessEver-Apex-Cache'), 'miss');
+  assert.equal(seenHeaders.at(-1), 'no-cache');
+
+  // 5xx keeps the last good entry.
+  nextResponse = () => new Response('down', { status: 503 });
+  const rErr = await ask(DETAIL, {}, { crawler: true });
+  assert.equal(rErr.status, 200);
+  assert.equal((await rErr.json()).version, 2);
+  assert.equal(rErr.headers.get('X-ChessEver-Apex-Cache'), 'stale-if-error');
+
+  // Partial 200 without TTL must not evict the stored copy.
+  nextResponse = () => Response.json({ partial: true });
+  const rPartial = await ask(DETAIL, {}, { crawler: true });
+  assert.equal(rPartial.status, 200);
+  assert.equal(stored.size, 1);
+
+  // 404 evicts the cached entry immediately.
+  nextResponse = () => Response.json({ error: 'gone' }, { status: 404 });
+  const rGone = await ask(DETAIL, {}, { crawler: true });
+  assert.equal(rGone.status, 404);
+  assert.equal(stored.size, 0);
+
+  // Live event detail (ttl=10) keeps its 10 s shield.
+  const liveUrl = DETAIL + '&live=1';
+  nextResponse = n => Response.json({ live: n }, { headers: { 'X-ChessEver-Event-Edge-TTL': '10' } });
+  const l1 = await ask(liveUrl, {}, { crawler: true });
+  assert.equal((await l1.json()).live, reads);
+  const beforeHit = reads;
+  now += 5000;
+  const l2 = await ask(liveUrl, {}, { crawler: true });
+  assert.equal(reads, beforeHit);
+  assert.equal(l2.headers.get('X-ChessEver-Apex-Cache'), 'hit');
+
+  // Resolve: crawler never gets an unverified 24 h copy.
+  const resolveUrl = 'https://chessever.com/api/events/resolve?slug=some-open-2026&id=abc12345';
+  nextResponse = n => Response.json({ path: '/events/some-open-2026/games?tour=t' + n });
+  const res1 = await ask(resolveUrl, {}, { crawler: true });
+  assert.equal((await res1.json()).path, '/events/some-open-2026/games?tour=t' + reads);
+  now += 5000;
+  const res2 = await ask(resolveUrl, {}, { crawler: true });
+  assert.equal((await res2.json()).path, '/events/some-open-2026/games?tour=t' + reads);
+});
+
+test('event_api_cache serves instant stale-refreshing snapshot to opting-in browsers, coalesces via If-Stored-After, and settles on 200/404', async t => {
+  const { cachedEventApi } = await import('./event_api_cache.js');
+  const stored = new Map();
+  const tasks = [];
+  let now = 2_000_000, reads = 0, nextResponse = null;
+  t.mock.method(Date, 'now', () => now);
+  const cache = memoryCache(stored);
+  const site = { fetch: async () => nextResponse(++reads) };
+  const localCtx = { waitUntil: p => tasks.push(p) };
+  const ask = (url, headers = {}) => cachedEventApi(new Request(url, { headers }), site, localCtx, cache, {});
+
+  nextResponse = n => Response.json({ v: n }, { headers: { 'X-ChessEver-Event-Edge-TTL': '600' } });
+  await ask(DETAIL, { 'X-ChessEver-Accept-Stale': '1' });
+  const storedAt = now;
+
+  // Browser gets stale-refreshing instantly while background refresh writes v=2.
+  now += 5000;
+  const instant = await ask(DETAIL, { 'X-ChessEver-Accept-Stale': '1' });
+  assert.equal(instant.headers.get('X-ChessEver-Apex-Cache'), 'stale-refreshing');
+  assert.equal(instant.headers.get('X-ChessEver-Apex-Stored-At'), String(storedAt));
+  assert.equal((await instant.json()).v, 1);
+  await Promise.all(tasks);
+
+  // Follow-up refresh with If-Stored-After reuses the newer stored entry without a second upstream read.
+  const readsAfterBg = reads;
+  const followUp = await ask(DETAIL, {
+    'X-ChessEver-Refresh': '1',
+    'X-ChessEver-If-Stored-After': String(storedAt),
+  });
+  assert.equal(reads, readsAfterBg);
+  assert.equal(followUp.headers.get('X-ChessEver-Apex-Cache'), 'hit');
+  assert.equal((await followUp.json()).v, 2);
+
+  // Settle returns fresh 200 and also surfaces/evicts 404.
+  now += 5000;
+  const settled200 = await ask(DETAIL, { 'X-ChessEver-Settle': '1000' });
+  assert.equal(settled200.headers.get('X-ChessEver-Apex-Cache'), 'settled');
+  assert.equal((await settled200.json()).v, 3);
+  nextResponse = () => Response.json({ error: 'gone' }, { status: 404 });
+  now += 5000;
+  const settled404 = await ask(DETAIL, { 'X-ChessEver-Settle': '1000' });
+  assert.equal(settled404.status, 404);
+  assert.equal(settled404.headers.get('X-ChessEver-Apex-Cache'), 'settled');
+  assert.equal(stored.size, 0);
+});
+
+test('metadata_cache and phone_screen keep crawlers fresh, browsers instant with background eviction, and delete 404s', async t => {
+  const { cachedEventHead } = await import('./metadata_cache.js');
+  const { phoneScreen } = await import('./phone_screen.js');
+  const stored = new Map();
+  const tasks = [];
+  let now = 3_000_000, headCalls = 0, nextHead = null;
+  t.mock.method(Date, 'now', () => now);
+  const cache = memoryCache(stored);
+  globalThis.caches = { default: cache };
+  t.after(() => { delete globalThis.caches; });
+  const localCtx = { waitUntil: p => tasks.push(p) };
+  const source = new URL('https://chessever.com/events/some-open-2026/about');
+
+  nextHead = () => ({ head: '<title>Old</title>' });
+  assert.equal((await cachedEventHead(source, async () => nextHead(++headCalls), localCtx, cache, undefined, false)).head, '<title>Old</title>');
+
+  // Crawler does not reuse unverified head even within 5 minutes.
+  now += 10_000;
+  nextHead = () => ({ head: '<title>New</title>' });
+  assert.equal((await cachedEventHead(source, async () => nextHead(++headCalls), localCtx, cache, undefined, true)).head, '<title>New</title>');
+
+  // Browser gets stored head immediately, triggers background refresh even within 5 minutes, and 404 deletes entry.
+  now += 10_000;
+  nextHead = () => ({ gone: true, missing: true, status: 404, head: '<title>ChessEver</title>' });
+  assert.equal((await cachedEventHead(source, async () => nextHead(++headCalls), localCtx, cache, undefined, false)).head, '<title>New</title>');
+  await Promise.all(tasks);
+  assert.equal(stored.size, 0);
+
+  // phone_screen eventTop sends X-ChessEver-Refresh: 1 and deletes its copy on 404.
+  const phoneKey = 'https://chessever.com/.chessever-apex-cache/phone-screen/v1/event/some-open-2026';
+  await cache.put(phoneKey, Response.json({
+    at: now,
+    card: { slug: 'some-open-2026', title: 'Old', location: '', start: '2026-01-01', end: '2026-01-02', state: 'past' },
+    sections: ['about'], coverage: [], initialSection: 'about',
+  }));
+  let seenRefresh = null;
+  const eventsSite = {
+    fetch: async req => {
+      seenRefresh = req.headers.get('X-ChessEver-Refresh');
+      return new Response(null, { status: 404 });
+    },
+  };
+  const req = new Request('https://chessever.com/events/some-open-2026', {
+    headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148' },
+  });
+  const html = await phoneScreen(req, new URL(req.url), { endpoint: new URL(DETAIL), view: 'about' }, {}, localCtx, eventsSite);
+  await Promise.all(tasks);
+  assert.equal(seenRefresh, '1');
+  assert.equal(html, '');
+  assert.equal(stored.has(phoneKey), false);
+});
+
+test('events_ssr avoids redundant coverage/games and double standings requests', async () => {
+  const { eventDocument, loadEventDocument } = await import('./events_ssr.js');
+  const requested = [];
+  const site = {
+    fetch: async req => {
+      const url = new URL(req.url);
+      requested.push(`${url.searchParams.get('section')}:${url.searchParams.get('tab') ?? ''}`);
+      return Response.json({
+        card: { slug: 'some-open-2026', title: 'Some Open', state: 'past', start: '2026-01-01', end: '2026-01-02' },
+        sections: ['about', 'games', 'results'],
+        initialSection: 'about',
+        coverage: ['standings'],
+        tour: 't1',
+        tours: [{ id: 't1', slug: 'some-open-2026', title: 'Open' }],
+        rounds: [{ id: 'r1', slug: 'round-1', title: 'Round 1' }],
+        entries: [{ title: 'Leader', group: 'standings', cells: ['1', 'Leader', '9'] }],
+      });
+    },
+  };
+
+  // Non-games page with populated coverage makes only 1 backend call (not 2).
+  const aboutUrl = new URL('https://chessever.com/events/some-open-2026/about');
+  const aboutDoc = eventDocument(new Request(aboutUrl), aboutUrl);
+  await loadEventDocument(site, aboutDoc, Promise.resolve({ head: '<title>Some Open</title>' }), ctx, {});
+  assert.deepEqual(requested, ['about:']);
+
+  // Standings fetches section=results directly in 1 call (not games + results).
+  requested.length = 0;
+  const standingsUrl = new URL('https://chessever.com/events/some-open-2026/standings');
+  const standingsDoc = eventDocument(new Request(standingsUrl), standingsUrl);
+  const res = await loadEventDocument(site, standingsDoc, Promise.resolve({ head: '<title>Some Open</title>' }), ctx, {});
+  assert.deepEqual(requested, ['results:']);
+  assert.match(res.markup, /Leader/);
+});

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -1121,9 +1121,20 @@ typedef EventDetailsRequest =
       String? coverage,
     });
 
+typedef EventDetailsFetch =
+    ({
+      EventDetails? details,
+      String? rawBody,
+      bool staleRefreshing,
+      int? storedAt,
+    });
+
 class DesktopEventsReader {
   DesktopEventsReader(this._client);
   final http.Client _client;
+
+  bool get _canSendApexHeaders =>
+      !kIsWeb || Uri.base.origin == 'https://chessever.com';
 
   Uri _endpoint(List<String> path, Map<String, String> query) => Uri(
     scheme: 'https',
@@ -1143,9 +1154,17 @@ class DesktopEventsReader {
   }
 
   Map<String, dynamic>? _decode(http.Response response) {
-    if (response.statusCode == 404) return null;
+    if (response.statusCode == 404 || response.statusCode == 410) return null;
     if (response.statusCode != 200) throw StateError('Events request failed');
     return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  String? _headerValue(Map<String, String> headers, String name) {
+    final target = name.toLowerCase();
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == target) return entry.value;
+    }
+    return null;
   }
 
   Future<EventDirectoryPage> directory(
@@ -1166,9 +1185,11 @@ class DesktopEventsReader {
     return EventDirectoryPage.forPeriod(data, selection.period);
   }
 
-  Future<EventDetails?> details(
+  Future<EventDetailsFetch> detailsWithFreshness(
     EventDetailsRequest request, {
     Future<void>? cancelled,
+    bool refresh = false,
+    int? ifStoredAfter,
   }) async {
     final uri = _endpoint(
       ['detail'],
@@ -1181,10 +1202,51 @@ class DesktopEventsReader {
         if (request.coverage case final coverage?) 'tab': coverage,
       },
     );
-    final data = _decode(
-      await fetchEventDetail(_client, uri, cancelled: cancelled),
+    final headers =
+        _canSendApexHeaders
+            ? refresh
+                ? {
+                  'X-ChessEver-Refresh': '1',
+                  if (ifStoredAfter != null)
+                    'X-ChessEver-If-Stored-After': '$ifStoredAfter',
+                }
+                : const {'X-ChessEver-Accept-Stale': '1'}
+            : null;
+    final response = await fetchEventDetail(
+      _client,
+      uri,
+      cancelled: cancelled,
+      headers: headers,
     );
-    return data == null ? null : EventDetails(data);
+    if (response.statusCode == 404 || response.statusCode == 410) {
+      return (
+        details: null,
+        rawBody: null,
+        staleRefreshing: false,
+        storedAt: null,
+      );
+    }
+    if (response.statusCode != 200) throw StateError('Events request failed');
+    final rawBody = utf8.decode(response.bodyBytes);
+    final data = jsonDecode(rawBody) as Map<String, dynamic>;
+    final state = _headerValue(response.headers, 'X-ChessEver-Apex-Cache');
+    final storedAt = int.tryParse(
+      _headerValue(response.headers, 'X-ChessEver-Apex-Stored-At') ?? '',
+    );
+    return (
+      details: EventDetails(data),
+      rawBody: rawBody,
+      staleRefreshing: state == 'stale-refreshing',
+      storedAt: storedAt,
+    );
+  }
+
+  Future<EventDetails?> details(
+    EventDetailsRequest request, {
+    Future<void>? cancelled,
+  }) async {
+    final fetched = await detailsWithFreshness(request, cancelled: cancelled);
+    return fetched.details;
   }
 
   Future<EventLocation?> resolveLegacyPath(Uri location) async {
@@ -1272,8 +1334,8 @@ Future<EventDetails> _openingSectionDetails(
   return data;
 }
 
-final eventDetailsProvider = FutureProvider.autoDispose
-    .family<EventDetails?, EventDetailsRequest>((ref, request) async {
+final eventDetailsProvider = StreamProvider.autoDispose
+    .family<EventDetails?, EventDetailsRequest>((ref, request) async* {
       // Keep an in-progress swipe's read through the handoff to the
       // destination. Close abandoned requests instead of retrying offscreen.
       final cancelled = Completer<void>();
@@ -1295,36 +1357,81 @@ final eventDetailsProvider = FutureProvider.autoDispose
       try {
         // The stored picks load while the website answers.
         ref.read(sectionPicksProvider);
-        var data = await ref
-            .watch(desktopEventsReaderProvider)
-            .details(request, cancelled: cancelled.future);
-        if (!cancelled.isCompleted &&
+        final reader = ref.watch(desktopEventsReaderProvider);
+        final first = await reader.detailsWithFreshness(
+          request,
+          cancelled: cancelled.future,
+        );
+        var data = first.details;
+        final needsOpeningSelection =
+            !cancelled.isCompleted &&
             data != null &&
             data.tour != null &&
             data.tours.length > 1 &&
             request.tour == null &&
             request.round == null &&
             request.coverage == null &&
-            request.section != EventSection.news) {
+            request.section != EventSection.news;
+        if (needsOpeningSelection) {
           data = await _openingSectionDetails(ref, request, data, cancelled);
         }
-        // Reuse only the exact public information page. A manual refresh
-        // still invalidates it. Never hold a live board, roster or standings.
-        if (!cancelled.isCompleted &&
-            data != null &&
-            request.round == null &&
-            request.coverage == null &&
-            (request.section == EventSection.about ||
-                request.section == EventSection.schedule) &&
-            data.sections.contains(request.section)) {
-          loading = false;
-          expiry?.cancel();
-          expiry = Timer(
-            Duration(seconds: data.card.state == 'live' ? 10 : 30),
-            link.close,
-          );
+        void keepIfStaticInfo(EventDetails? shown) {
+          // Reuse only the exact public information page. A manual refresh
+          // still invalidates it. Never hold a live board, roster or standings.
+          if (!cancelled.isCompleted &&
+              shown != null &&
+              request.round == null &&
+              request.coverage == null &&
+              (request.section == EventSection.about ||
+                  request.section == EventSection.schedule) &&
+              shown.sections.contains(request.section)) {
+            loading = false;
+            expiry?.cancel();
+            expiry = Timer(
+              Duration(seconds: shown.card.state == 'live' ? 10 : 30),
+              link.close,
+            );
+          }
         }
-        return data;
+
+        if (cancelled.isCompleted) return;
+        keepIfStaticInfo(data);
+        yield data;
+        // If the edge answered immediately with an unverified copy while
+        // fetching a fresh replacement, swap it in silently once ready.
+        if (first.staleRefreshing && !cancelled.isCompleted) {
+          try {
+            final fresh = await reader.detailsWithFreshness(
+              request,
+              cancelled: cancelled.future,
+              refresh: true,
+              ifStoredAfter: first.storedAt,
+            );
+            if (!cancelled.isCompleted && fresh.rawBody != first.rawBody) {
+              var updated = fresh.details;
+              if (updated != null &&
+                  updated.tour != null &&
+                  updated.tours.length > 1 &&
+                  request.tour == null &&
+                  request.round == null &&
+                  request.coverage == null &&
+                  request.section != EventSection.news) {
+                updated = await _openingSectionDetails(
+                  ref,
+                  request,
+                  updated,
+                  cancelled,
+                );
+              }
+              if (!cancelled.isCompleted) {
+                keepIfStaticInfo(updated);
+                yield updated;
+              }
+            }
+          } catch (_) {
+            // Keep the already-rendered snapshot when the background check fails.
+          }
+        }
       } finally {
         if (loading && !cancelled.isCompleted) link.close();
       }

@@ -25,6 +25,12 @@
 export const EVENT_API_ORIGIN = 'https://chessever.com';
 const TTL_HEADER = 'X-ChessEver-Event-Edge-TTL';
 const STORED_AT = 'X-ChessEver-Apex-Stored-At';
+const CACHE_STATE_HEADER = 'X-ChessEver-Apex-Cache';
+const ACCEPT_STALE_HEADER = 'X-ChessEver-Accept-Stale';
+const REFRESH_HEADER = 'X-ChessEver-Refresh';
+const IF_STORED_AFTER_HEADER = 'X-ChessEver-If-Stored-After';
+// Preserved from upstream if a future backend supplies a real revision signal.
+export const REVISION_HEADER = 'X-ChessEver-Event-Revision';
 const CACHEABLE_TTLS = new Set([10, 600]);
 const PATHS = new Set(['/api/events/directory', '/api/events/detail', '/api/events/resolve']);
 // A broadcast's event address (/api/events/resolve?slug&id) changes only when
@@ -58,8 +64,12 @@ const MAX_SETTLE_MS = 4000;
 // precede this entry's own clock by the length of a read.
 const SETTLE_AFTER_SECONDS = 15;
 
-export function settleBudget(request, path, age) {
-  if (path !== '/api/events/directory' || !(age > SETTLE_AFTER_SECONDS)) return 0;
+export function settleBudget(request, path, age, unverified = false) {
+  if (path === '/api/events/directory') {
+    if (!(age > SETTLE_AFTER_SECONDS)) return 0;
+  } else if (!unverified) {
+    return 0;
+  }
   const value = request.headers.get(SETTLE_HEADER);
   return value && /^\d{1,5}$/.test(value) ? Math.min(Number(value), MAX_SETTLE_MS) : 0;
 }
@@ -96,9 +106,12 @@ export function eventApiCacheKey(request) {
 // One background or foreground read per key per isolate.
 const inflight = new Map();
 
-async function readUpstream(site, entry) {
+async function readUpstream(site, entry, { bypassUpstreamCache = false } = {}) {
   const response = await site.fetch(new Request(entry.upstream, {
-    headers: { Accept: 'application/json' },
+    headers: {
+      Accept: 'application/json',
+      ...(bypassUpstreamCache ? { 'Cache-Control': 'no-cache' } : {}),
+    },
     redirect: 'manual',
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   }));
@@ -137,13 +150,17 @@ function resolvedEventPath(bytes) {
   }
 }
 
-function refresh(site, entry, cache) {
+function refresh(site, entry, cache, options) {
   let pending = inflight.get(entry.key);
   if (pending) return pending;
-  pending = readUpstream(site, entry).then(async (result) => {
-    // A broadcast that lost its event address must stop opening that page at
-    // once, not after a day of stale answers. Only a server failure keeps it.
-    if (entry.path === RESOLVE_PATH && result.ttl === null && result.status < 500 && cache) {
+  pending = readUpstream(site, entry, options).then(async (result) => {
+    // A withdrawn or deleted event/broadcast must stop opening its old page at
+    // once. Never evict on a partial 200 without a TTL (e.g. incomplete About).
+    const gone = result.ttl === null && (
+      result.status === 404 || result.status === 410 ||
+      (entry.path === RESOLVE_PATH && result.status < 500)
+    );
+    if (gone && cache) {
       try {
         await cache.delete(entry.key);
       } catch {
@@ -170,9 +187,14 @@ function refresh(site, entry, cache) {
   return pending;
 }
 
-function answer(status, headers, body, state, age) {
+function answer(status, headers, body, state, age, storedAt = null) {
   const response = new Response(body, { status, headers });
-  response.headers.delete(STORED_AT);
+  if (state === 'stale-refreshing' && Number.isFinite(storedAt)) {
+    response.headers.set(STORED_AT, String(storedAt));
+  } else {
+    response.headers.delete(STORED_AT);
+  }
+  response.headers.set(CACHE_STATE_HEADER, state);
   response.headers.set('Cache-Control', 'no-store');
   if (age !== null) response.headers.set('Age', String(Math.max(0, Math.floor(age))));
   response.headers.append('Server-Timing', `apex-cache;desc="${state}"`);
@@ -195,9 +217,17 @@ function untilAborted(promise, signal) {
   });
 }
 
-export async function cachedEventApi(request, site, ctx, cache = globalThis.caches?.default) {
+export async function cachedEventApi(request, site, ctx, cache = globalThis.caches?.default, options = {}) {
   const entry = eventApiCacheKey(request);
   if (!entry) return site.fetch(request);
+
+  const crawler = Boolean(options.crawler);
+  const wantsRefresh = Boolean(options.fresh) ||
+    request.headers.get(REFRESH_HEADER) === '1' ||
+    /\bno-cache\b/i.test(request.headers.get('Cache-Control') ?? '');
+  const acceptsStale = !crawler && !wantsRefresh && request.headers.get(ACCEPT_STALE_HEADER) === '1';
+  const rawAfter = request.headers.get(IF_STORED_AFTER_HEADER);
+  const ifStoredAfter = rawAfter && /^\d{1,15}$/.test(rawAfter) ? Number(rawAfter) : null;
 
   let stored = null;
   if (cache) {
@@ -209,39 +239,54 @@ export async function cachedEventApi(request, site, ctx, cache = globalThis.cach
   }
   let age = Infinity;
   let ttl = 0;
+  let storedAt = NaN;
   if (stored) {
     ttl = Number(stored.headers.get(TTL_HEADER));
-    age = (Date.now() - Number(stored.headers.get(STORED_AT))) / 1000;
-    if (!CACHEABLE_TTLS.has(ttl) || !Number.isFinite(age) || age < 0) {
+    storedAt = Number(stored.headers.get(STORED_AT));
+    age = (Date.now() - storedAt) / 1000;
+    if (!CACHEABLE_TTLS.has(ttl) || !Number.isFinite(storedAt) || !Number.isFinite(age) || age < 0) {
       await stored.body?.cancel();
       stored = null;
     }
   }
-  if (stored && age < ttl) return answer(200, stored.headers, stored.body, 'hit', age);
-  if (stored && age < ttl + staleSeconds(entry.path, ttl)) {
-    const update = refresh(site, entry, cache).catch(() => null);
-    ctx?.waitUntil?.(update);
-    const budget = settleBudget(request, entry.path, age);
+  if (stored && wantsRefresh && ifStoredAfter !== null && storedAt > ifStoredAfter) {
+    return answer(200, stored.headers, stored.body, 'hit', age, storedAt);
+  }
+  // Keep the 10 s live/Current shield intact while no real revision signal exists.
+  if (stored && !wantsRefresh && ttl === 10 && age < ttl) {
+    return answer(200, stored.headers, stored.body, 'hit', age);
+  }
+  const unverified = Boolean(stored) && ttl !== 10;
+  if (stored && !wantsRefresh && (unverified || age >= ttl) &&
+      age < ttl + staleSeconds(entry.path, ttl)) {
+    const budget = !crawler ? settleBudget(request, entry.path, age, unverified) : 0;
+    const canServeStale = acceptsStale || (entry.path === '/api/events/directory' && !crawler);
     if (budget > 0) {
+      const update = refresh(site, entry, cache, { bypassUpstreamCache: true }).catch(() => null);
+      ctx?.waitUntil?.(update);
       let timer;
       const settled = await Promise.race([update, new Promise((resolve) => {
         timer = setTimeout(resolve, budget, null);
       })]);
       clearTimeout(timer);
-      // Only a replacement this cache would keep; anything else, the old page.
-      if (settled?.status === 200 && settled.ttl !== null) {
+      if (settled && settled.status < 500) {
         await stored.body?.cancel();
         return fromResult(settled, 'settled');
       }
+      return answer(200, stored.headers, stored.body, 'stale-refreshing', age, storedAt);
     }
-    return answer(200, stored.headers, stored.body, 'stale', age);
+    if (canServeStale) {
+      const update = refresh(site, entry, cache, { bypassUpstreamCache: true }).catch(() => null);
+      ctx?.waitUntil?.(update);
+      return answer(200, stored.headers, stored.body, 'stale-refreshing', age, storedAt);
+    }
   }
 
   try {
     // Keep the shared read alive when this caller gives up first. Without it
     // the runtime drops the read unsettled, `inflight` keeps it, and every
     // later visitor of this isolate waits on a read that never finishes.
-    const read = refresh(site, entry, cache);
+    const read = refresh(site, entry, cache, { bypassUpstreamCache: Boolean(stored) || wantsRefresh });
     ctx?.waitUntil?.(read.catch(() => null));
     const result = await untilAborted(read, request.signal);
     if (result.status < 500 || !stored) {
@@ -259,11 +304,11 @@ export async function cachedEventApi(request, site, ctx, cache = globalThis.cach
 }
 
 // A service binding stand-in whose Events API reads share the cache.
-export function cachedEventSite(site, ctx) {
+export function cachedEventSite(site, ctx, options = {}) {
   return {
     fetch(request) {
       const path = new URL(request.url).pathname;
-      return PATHS.has(path) ? cachedEventApi(request, site, ctx) : site.fetch(request);
+      return PATHS.has(path) ? cachedEventApi(request, site, ctx, undefined, options) : site.fetch(request);
     },
   };
 }
