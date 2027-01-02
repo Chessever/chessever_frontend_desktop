@@ -15,6 +15,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
+import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
@@ -523,4 +525,119 @@ void _directScreenTests() {
     addTearDown(container.dispose);
   });
 
+  test('eventDetailsProvider yields stale snapshot first, then swaps in refresh, clears on 404, and survives refresh failure', () async {
+    String eventJson(String slug, String title) =>
+        '{"card":{"slug":"$slug","title":"$title","state":"past"},'
+        '"sections":["about","games"],"initialSection":"about",'
+        '"tours":[{"id":"t1","slug":"$slug","title":"Open"}],'
+        '"tour":"t1","rounds":[],"entries":[],"coverage":["standings"]}';
+
+    final requests = <http.BaseRequest>[];
+    final queues = <String, List<http.Response>>{
+      'corrected': [
+        http.Response(
+          eventJson('corrected', 'Old Title'),
+          200,
+          headers: {
+            'content-type': 'application/json',
+            'x-chessever-apex-cache': 'stale-refreshing',
+            'x-chessever-apex-stored-at': '1000',
+          },
+        ),
+        http.Response(
+          eventJson('corrected', 'Corrected Title'),
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      ],
+      'deleted': [
+        http.Response(
+          eventJson('deleted', 'Old Title'),
+          200,
+          headers: {
+            'content-type': 'application/json',
+            'x-chessever-apex-cache': 'stale-refreshing',
+            'x-chessever-apex-stored-at': '2000',
+          },
+        ),
+        http.Response('{"error":"gone"}', 404),
+      ],
+      'failed': [
+        http.Response(
+          eventJson('failed', 'Old Title'),
+          200,
+          headers: {
+            'content-type': 'application/json',
+            'x-chessever-apex-cache': 'stale-refreshing',
+            'x-chessever-apex-stored-at': '3000',
+          },
+        ),
+        http.Response('denied', 403),
+      ],
+    };
+    final client = _QueuedHttpClient((req) {
+      requests.add(req);
+      final slug = req.url.queryParameters['slug']!;
+      return queues[slug]!.removeAt(0);
+    });
+    final eventsContainer = ProviderContainer(
+      overrides: [
+        sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
+        desktopEventsReaderProvider.overrideWithValue(DesktopEventsReader(client)),
+      ],
+    );
+    addTearDown(eventsContainer.dispose);
+
+    Future<List<String?>> collect(String slug, {required int expected}) async {
+      final seen = <String?>[];
+      final done = Completer<void>();
+      final req = (
+        slug: slug,
+        section: EventSection.games,
+        edition: null,
+        tour: 't1',
+        round: null,
+        coverage: null,
+      );
+      final sub = eventsContainer.listen(
+        eventDetailsProvider(req),
+        (_, next) {
+          if (next is AsyncData<EventDetails?>) {
+            seen.add(next.value?.card.title);
+            if (seen.length == expected && !done.isCompleted) done.complete();
+          }
+        },
+        fireImmediately: true,
+      );
+      await done.future.timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(Duration.zero);
+      sub.close();
+      return seen;
+    }
+
+    expect(await collect('corrected', expected: 2), ['Old Title', 'Corrected Title']);
+    expect(requests[0].headers['X-ChessEver-Accept-Stale'], '1');
+    expect(requests[1].headers['X-ChessEver-Refresh'], '1');
+    expect(requests[1].headers['X-ChessEver-If-Stored-After'], '1000');
+
+    expect(await collect('deleted', expected: 2), ['Old Title', null]);
+    expect(await collect('failed', expected: 1), ['Old Title']);
+    expect(queues['failed'], isEmpty);
+  });
+}
+
+class _QueuedHttpClient extends http.BaseClient {
+  _QueuedHttpClient(this._handler);
+  final http.Response Function(http.BaseRequest request) _handler;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final res = _handler(request);
+    return http.StreamedResponse(
+      Stream<List<int>>.value(res.bodyBytes),
+      res.statusCode,
+      headers: res.headers,
+      request: request,
+    );
+  }
 }

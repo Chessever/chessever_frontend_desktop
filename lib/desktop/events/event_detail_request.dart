@@ -16,6 +16,7 @@ Future<http.Response> fetchEventDetail(
   http.Client client,
   Uri uri, {
   Future<void>? cancelled,
+  Map<String, String>? headers,
 }) {
   final result = Completer<http.Response>();
   final abort = Completer<void>();
@@ -45,6 +46,7 @@ Future<http.Response> fetchEventDetail(
         uri,
         abortTrigger: abort.future,
       );
+      if (headers != null) request.headers.addAll(headers);
       final response = await http.Response.fromStream(
         await client.send(request),
       );

@@ -113,7 +113,17 @@ export async function cachedPageHead(kind, source, load, ctx, cache = globalThis
     ctx.waitUntil(pending.catch(() => null));
     return fallback;
   }
-  if (!country && stored.age >= FRESH_SECONDS) {
+  const event = kind === 'event';
+  if (event && current) {
+    // Crawlers index what they are given; never hand back an unverified event head.
+    const update = refresh(key, load, cache, lifetime, kind).catch(() => null);
+    ctx?.waitUntil?.(update);
+    const result = await update;
+    // A failed read keeps the stored head, as it does for a browser.
+    if (result?.gone || storable(result, kind)) return result;
+    return stored.value;
+  }
+  if (!country && (event || stored.age >= FRESH_SECONDS)) {
     const update = refresh(key, load, cache, lifetime, kind).catch(() => null);
     ctx?.waitUntil?.(update);
     if (current) {

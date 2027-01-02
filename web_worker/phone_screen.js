@@ -379,7 +379,12 @@ async function read(env, ctx, table, params, seconds) {
 async function eventTop(event, answer, ctx) {
   const cache = globalThis.caches?.default;
   const key = `${SITE}/.chessever-apex-cache/phone-screen/v1/event/${encodeURIComponent(event.endpoint.searchParams.get('slug'))}`;
-  const fresh = answer().then(data => {
+  const fresh = answer().then(async result => {
+    if (result?.gone) {
+      if (cache) await cache.delete(key).catch(() => {});
+      return { gone: true };
+    }
+    const data = result?.data;
     if (!data?.card?.title) return null;
     const { slug, title, location, start, end, state } = data.card;
     const top = { at: Date.now(), card: { slug, title, location, start, end, state },
@@ -388,9 +393,13 @@ async function eventTop(event, answer, ctx) {
     return top;
   });
   const kept = await cache?.match(key).then(hit => hit?.json()).catch(() => null);
-  if (!kept) return fresh;
+  if (!kept) {
+    const loaded = await fresh;
+    return loaded?.gone ? null : loaded;
+  }
   ctx?.waitUntil?.(fresh.catch(() => {}));
   const soon = await Promise.race([fresh.catch(() => null), new Promise(resolve => setTimeout(resolve, 30))]);
+  if (soon?.gone) return null;
   if (soon) return soon;
   if (Date.now() - kept.at > 600_000) kept.card.state = null;
   return kept;
@@ -425,8 +434,19 @@ function drawing(url, event, env, ctx, events) {
   if (event) {
     if (event.endpoint.searchParams.has('q')) return null;
     const answer = async () => {
-      const response = await events.fetch(new Request(event.endpoint, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(READ_MS) }));
-      if (response.ok) return response.json();
+      const detail = !event.endpoint.pathname.endsWith('/directory');
+      const response = await events.fetch(new Request(event.endpoint, {
+        headers: { Accept: 'application/json', ...(detail ? { 'X-ChessEver-Refresh': '1' } : {}) },
+        signal: AbortSignal.timeout(READ_MS),
+      }));
+      if (response.status === 404 || response.status === 410) {
+        await response.body?.cancel();
+        return detail ? { gone: true } : null;
+      }
+      if (response.ok) {
+        const data = await response.json();
+        return detail ? { data } : data;
+      }
       await response.body?.cancel();
       return null;
     };
