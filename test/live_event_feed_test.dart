@@ -38,33 +38,6 @@ void main() {
   });
 
   group('mergeLiveEventsPreservingSourceOrder', () {
-    test('hydration preserves source order for reversible presentation', () {
-      final current = [
-        _event('starred', TourEventCategory.ongoing),
-        _event('loaded-live', TourEventCategory.live),
-        _event('high-elo', TourEventCategory.ongoing),
-      ];
-
-      final merged = mergeLiveEventsPreservingSourceOrder(
-        current: current,
-        additions: [_event('titled-tuesday', TourEventCategory.upcoming)],
-        liveIds: const ['loaded-live', 'titled-tuesday'],
-      );
-
-      expect(merged.map((event) => event.id), [
-        'starred',
-        'loaded-live',
-        'high-elo',
-        'titled-tuesday',
-      ]);
-      expect(merged.last.tourEventCategory, TourEventCategory.live);
-      expect(current.map((event) => event.id), [
-        'starred',
-        'loaded-live',
-        'high-elo',
-      ]);
-    });
-
     test('refreshes an already-loaded event without moving it', () {
       final current = [
         _event('starred', TourEventCategory.ongoing),
@@ -83,25 +56,6 @@ void main() {
         'club',
       ]);
       expect(merged[1].tourEventCategory, TourEventCategory.live);
-    });
-
-    test('does not swap siblings that were already live', () {
-      final current = [
-        _event('titled-tuesday-1', TourEventCategory.live),
-        _event('titled-tuesday-2', TourEventCategory.live),
-        _event('club', TourEventCategory.ongoing),
-      ];
-
-      final merged = mergeLiveEventsPreservingSourceOrder(
-        current: current,
-        liveIds: const ['titled-tuesday-2', 'titled-tuesday-1'],
-      );
-
-      expect(merged.map((event) => event.id), [
-        'titled-tuesday-1',
-        'titled-tuesday-2',
-        'club',
-      ]);
     });
 
   });

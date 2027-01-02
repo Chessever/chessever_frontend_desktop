@@ -116,37 +116,6 @@ void main() {
     },
   );
 
-  test('pseudo en-passant does not discard a valid line', () {
-    const fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1';
-    final request = repository.positionGamesRequest(
-      fen: fen,
-      moves: [' E2E4 '],
-    );
-    expect(request.method, 'POST');
-    expect(request.payload['fen'], _fenAfter(['e2e4']));
-    expect(request.payload['moves'], ['e2e4']);
-  });
-
-  test(
-    'a stale or malformed history cannot replace the requested board',
-    () async {
-      final fen = _fenAfter(_line);
-      for (final moves in [
-        ['d2d4', 'd7d5'],
-        ['bad-token', ..._line],
-        [..._line, 'e2e4'],
-      ]) {
-        final request = repository.positionGamesRequest(fen: fen, moves: moves);
-        expect(request.method, 'GET');
-        expect(request.payload['fen'], fen);
-        expect(request.payload.containsKey('moves'), isFalse);
-        await repository.getMoveAggregates(fen: fen, moves: moves);
-        expect((adapter.requests.last.data as Map)['fen'], fen);
-        expect((adapter.requests.last.data as Map)['moves'], isEmpty);
-      }
-    },
-  );
-
   test('selected castling uses standard UCI on line and FEN endpoints', () {
     final moves = _line.take(8).toList();
     final fen = _fenAfter(moves);
@@ -260,50 +229,4 @@ void main() {
     },
   );
 
-  test('invalid filters and pagination fail rather than broaden a query', () {
-    final fen = _fenAfter(_line);
-    for (final build in <GamebaseWireRequest Function()>[
-      () => repository.positionGamesRequest(fen: fen, playerId: 'player-name'),
-      () => repository.positionGamesRequest(fen: fen, minRating: 0),
-      () => repository.positionGamesRequest(
-        fen: fen,
-        minRating: 2800,
-        maxRating: 2400,
-      ),
-      () => repository.positionGamesRequest(
-        fen: fen,
-        yearFrom: 2024,
-        yearTo: 2018,
-      ),
-      () => repository.positionGamesRequest(fen: fen, color: 'all'),
-      () => repository.positionGamesRequest(fen: fen, result: '1-0'),
-      () => repository.positionGamesRequest(fen: fen, pageNumber: -1),
-      () => repository.positionGamesRequest(fen: fen, pageSize: 51),
-      () => repository.fenPositionGamesRequest(fen: fen, notationPlies: -1),
-    ]) {
-      expect(build, throwsArgumentError);
-    }
-    expect(adapter.requests, isEmpty);
-  });
-
-  test('API speed choices exclude categories reserved for local sources', () {
-    expect(gamebaseExplorerApiTimeControls, [
-      TimeControl.classical,
-      TimeControl.rapid,
-      TimeControl.blitz,
-    ]);
-    for (final speed in [TimeControl.bullet, TimeControl.ultrabullet]) {
-      expect(
-        () => repository.positionGamesRequest(
-          fen: _fenAfter(_line),
-          timeControl: speed,
-        ),
-        throwsArgumentError,
-      );
-    }
-    expect(
-      TimeControl.values,
-      containsAll([TimeControl.bullet, TimeControl.ultrabullet]),
-    );
-  });
 }

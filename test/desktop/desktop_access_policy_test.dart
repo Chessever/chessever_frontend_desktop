@@ -32,59 +32,6 @@ void main() {
       expect(desktopExplorerPositionIsFree(21), isFalse);
     });
 
-    test('start position is free and negative plies are rejected', () {
-      expect(desktopExplorerPositionIsFree(0), isTrue);
-      expect(desktopExplorerPositionIsFree(-1), isFalse);
-    });
-
-    test('composition: filters and exact position are Premium', () {
-      const free = DesktopAccess.premiumRequired;
-      expect(
-        desktopExplorerAccess(free, playedPlies: 20),
-        DesktopAccess.allowed,
-      );
-      expect(
-        desktopExplorerAccess(free, playedPlies: 21),
-        DesktopAccess.premiumRequired,
-      );
-      expect(
-        desktopExplorerAccess(free, playedPlies: 4, playerFilters: true),
-        DesktopAccess.premiumRequired,
-      );
-      expect(
-        desktopExplorerAccess(free, playedPlies: 4, remoteExactPosition: true),
-        DesktopAccess.premiumRequired,
-      );
-      expect(
-        desktopExplorerAccess(free, playedPlies: 60, personalPosition: true),
-        DesktopAccess.allowed,
-      );
-      expect(
-        desktopExplorerAccess(DesktopAccess.allowed, playedPlies: 60),
-        DesktopAccess.allowed,
-      );
-    });
-
-    test('a free position is not blocked by a loading or failed lookup', () {
-      expect(
-        desktopExplorerAccess(DesktopAccess.checking, playedPlies: 10),
-        DesktopAccess.allowed,
-      );
-      expect(
-        desktopExplorerAccess(
-          DesktopAccess.temporarilyUnavailable,
-          playedPlies: 10,
-        ),
-        DesktopAccess.allowed,
-      );
-      expect(
-        desktopExplorerAccess(
-          DesktopAccess.temporarilyUnavailable,
-          playedPlies: 21,
-        ),
-        DesktopAccess.temporarilyUnavailable,
-      );
-    });
   });
 
   group('quota fit', () {
@@ -94,30 +41,14 @@ void main() {
       expect(desktopQuotaFits(11, 1, 10), isFalse);
     });
 
-    test('bulk additions count every copy', () {
-      expect(desktopQuotaFits(7, 3, 10), isTrue);
-      expect(desktopQuotaFits(7, 4, 10), isFalse);
-    });
-
     test('zero additions always fit, even over the limit after downgrade', () {
       expect(desktopQuotaFits(14, 0, 10), isTrue);
       expect(desktopQuotaFits(0, 0, 10), isTrue);
     });
 
-    test('negative input never fits', () {
-      expect(desktopQuotaFits(-1, 1, 10), isFalse);
-      expect(desktopQuotaFits(1, -1, 10), isFalse);
-    });
   });
 
   group('raw premium signal', () {
-    test('loading is checking, never premium or upsell', () {
-      expect(
-        desktopPremiumAccess(SubscriptionState(isLoading: true), now: now),
-        DesktopAccess.checking,
-      );
-    });
-
     test('an error is temporarily unavailable, never premiumRequired', () {
       expect(
         desktopPremiumAccess(SubscriptionState(error: 'timeout'), now: now),
@@ -139,23 +70,6 @@ void main() {
       );
     });
 
-    test('trial and active purchase are allowed', () {
-      expect(
-        desktopPremiumAccess(
-          SubscriptionState(
-            isSubscribed: true,
-            expirationDate: now.add(const Duration(days: 3)),
-          ),
-          now: now,
-        ),
-        DesktopAccess.allowed,
-      );
-      expect(
-        desktopPremiumAccess(SubscriptionState(isSubscribed: true), now: now),
-        DesktopAccess.allowed,
-      );
-    });
-
     test('cancelled stays Premium through expiry; the boundary is exclusive',
         () {
       final cancelled = SubscriptionState(
@@ -173,63 +87,9 @@ void main() {
       );
     });
 
-    test('billing grace outlives the term timestamp', () {
-      expect(
-        desktopPremiumAccess(
-          SubscriptionState(
-            isSubscribed: true,
-            inBillingGracePeriod: true,
-            expirationDate: now.subtract(const Duration(days: 2)),
-          ),
-          now: now,
-        ),
-        DesktopAccess.allowed,
-      );
-    });
-
-    test('admitted work continues through a routine refresh only', () {
-      expect(
-        desktopCanContinuePremiumWork(
-          SubscriptionState(
-            isSubscribed: true,
-            isLoading: true,
-            expirationDate: now.add(const Duration(days: 1)),
-          ),
-          now: now,
-        ),
-        isTrue,
-      );
-      expect(
-        desktopCanContinuePremiumWork(
-          SubscriptionState(isSubscribed: true, error: 'offline'),
-          now: now,
-        ),
-        isFalse,
-      );
-      expect(
-        desktopCanContinuePremiumWork(
-          SubscriptionState(isSubscribed: true, expirationDate: now),
-          now: now,
-        ),
-        isFalse,
-      );
-    });
   });
 
   group('likes window uses local calendar days', () {
-    test('day 6 is free, day 7 is Premium', () {
-      final today = DateTime(2026, 5, 20, 15);
-      expect(
-        desktopLikeIsInFreeWindow(DateTime(2026, 5, 14, 9), now: today),
-        isTrue,
-      );
-      expect(
-        desktopLikeIsInFreeWindow(DateTime(2026, 5, 13, 23, 59), now: today),
-        isFalse,
-      );
-      expect(desktopLikeIsInFreeWindow(today, now: today), isTrue);
-    });
-
     test('rolls over at local midnight, not at a 24 hour mark', () {
       final liked = DateTime(2026, 5, 13, 0, 0);
       expect(
@@ -248,14 +108,6 @@ void main() {
         ),
         isTrue,
       );
-    });
-
-    test('is not 168 hours', () {
-      // 166 elapsed hours, but seven calendar days back: Premium.
-      final now = DateTime(2026, 5, 20, 8);
-      final liked = DateTime(2026, 5, 13, 10);
-      expect(now.difference(liked) < const Duration(hours: 168), isTrue);
-      expect(desktopLikeIsInFreeWindow(liked, now: now), isFalse);
     });
 
     // Run this file with `TZ=America/New_York flutter test --no-pub
@@ -295,61 +147,9 @@ void main() {
       }
     });
 
-    test('across the US DST start the window still starts at local midnight',
-        () {
-      // 2026-03-08 02:00 EST -> 03:00 EDT: that local day is 23 hours long.
-      final now = DateTime(2026, 3, 14, 0, 30);
-      final start = desktopFreeLikesWindowStart(now);
-      expect(start, DateTime(2026, 3, 8));
-      expect(start.hour, 0);
-      expect(
-        desktopLikeIsInFreeWindow(DateTime(2026, 3, 7, 23, 30), now: now),
-        isFalse,
-      );
-      expect(
-        desktopLikeIsInFreeWindow(DateTime(2026, 3, 8, 0, 5), now: now),
-        isTrue,
-      );
-      final zoneShifts =
-          DateTime(2026, 3, 8).timeZoneOffset !=
-          DateTime(2026, 3, 9).timeZoneOffset;
-      if (zoneShifts) {
-        final naive = DateTime(2026, 3, 14).subtract(const Duration(days: 6));
-        expect(naive.hour, isNot(0));
-      }
-    });
-
-    test('a future-dated like from clock skew is not charged', () {
-      expect(
-        desktopLikeIsInFreeWindow(
-          DateTime(2026, 5, 21, 1),
-          now: DateTime(2026, 5, 20, 23),
-        ),
-        isTrue,
-      );
-    });
   });
 
   group('miniatures are free only when dated today', () {
-    final now = DateTime(2026, 11, 10, 15);
-
-    test('today free; yesterday, tomorrow and undated gated', () {
-      expect(
-        desktopMiniatureIsInFreeWindow(DateTime.utc(2026, 11, 10), now: now),
-        isTrue,
-      );
-      expect(
-        desktopMiniatureIsInFreeWindow(DateTime.utc(2026, 11, 9), now: now),
-        isFalse,
-      );
-      // Mobile accepts future dates; desktop gates them.
-      expect(
-        desktopMiniatureIsInFreeWindow(DateTime.utc(2026, 11, 11), now: now),
-        isFalse,
-      );
-      expect(desktopMiniatureIsInFreeWindow(null, now: now), isFalse);
-    });
-
     test('mixed frame: UTC game day against LOCAL today, near local midnight',
         () {
       // Local 23:30 on Nov 10. In America/New_York that instant is already

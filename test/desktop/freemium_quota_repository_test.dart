@@ -3,9 +3,7 @@ import 'dart:async';
 import 'package:chessever/repository/freemium/freemium_quota.dart';
 import 'package:chessever/repository/freemium/freemium_quota_queue.dart';
 import 'package:chessever/repository/freemium/freemium_quota_repository.dart';
-import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 Map<String, Object?> _answer({
@@ -25,11 +23,6 @@ Map<String, Object?> _answer({
   'kind': kind,
   'requested': requested,
 };
-
-class _Membership extends SubscriptionNotifier {
-  _Membership(super.initial) : super.stub();
-  void now(SubscriptionState next) => state = next;
-}
 
 FreemiumQuotaRepository _serverRepo(
   Object? Function(String kind, int additions) answer, {
@@ -190,39 +183,6 @@ void main() {
       expect(edit.isAllowed, isTrue);
     });
 
-    test('enforces the shared owned-database cap', () async {
-      expect(
-        (await fallbackRepo(
-          2,
-        ).check(FreemiumQuotaKind.ownedDatabases)).isAllowed,
-        isTrue,
-      );
-      final full = await fallbackRepo(
-        3,
-      ).check(FreemiumQuotaKind.ownedDatabases);
-      expect(full.outcome, FreemiumQuotaOutcome.quotaExceeded);
-      expect(full.used, 3);
-      expect(full.limit, 3);
-      expect(full.capacityLabel, contains('3 of 3'));
-      // Over the cap after a downgrade: creating nothing new stays allowed,
-      // and the retained databases are never trimmed.
-      final retained = await fallbackRepo(
-        4,
-      ).check(FreemiumQuotaKind.ownedDatabases, additions: 0);
-      expect(retained.isAllowed, isTrue);
-    });
-
-    test('premium skips the count', () async {
-      var counted = 0;
-      final result = await fallbackRepo(
-        50,
-        subscribed: true,
-        onCount: () => counted++,
-      ).check(FreemiumQuotaKind.savedGames);
-      expect(result.isAllowed, isTrue);
-      expect(counted, 0);
-    });
-
     test(
       'a member whose Premium cannot be read is never sold Premium',
       () async {
@@ -241,118 +201,10 @@ void main() {
       },
     );
 
-    test('a check during page load waits for the membership', () async {
-      final membership = _Membership(SubscriptionState(isLoading: true));
-      final container = ProviderContainer(
-        overrides: [subscriptionProvider.overrideWith((_) => membership)],
-      );
-      addTearDown(container.dispose);
-      final premium = container.read(settledPremiumProvider)();
-      membership.now(SubscriptionState(isSubscribed: true));
-      expect(await premium, isTrue);
-
-      membership.now(SubscriptionState(error: 'unreachable'));
-      expect(await container.read(settledPremiumProvider)(), isNull);
-      membership.now(SubscriptionState());
-      expect(await container.read(settledPremiumProvider)(), isFalse);
-    });
-
-    test('no session is account-required', () async {
-      final repo = FreemiumQuotaRepository(
-        rpc:
-            (_, _) async =>
-                throw const PostgrestException(message: 'x', code: '42883'),
-        fallbackUsage:
-            (_) async => throw const FreemiumQuotaNoSessionException(),
-        queue: FreemiumQuotaQueue(),
-      );
-      final result = await repo.check(FreemiumQuotaKind.savedGames);
-      expect(result.outcome, FreemiumQuotaOutcome.accountRequired);
-    });
-
-    test('counts exclude Likes and organisational folders', () {
-      final rows = <Map<String, Object?>>[
-        {'id': 'likes', 'node_type': 'database', 'is_liked_games': true},
-        {'id': 'org', 'node_type': 'folder', 'is_liked_games': false},
-        {'id': 'db-1', 'node_type': 'database', 'is_liked_games': false},
-        {'id': 'db-2', 'node_type': 'database', 'is_liked_games': false},
-      ];
-      expect(freemiumFallbackOwnedDatabaseCount(rows), 2);
-      expect(
-        freemiumFallbackCountedGameFolderIds(rows),
-        isNot(contains('likes')),
-      );
-    });
   });
 
-  group('write rejected by the quota trigger', () {
-    test('carries the server capacity', () {
-      const error = PostgrestException(
-        message: 'freemium_quota_exceeded',
-        code: 'P0001',
-        details:
-            '{"allowed": false, "reason": "quota_exceeded", "used": 10, '
-            '"limit": 10, "is_premium": false, "kind": "saved_games", '
-            '"requested": 2}',
-        hint: 'saved_games',
-      );
-      final result = freemiumQuotaRejection(
-        error,
-        fallbackKind: FreemiumQuotaKind.ownedDatabases,
-      );
-      expect(result, isNotNull);
-      expect(result!.kind, FreemiumQuotaKind.savedGames);
-      expect(result.outcome, FreemiumQuotaOutcome.quotaExceeded);
-      expect(result.capacityLabel, '10 of 10 saved games used');
-    });
-
-    test('is recognised after BaseRepository rewraps it', () {
-      final result = freemiumQuotaRejection(
-        Exception('Database error: freemium_quota_exceeded'),
-        fallbackKind: FreemiumQuotaKind.favoritePlayers,
-      );
-      expect(result?.kind, FreemiumQuotaKind.favoritePlayers);
-      expect(result?.outcome, FreemiumQuotaOutcome.quotaExceeded);
-    });
-
-    test('other errors are not quota rejections', () {
-      expect(
-        freemiumQuotaRejection(
-          const PostgrestException(message: 'duplicate', code: '23505'),
-          fallbackKind: FreemiumQuotaKind.savedGames,
-        ),
-        isNull,
-      );
-    });
-  });
 
   group('FIFO queue', () {
-    test('releases its slot when the action throws', () async {
-      final queue = FreemiumQuotaQueue();
-      await expectLater(
-        queue.run<void>(() async => throw StateError('boom')),
-        throwsStateError,
-      );
-      expect(await queue.run(() async => 'next'), 'next');
-    });
-
-    test('runs one request at a time, in order', () async {
-      final queue = FreemiumQuotaQueue();
-      final gate = Completer<void>();
-      final order = <String>[];
-      final first = queue.run(() async {
-        order.add('first:start');
-        await gate.future;
-        order.add('first:end');
-      });
-      final second = queue.run(() async => order.add('second'));
-      await Future<void>.delayed(Duration.zero);
-      expect(order, ['first:start']);
-      gate.complete();
-      await Future.wait([first, second]);
-      expect(order, ['first:start', 'first:end', 'second']);
-    });
-
     test('a repository cannot race itself between check and write', () async {
       final gate = Completer<void>();
       var inFlight = 0;

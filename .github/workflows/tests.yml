@@ -53,6 +53,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Without the pictures, models and mobile projects, which no test reads.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/assets/*
+            /assets/data/
+            !/ios/
+            !/android/
+            !/metadata/
+            !/web/board-3d/
 
       - name: Set up Flutter
         uses: ./.github/actions/setup-flutter
@@ -61,15 +71,22 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
           # Its own caches, so a test run never fills one a deploy builds from.
-          cache-key: "tests-flutter-:os:-:channel:-:version:-:arch:-:hash:"
+          cache-key: "tests-slim-flutter-:os:-:channel:-:version:-:arch:-:hash:"
           pub-cache-key: "tests-pub-:os:-:channel:-:version:-:arch:-:hash:"
+
+      # Tests run in the host's debug engine. The other engines are most of the
+      # SDK, so they are dropped before the cache is saved.
+      - name: Slim Flutter down
+        run: |
+          cd "$FLUTTER_ROOT/bin/cache"
+          rm -rf flutter_web_sdk artifacts/engine/{android,ios,darwin,windows}* artifacts/engine/*-{profile,release}
 
       # What Flutter builds before the first test: the native packages (two
       # minutes) and the compiled app, which it then only updates. A new copy a
-      # week is enough.
-      - name: Name this week's build cache
-        id: week
-        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+      # day keeps that update small.
+      - name: Name today's build cache
+        id: day
+        run: echo "day=$(date +%F)" >> "$GITHUB_OUTPUT"
 
       - name: Cache the build
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
@@ -78,7 +95,7 @@ jobs:
             .dart_tool/hooks_runner
             build/native_assets
             build/test_cache
-          key: tests-build-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}-${{ steps.week.outputs.week }}
+          key: tests-build-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}-${{ steps.day.outputs.day }}
           restore-keys: |
             tests-build-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}-
             tests-build-${{ env.FLUTTER_VERSION }}-

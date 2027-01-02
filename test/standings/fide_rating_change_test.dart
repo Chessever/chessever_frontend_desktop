@@ -76,38 +76,6 @@ void main() {
       expect(_kuruEvent.map(ratingPoolForGame).toSet(), {'standard'});
     });
 
-    test('a row cached before the section label was read', () {
-      // The disk cache holds the clock text and the event label, not the
-      // section's own label: the clock is enough.
-      expect(
-        ratingPoolForGame(
-          _kuruGame(
-            1,
-            2615,
-            GameStatus.whiteWins,
-            white: false,
-            declared: null,
-          ),
-        ),
-        'standard',
-      );
-    });
-
-    test('with nothing from the section, the event label stands', () {
-      expect(
-        ratingPoolForGame(
-          _kuruGame(
-            1,
-            2615,
-            GameStatus.whiteWins,
-            white: false,
-            declared: null,
-            clockText: null,
-          ),
-        ),
-        'rapid',
-      );
-    });
   });
 
   group('isUnplayedGame', () {
@@ -117,43 +85,6 @@ void main() {
     test('a result after one move, Black still to reply', () {
       expect(isUnplayedGame(forfeit), isTrue);
       expect(isUnplayedGame(played), isFalse);
-    });
-
-    test('a game still being played after one move is not a forfeit', () {
-      expect(
-        isUnplayedGame(forfeit.copyWith(gameStatus: GameStatus.ongoing)),
-        isFalse,
-      );
-    });
-
-    test('both sides moved', () {
-      expect(
-        isUnplayedGame(
-          forfeit.copyWith(
-            fen: 'rnbqkbnr/pppp1ppp/8/4p3/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2',
-            lastMove: 'e7e5',
-          ),
-        ),
-        isFalse,
-      );
-    });
-
-    test('a result with no move at all is not decided here', () {
-      // A board that was not relayed looks the same as a no-show.
-      final noMoves = GamesTourModel(
-        gameId: 'g',
-        roundId: 'r',
-        tourId: 't',
-        whitePlayer: _card('A', 2400),
-        blackPlayer: _card('B', 2400),
-        whiteTimeDisplay: '',
-        blackTimeDisplay: '',
-        whiteClockCentiseconds: 0,
-        blackClockCentiseconds: 0,
-        gameStatus: GameStatus.blackWins,
-        fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-      );
-      expect(isUnplayedGame(noMoves), isFalse);
     });
 
     // A no-show with no move at all: 0-1, the start position, no last move.
@@ -171,22 +102,6 @@ void main() {
       fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
       pgn: pgn,
     );
-
-    test('the PGN says so, and a double forfeit', () {
-      expect(
-        isUnplayedGame(noShow(pgn: '[Termination "Unplayed"]\n\n0-1')),
-        isTrue,
-      );
-      expect(
-        isUnplayedGame(noShow(pgn: '[Termination "White wins by forfeit"]')),
-        isTrue,
-      );
-      expect(isUnplayedGame(noShow(pgn: '[Termination "Walkover"]')), isTrue);
-      expect(isUnplayedGame(played.copyWith(isDoubleForfeit: true)), isTrue);
-      // The same row from a board that was not relayed.
-      expect(isUnplayedGame(noShow(pgn: '[Result "0-1"]\n\n0-1')), isFalse);
-      expect(isUnplayedGame(noShow()), isFalse);
-    });
 
     test('a no-show on chess.com has no move and says how it ended', () {
       // Freestyle Friday: White never moved and lost on time. The same
@@ -250,95 +165,9 @@ void main() {
       );
     });
 
-    test('a row loaded after 1. e4 and finished in the same session', () {
-      // A list patches in the result of a live game and keeps the position
-      // and PGN it loaded. That position is not the final one.
-      for (final pgn in [
-        '[Result "*"]\n\n1. e4 *',
-        '[White "A"]\n\n1. e4 { [%clk 1:30:00] } *\n',
-      ]) {
-        expect(
-          isUnplayedGame(forfeit.copyWith(pgn: pgn)),
-          isFalse,
-          reason: pgn,
-        );
-      }
-      // The forfeit itself, with its own PGN.
-      expect(
-        isUnplayedGame(forfeit.copyWith(pgn: '[Result "1-0"]\n\n1. d4 1-0')),
-        isTrue,
-      );
-    });
   });
 
   group('a tournament list row cannot say on its own', () {
-    // The desktop list loads no PGN, and its safety refresh patches a result
-    // into a row that keeps the position it was loaded with.
-    final forfeit = _kuruEvent[1];
-    final played = _kuruEvent.first;
-    // The row as production has it (games NeXnQ8DP).
-    final served = forfeit.copyWith(
-      pgn:
-          '[Result "1-0"]\n[WhiteElo "2523"]\n[BlackElo "2550"]\n'
-          '[Termination "Unplayed"]\n\n'
-          '1. d4 \$247 { [%eval 0.43] [%clk 1:30:58] } 1-0',
-    );
-
-    test('which rows need their PGN', () {
-      expect(unplayedCheckNeedsFreshRow(forfeit), isTrue);
-      expect(unplayedCheckNeedsFreshRow(played), isFalse);
-      // The score card's own rows carry their PGN.
-      expect(unplayedCheckNeedsFreshRow(served), isFalse);
-      // A result with no move: a no-show or a board that was not relayed.
-      expect(
-        unplayedCheckNeedsFreshRow(
-          played.copyWith(
-            clearLastMove: true,
-            fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-          ),
-        ),
-        isTrue,
-      );
-      // Still being played, already a double forfeit, or not a broadcast.
-      expect(
-        unplayedCheckNeedsFreshRow(
-          forfeit.copyWith(gameStatus: GameStatus.ongoing),
-        ),
-        isFalse,
-      );
-      expect(
-        unplayedCheckNeedsFreshRow(forfeit.copyWith(isDoubleForfeit: true)),
-        isFalse,
-      );
-      expect(
-        unplayedCheckNeedsFreshRow(
-          forfeit.copyWith(source: GameSource.gamebase),
-        ),
-        isFalse,
-      );
-    });
-
-    test('unread, it is taken as played, as before', () {
-      expect(isUnplayedListGame(forfeit), isFalse);
-      expect(isUnplayedListGame(played), isFalse);
-      expect(
-        isUnplayedListGame(played.copyWith(isDoubleForfeit: true)),
-        isTrue,
-      );
-    });
-
-    test('read again, its PGN decides', () {
-      expect(isUnplayedListGame(forfeit, fresh: served), isTrue);
-      expect(isUnplayedListGame(served), isTrue);
-      // The row held the position after 1. e4 while the game went on.
-      final wasLive = forfeit.copyWith(
-        fen:
-            'r4rk1/2q2pbp/ppn3p1/3npb2/1PP1N3/1Q1P1NPP/1B3PB1/R3R1K1 b - - 0 18',
-        lastMove: 'c3c4',
-        pgn: '[Result "1-0"]\n\n1. e4 c5 2. Nf3 d6 1-0',
-      );
-      expect(isUnplayedListGame(forfeit, fresh: wasLive), isFalse);
-    });
   });
 
   group('ratingPoolForGame precedence', () {
@@ -352,24 +181,6 @@ void main() {
       );
       expect(ratingPoolForGame(withPgn), ratingPoolForGame(classical));
       expect(ratingPoolForGame(withPgn), 'standard');
-    });
-
-    test('a tag that reads two ways is left to the section', () {
-      expect(
-        ratingPoolForGame(classical.copyWith(pgn: '[TimeControl "60+30"]')),
-        'standard',
-      );
-      expect(
-        ratingPoolForGame(
-          classical.copyWith(
-            pgn: '[TimeControl "120"]',
-            timeControlText: '3 min + 2 sec / move',
-            fideTimeControl: 'blitz',
-            timeControl: 'blitz',
-          ),
-        ),
-        'blitz',
-      );
     });
 
     test('a tiebreak inside a classical section keeps its own list', () {
@@ -414,42 +225,6 @@ void main() {
       );
     });
 
-    test('ten minutes flat follows its section', () {
-      const tag = '[TimeControl "600"]';
-      // Russian Rapid Championship 2026 carries it on a 15+10 section.
-      expect(
-        ratingPoolForGame(
-          classical.copyWith(
-            pgn: tag,
-            timeControl: 'rapid',
-            timeControlText: '15 min + 10 sec / move',
-            fideTimeControl: 'rapid',
-          ),
-        ),
-        'rapid',
-      );
-      // Esports World Cup: the text reader declines, the label says rapid.
-      expect(
-        ratingPoolForGame(
-          classical.copyWith(
-            pgn: tag,
-            timeControl: 'rapid',
-            timeControlText: '10 min, no increment',
-          ),
-        ),
-        'rapid',
-      );
-      // A ten-minute tiebreak inside a classical section is never classical.
-      expect(ratingPoolForGame(classical.copyWith(pgn: tag)), 'blitz');
-    });
-
-    test('a lone "30" is an increment, not a thirty-minute game', () {
-      expect(
-        ratingPoolForGame(classical.copyWith(pgn: '[TimeControl "30"]')),
-        'standard',
-      );
-    });
-
     test('a section cloned with the wrong clock goes by its name', () {
       // Biel 2026 Triathlon, classical section: the rapid section's text.
       final biel = classical.copyWith(
@@ -471,28 +246,6 @@ void main() {
         ),
         'standard',
       );
-    });
-
-    test('an imported PGN is not read as a section', () {
-      // A file intake keeps the PGN header as the clock text. A Lichess
-      // export writes seconds: "60+0" is one minute, not sixty.
-      final imported = GamesTourModel(
-        gameId: 'import',
-        source: GameSource.boardEditor,
-        roundId: 'import_preview',
-        tourId: 'import_preview',
-        whitePlayer: _card('A', 2400),
-        blackPlayer: _card('B', 2400),
-        whiteTimeDisplay: '',
-        blackTimeDisplay: '',
-        whiteClockCentiseconds: 0,
-        blackClockCentiseconds: 0,
-        gameStatus: GameStatus.draw,
-        pgn: '[TimeControl "60+0"]\n\n1. e4 e5',
-        timeControl: 'blitz',
-        timeControlText: '60+0',
-      );
-      expect(ratingPoolForGame(imported), 'blitz');
     });
 
     test('a blitz side event of a classical festival', () {

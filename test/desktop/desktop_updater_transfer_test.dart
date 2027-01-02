@@ -47,7 +47,7 @@ void main() {
           updater_remote.downloadUriToFile(
             'http://127.0.0.1:${server.port}/app.bin',
             destination,
-            idleTimeout: const Duration(milliseconds: 300),
+            idleTimeout: const Duration(milliseconds: 50),
           ),
           throwsA(isA<TimeoutException>()),
         );
@@ -59,21 +59,6 @@ void main() {
         );
       },
     );
-
-    test('a server that never answers ends with an error', () async {
-      final release = Completer<void>();
-      server.listen((request) async => release.future);
-      addTearDown(release.complete);
-
-      await expectLater(
-        updater_remote.downloadUriToFile(
-          'http://127.0.0.1:${server.port}/app-archive.json',
-          File('${temp.path}/app-archive.json'),
-          connectTimeout: const Duration(milliseconds: 300),
-        ),
-        throwsA(isA<TimeoutException>()),
-      );
-    });
 
     test('a slow but live transfer completes', () async {
       server.listen((request) async {

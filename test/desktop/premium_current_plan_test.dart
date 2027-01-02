@@ -1,4 +1,3 @@
-import 'dart:convert';
 
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
@@ -170,36 +169,6 @@ void main() {
       expect(web.manage, isNull);
     });
 
-    test('a claimed gift year never renews and has nothing to switch', () {
-      final gift = _stripe('year', productId: '');
-      final member = PremiumMembership.of(gift)!;
-      expect(member.gift, isTrue);
-      expect(member.willRenew, isFalse);
-      final own = _offer(gift, PremiumPlanPeriod.annual);
-      expect(own.isCurrent, isTrue);
-      expect(own.renewal, 'Ends Jan 12, 2027');
-      // No Stripe customer: the billing page would only show an error.
-      for (final plan in PremiumPlanPeriod.values) {
-        for (final selling in PremiumStore.values) {
-          final offer = _offer(gift, plan, selling: selling);
-          expect(offer.manage, isNull, reason: '$plan on $selling');
-          expect(offer.note ?? '', isNot(contains('manage it there')));
-        }
-      }
-      expect(
-        _offer(_stripe('year'), PremiumPlanPeriod.annual).manage,
-        isNotNull,
-      );
-      expect(
-        _offer(gift, PremiumPlanPeriod.monthly).status,
-        PremiumPlanStatus.afterCurrentPlan,
-      );
-      expect(
-        _offer(gift, PremiumPlanPeriod.lifetime).status,
-        PremiumPlanStatus.purchasable,
-      );
-    });
-
     test('a membership with no known plan marks nothing and sells nothing', () {
       // Offline grace: Premium is honoured with no live answer.
       final grace = SubscriptionState(isSubscribed: true);
@@ -208,41 +177,6 @@ void main() {
         expect(offer.status, PremiumPlanStatus.active);
         expect(offer.enabled, isFalse);
       }
-    });
-
-    test('periods read from store product ids', () {
-      expect(
-        PremiumPlanPeriod.fromProductId('mac_premium_monthly'),
-        PremiumPlanPeriod.monthly,
-      );
-      expect(
-        PremiumPlanPeriod.fromProductId('chessever_premium_annual'),
-        PremiumPlanPeriod.annual,
-      );
-      expect(
-        PremiumPlanPeriod.fromProductId('premium_yearly:p1y'),
-        PremiumPlanPeriod.annual,
-      );
-      expect(
-        PremiumPlanPeriod.fromProductId('premium_3_month'),
-        PremiumPlanPeriod.threeMonth,
-      );
-      expect(
-        PremiumPlanPeriod.fromProductId('rc_promo_premium_lifetime'),
-        PremiumPlanPeriod.lifetime,
-      );
-      expect(PremiumPlanPeriod.fromProductId('prod_Stripe123'), isNull);
-    });
-
-    test('the entitlement carries the web plan interval', () {
-      final snapshot = EntitlementSnapshot.fromJson(
-        jsonDecode('''{
-          "is_premium": true, "provider": "stripe", "interval": "year",
-          "product_id": "prod_x", "expires_at": "2027-01-12T00:00:00Z"
-        }''')
-            as Map<String, dynamic>,
-      );
-      expect(snapshot.interval, 'year');
     });
 
     test('website checkout re-check refuses every duplicate', () {

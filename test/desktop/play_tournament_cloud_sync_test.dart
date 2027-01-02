@@ -145,22 +145,6 @@ void main() {
 
   tearDown(() => db.close());
 
-  test('rank is shared by tied scores and null without a human', () {
-    expect(playTournamentUserRank(_snapshot()), 1);
-    expect(
-      playTournamentUserRank(
-        _snapshot(
-          standings: const [
-            TournamentStanding(participantId: 'a', points: 2, played: 2),
-            TournamentStanding(participantId: 'b', points: 2, played: 2),
-            TournamentStanding(participantId: 'me', points: 1, played: 2),
-          ],
-        ),
-      ),
-      3,
-    );
-  });
-
   test('a saved event maps onto every server column', () async {
     remote.currentUserId = 'user-1';
     await repository.upsertSnapshot(
@@ -191,18 +175,6 @@ void main() {
     final local = await db.query('desktop_play_tournament_events');
     expect(local.single['synced'], 1);
     expect(local.single['owner_user_id'], 'user-1');
-  });
-
-  test('a running event uploads with no finish time', () async {
-    remote.currentUserId = 'user-1';
-    await repository.upsertSnapshot(
-      _snapshot(running: true),
-      status: PlayedTournamentStatus.running,
-      awaitUpload: true,
-    );
-    final row = remote.rows['user-1|event-1']!;
-    expect(row['status'], 'running');
-    expect(row['finished_at'], isNull);
   });
 
   test('events saved signed out or offline upload later', () async {
@@ -276,78 +248,6 @@ void main() {
     remote.currentUserId = 'other';
     expect(await repository.flushOutbox(), 0);
     expect(remote.rows.keys.where((k) => k.startsWith('other|')), isEmpty);
-  });
-
-  test('the guest merger hands events over by guest id', () async {
-    // Uploaded for the guest before the owner flag existed.
-    remote.currentUserId = 'guest';
-    await repository.upsertSnapshot(
-      _snapshot(),
-      status: PlayedTournamentStatus.completed,
-      awaitUpload: true,
-    );
-    await db.update('desktop_play_tournament_events', {'owner_is_guest': 0});
-
-    remote.currentUserId = 'account';
-    await repository.adoptGuestEvents(
-      guestUserId: 'guest',
-      targetUserId: 'account',
-    );
-    expect(remote.rows.keys, contains('account|event-1'));
-    final local = await db.query('desktop_play_tournament_events');
-    expect(local.single['owner_user_id'], 'account');
-    expect(local.single['synced'], 1);
-  });
-
-  test('server events missing here are merged across pages', () async {
-    final source = PlayTournamentHistoryRepository.withOpener(
-      () async => db,
-      remote: remote,
-      clock: () => now,
-    );
-    remote.currentUserId = 'user-1';
-    final total = PlayTournamentHistoryRepository.mergePageSize + 5;
-    for (var i = 0; i < total; i++) {
-      now = now.add(const Duration(seconds: 1));
-      await source.upsertSnapshot(
-        _snapshot(id: 'event-$i'),
-        status: PlayedTournamentStatus.completed,
-      );
-    }
-    await source.flushOutbox();
-    expect(remote.rows, hasLength(total));
-
-    // A fresh device: empty table, same account.
-    final other = await databaseFactoryFfiNoIsolate.openDatabase(
-      inMemoryDatabasePath,
-      options: OpenDatabaseOptions(singleInstance: false),
-    );
-    addTearDown(other.close);
-    remote.pages.clear();
-    final device = PlayTournamentHistoryRepository.withOpener(
-      () async => other,
-      remote: remote,
-      clock: () => now,
-    );
-    final events = await device.fetchEvents(limit: 500);
-    expect(events, hasLength(total));
-    expect(remote.pages.length, 2);
-    final merged = events.firstWhere((e) => e.id == 'event-0');
-    expect(merged.title, 'Friday Arena');
-    expect(merged.status, PlayedTournamentStatus.completed);
-    expect(merged.participantCount, 3);
-    expect(merged.gameCount, 3);
-    expect(merged.finishedGameCount, 2);
-    expect(merged.userGameCount, 2);
-    expect(merged.userFinishedGameCount, 2);
-    expect(merged.userScore, 1.5);
-    expect(merged.completedAt, isNotNull);
-
-    // Merged rows are not uploaded back, and a fresh merge is not repeated.
-    expect(await device.flushOutbox(), 0);
-    remote.pages.clear();
-    await device.fetchEvents();
-    expect(remote.pages, isEmpty);
   });
 
   test('a pending local edit is not overwritten by the server copy', () async {

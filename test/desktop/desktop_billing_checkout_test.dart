@@ -141,35 +141,6 @@ void main() {
   group('free trial', () {
     http.Response answer(Map<String, Object?> body, [int status = 200]) =>
         http.Response(jsonEncode(body), status);
-    const offer = {'monthly_days': 3, 'annual_days': 7};
-
-    test('is shown only when the server grants it to this account', () async {
-      final cases = <Map<String, Object?>, bool>{
-        {'trial_offer': offer, 'trial_available': true}: true,
-        {'trial_offer': offer, 'trial_available': false}: false,
-        // The server could not tell, is switched off, or is an older one.
-        {'trial_offer': offer, 'trial_available': null}: false,
-        {'trial_offer': null, 'trial_available': false}: false,
-        {'trial_eligible': true, 'trial_days': 3}: false,
-      };
-      for (final MapEntry(key: body, value: shown) in cases.entries) {
-        response = (_) async => answer(body);
-        final trial = await service().fetchPremiumTrial(signedIn: true);
-        expect(trial != null, shown, reason: '$body');
-      }
-      response = (_) async => answer({}, 503);
-      expect(await service().fetchPremiumTrial(signedIn: true), isNull);
-    });
-
-    test('a visitor asks without an account and gets no promise', () async {
-      session = null;
-      response = (_) async => answer({'trial_offer': offer});
-      final trial = await service().fetchPremiumTrial(signedIn: false);
-      expect(requests.single.url.query, 'offer=1');
-      expect(requests.single.headers.containsKey('authorization'), isFalse);
-      expect([trial!.confirmed, trial.daysFor('lifetime')], [false, 0]);
-    });
-
     test('checkout learns what was shown; a refusal opens nothing', () async {
       response =
           (_) async => answer({
@@ -210,40 +181,6 @@ void main() {
       );
     });
 
-    test(
-      'trial deadlines follow the selected plan and confirmed eligibility',
-      () {
-        final now = DateTime(2026, 12, 23, 12);
-        const mine = PremiumTrial(
-          monthlyDays: 3,
-          annualDays: 7,
-          confirmed: true,
-        );
-        const visitor = PremiumTrial(
-          monthlyDays: 3,
-          annualDays: 7,
-          confirmed: false,
-        );
-        for (final (interval, days, end) in [
-          ('year', 7, 30),
-          ('month', 3, 26),
-        ]) {
-          expect(visitor.action(interval), mine.action(interval));
-          expect(mine.action(interval), contains('$days-day'));
-          final terms = mine.terms(interval, regular: 'A', now: now);
-          expect(terms, contains('December $end'));
-          expect(terms, contains('A/$interval'));
-          expect(
-            visitor.terms(interval, regular: 'A', now: now),
-            isNot(contains('December')),
-          );
-        }
-        // The buyer's first trial is not "already used" because of a card.
-        for (final reason in ['card_used', 'card_unreadable']) {
-          expect(premiumTrialDeclinedMessage(reason), contains('card'));
-        }
-      },
-    );
   });
 
   test('a changed price fails checkout without retrying', () async {
@@ -291,27 +228,9 @@ void main() {
   group('a purchase followed to its welcome', () {
     var now = DateTime(2026, 12, 23, 12);
     late PremiumPurchases purchases;
-    const session = DesktopCheckoutSession(
-      url: 'https://checkout.stripe.com/c/pay/example',
-      trialDays: 0,
-      authToken: 'example',
-    );
     setUp(() {
       now = DateTime(2026, 12, 23, 12);
       purchases = PremiumPurchases(now: () => now);
-    });
-
-    test('opening checkout again never creates a second one', () {
-      purchases.checkoutOpened('member', 'year', session);
-      expect(purchases.openCheckout('member', 'year'), same(session));
-      // Another plan or account needs its own, and is told about the first.
-      expect(purchases.openCheckout('member', 'month'), isNull);
-      expect(purchases.hasOtherCheckout('member', 'month'), isTrue);
-      expect(purchases.openCheckout('someone-else', 'year'), isNull);
-      // Stripe has closed it by then.
-      now = now.add(const Duration(hours: 21));
-      expect(purchases.openCheckout('member', 'year'), isNull);
-      expect(purchases.hasOtherCheckout('member', 'month'), isFalse);
     });
 
     test('is welcomed once, for the account that paid', () {

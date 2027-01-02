@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
-import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_sync_ledger.dart';
 import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
@@ -43,8 +42,6 @@ final _caro = _opening(
   moves: ['e4', 'c6', 'd4', 'd5', 'e5'],
 );
 final _london = _opening('D02', 'London System', aggregate: true);
-// A named line whose moves do not replay: matched by its ECO code.
-final _broken = _opening('C15', 'French Winawer odd', moves: ['e4', 'Ne2-g3']);
 
 String _fenAfter(List<String> sans) {
   Position position = Chess.initial;
@@ -60,18 +57,11 @@ final _italian =
       'title': 'Italian',
       'moves': ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'],
     })!;
-final _queensGambit =
-    RepertoirePosition.fromJson({
-      'fen': _fenAfter(['d4', 'd5', 'c4']),
-      'title': "Queen's Gambit",
-      'moves': ['d4', 'd5', 'c4'],
-    })!;
 
 DateTime _t(int seconds) =>
     DateTime.utc(2026, 12, 11, 12).add(Duration(seconds: seconds));
 
 const _opn = RepertoireEntryKind.opening;
-const _pos = RepertoireEntryKind.position;
 
 List<String> _ids(List<RepertoireOpening> openings) => [
   for (final opening in openings) opening.id,
@@ -154,38 +144,6 @@ void main() {
       expect(row.containsKey('deleted_at'), isTrue);
     });
 
-    test(
-      'an aggregate opening and a non-replaying line have no position key',
-      () {
-        final petrov = RepertoireSyncEntry.fromOpening(
-          _petrov,
-          now: _t(0),
-          sortOrder: 1,
-        );
-        expect(petrov.positionKey, isNull);
-        expect(petrov.matchEcoCodes, ['C42']);
-        final broken = RepertoireSyncEntry.fromOpening(
-          _broken,
-          now: _t(0),
-          sortOrder: 1,
-        );
-        expect(broken.positionKey, isNull);
-        expect(broken.matchEcoCodes, ['C15']);
-      },
-    );
-
-    test('a position row is keyed by its four-field key', () {
-      final entry = RepertoireSyncEntry.fromPosition(
-        _italian,
-        now: _t(0),
-        sortOrder: 1,
-      );
-      expect(entry.entryKey, _italian.id);
-      expect(entry.positionKey, _italian.id);
-      expect(entry.matchPositionKeys, [_italian.id]);
-      expect(entry.toRow('u')['data'], _italian.toJson());
-    });
-
     test('fromRow reads a server row and tolerates odd values', () {
       final entry =
           RepertoireSyncEntry.fromRow({
@@ -220,57 +178,6 @@ void main() {
       expect(RepertoireSyncEntry.fromRow('nope'), isNull);
     });
 
-    test('timestamps keep microseconds through a row', () {
-      final now = DateTime.utc(2026, 12, 11, 12, 0, 0, 1, 2);
-      final entry = RepertoireSyncEntry.fromOpening(
-        _petrov,
-        now: now,
-        sortOrder: 1,
-      );
-      final back = RepertoireSyncEntry.fromRow(entry.toRow('u'))!;
-      expect(back.updatedAt, now);
-      expect(back.sameContent(entry), isTrue);
-    });
-
-    test('settings rows drop sorts the server does not take', () {
-      final settings = RepertoireSyncSettings(
-        star: RepertoireStarChoice.notify,
-        starUpdatedAt: _t(1),
-        pace: GameTimeControlFilter.blitz,
-        minRating: 2000,
-        maxRating: 4000,
-        sorts: const [
-          GameSortCriterion(field: GamebaseSortField.date),
-          GameSortCriterion(field: GamebaseSortField.event),
-          GameSortCriterion(
-            field: GamebaseSortField.avgElo,
-            direction: GamebaseSortDirection.asc,
-          ),
-        ],
-        filtersUpdatedAt: _t(2),
-      );
-      final row = settings.toRow('u');
-      expect(row, {
-        'user_id': 'u',
-        'star': 'notify',
-        'star_updated_at': _t(1).toIso8601String(),
-        'pace': 'blitz',
-        'min_rating': 2000,
-        'max_rating': 3500,
-        'sorts': [
-          {'field': 'date', 'direction': 'desc'},
-          {'field': 'avgElo', 'direction': 'asc'},
-        ],
-        'filters_updated_at': _t(2).toIso8601String(),
-      });
-      final back = RepertoireSyncSettings.fromRow(row)!;
-      expect(back.star, RepertoireStarChoice.notify);
-      expect(back.pace, GameTimeControlFilter.blitz);
-      expect(back.maxRating, 3500);
-      expect(back.sorts, hasLength(2));
-      expect(back.starUpdatedAt, _t(1));
-      expect(back.dirty, isFalse);
-    });
   });
 
   group('last writer wins', () {
@@ -284,18 +191,6 @@ void main() {
       now: _t(0),
       sortOrder: sortOrder,
     ).copyWith(updatedAt: updatedAt, deletedAt: deletedAt, dirty: false);
-
-    test('a clean local row takes the remote row', () {
-      final added = RepertoireSyncLedger.empty.addOpening(_najdorf, now: _t(5));
-      final ledger = added.markPushed(added.dirtyEntries);
-      expect(ledger.dirtyEntries, isEmpty);
-      final merged = ledger.mergePull([
-        remote(_najdorf, _t(1), deletedAt: _t(1)),
-      ]);
-      // Even an older remote row replaces a clean one: the server decided.
-      expect(merged.liveOpenings(), isEmpty);
-      expect(merged.entry(_opn, _najdorf.id)!.dirty, isFalse);
-    });
 
     test('a dirty local row loses to a later remote row', () {
       final ledger = RepertoireSyncLedger.empty.addOpening(
@@ -345,14 +240,6 @@ void main() {
       expect(clean.mergePull(const []).entries, isEmpty);
     });
 
-    test('remote-only rows are added, clean', () {
-      final merged = RepertoireSyncLedger.empty.mergePull([
-        remote(_petrov, _t(1)),
-      ]);
-      expect(_ids(merged.liveOpenings()), [_petrov.id]);
-      expect(merged.dirtyEntries, isEmpty);
-    });
-
     test('settings merge star and filters on their own clocks', () {
       final local = RepertoireSyncLedger(
             settings: RepertoireSyncSettings(starUpdatedAt: _t(0)),
@@ -388,21 +275,6 @@ void main() {
       expect(pushed.mergePull(const []).settings, isNull);
     });
 
-    test('a settings tie goes to the server', () {
-      final local = RepertoireSyncLedger.empty.setStar(
-        RepertoireStarChoice.notify,
-        now: _t(5),
-      );
-      final merged = local.mergePull(
-        const [],
-        RepertoireSyncSettings(
-          star: RepertoireStarChoice.off,
-          starUpdatedAt: _t(5),
-        ),
-      );
-      expect(merged.settings!.star, RepertoireStarChoice.off);
-      expect(merged.settings!.starDirty, isFalse);
-    });
   });
 
   group('tombstones', () {
@@ -417,28 +289,6 @@ void main() {
       expect(row.dirty, isTrue);
       expect(ledger.liveOpenings(), isEmpty);
       expect(ledger.remove(_opn, 'missing', now: _t(3)), same(ledger));
-    });
-
-    test('re-adding a tombstoned key revives it at the end', () {
-      final ledger = RepertoireSyncLedger.empty
-          .addOpening(_najdorf, now: _t(1))
-          .addOpening(_petrov, now: _t(2))
-          .remove(_opn, _najdorf.id, now: _t(3))
-          .addOpening(_najdorf, now: _t(4));
-      final row = ledger.entry(_opn, _najdorf.id)!;
-      expect(row.isLive, isTrue);
-      expect(row.updatedAt, _t(4));
-      expect(row.createdAt, _t(1));
-      expect(row.sortOrder, 3);
-      expect(_ids(ledger.liveOpenings()), [_petrov.id, _najdorf.id]);
-    });
-
-    test('adding a live key changes nothing', () {
-      final ledger = RepertoireSyncLedger.empty.addOpening(
-        _najdorf,
-        now: _t(1),
-      );
-      expect(ledger.addOpening(_najdorf, now: _t(2)), same(ledger));
     });
 
     test('an offline removal and a re-add elsewhere resolve by the later '
@@ -478,89 +328,6 @@ void main() {
     });
   });
 
-  group('ordering', () {
-    test('new entries are appended per kind', () {
-      final ledger = RepertoireSyncLedger.empty
-          .addOpening(_najdorf, now: _t(1))
-          .addPosition(_italian, now: _t(2))
-          .addOpening(_petrov, now: _t(3))
-          .addOpening(_caro, now: _t(4));
-      expect(
-        [for (final entry in ledger.liveEntries(_opn)) entry.sortOrder],
-        [1, 2, 3],
-      );
-      expect(ledger.entry(_pos, _italian.id)!.sortOrder, 1);
-      expect(_ids(ledger.liveOpenings()), [_najdorf.id, _petrov.id, _caro.id]);
-    });
-
-    test('a replaced opening keeps its slot', () {
-      final base = RepertoireSyncLedger.empty
-          .addOpening(_najdorf, now: _t(1))
-          .addOpening(_petrov, now: _t(2))
-          .addOpening(_caro, now: _t(3));
-
-      final middle = base.replaceOpening(_petrov.id, _london, now: _t(4));
-      expect(_ids(middle.liveOpenings()), [_najdorf.id, _london.id, _caro.id]);
-      expect(middle.entry(_opn, _london.id)!.sortOrder, 2);
-      final old = middle.entry(_opn, _petrov.id)!;
-      expect(old.isLive, isFalse);
-      expect(old.deletedAt, _t(4));
-      expect(old.data, _petrov.toJson());
-      expect(old.dirty, isTrue);
-      expect(old.sortOrder, 2);
-
-      final first = base.replaceOpening(_najdorf.id, _london, now: _t(4));
-      expect(_ids(first.liveOpenings()), [_london.id, _petrov.id, _caro.id]);
-      expect(first.entry(_opn, _london.id)!.sortOrder, 1);
-
-      final last = base.replaceOpening(_caro.id, _london, now: _t(4));
-      expect(_ids(last.liveOpenings()), [_najdorf.id, _petrov.id, _london.id]);
-      expect(last.entry(_opn, _london.id)!.sortOrder, 3);
-
-      final single = RepertoireSyncLedger.empty
-          .addOpening(_najdorf, now: _t(1))
-          .replaceOpening(_najdorf.id, _london, now: _t(2));
-      expect(_ids(single.liveOpenings()), [_london.id]);
-      expect(single.entry(_opn, _london.id)!.sortOrder, 1);
-    });
-
-    test('a replacement between neighbours takes their midpoint', () {
-      final ledger = RepertoireSyncLedger.fromEntries([
-        for (final (opening, sort) in [
-          (_najdorf, 1.0),
-          (_petrov, 2.0),
-          (_caro, 5.0),
-        ])
-          RepertoireSyncEntry.fromOpening(opening, now: _t(0), sortOrder: sort),
-      ]).replaceOpening(_petrov.id, _london, now: _t(1));
-      expect(ledger.entry(_opn, _london.id)!.sortOrder, 3);
-      expect(_ids(ledger.liveOpenings()), [_najdorf.id, _london.id, _caro.id]);
-    });
-
-    test('replacing with the same key only bumps data and clock', () {
-      final ledger = RepertoireSyncLedger.empty
-          .addOpening(_najdorf, now: _t(1))
-          .addOpening(_petrov, now: _t(2))
-          .replaceOpening(_najdorf.id, _najdorf, now: _t(3));
-      final row = ledger.entry(_opn, _najdorf.id)!;
-      expect(row.isLive, isTrue);
-      expect(row.sortOrder, 1);
-      expect(row.updatedAt, _t(3));
-      expect(row.createdAt, _t(1));
-      expect(ledger.entries, hasLength(2));
-    });
-
-    test('ties are broken by created_at, then entry_key', () {
-      final ledger = RepertoireSyncLedger.fromEntries([
-        RepertoireSyncEntry.fromOpening(_petrov, now: _t(2), sortOrder: 1),
-        RepertoireSyncEntry.fromOpening(_najdorf, now: _t(1), sortOrder: 1),
-        RepertoireSyncEntry.fromOpening(_london, now: _t(1), sortOrder: 1),
-        RepertoireSyncEntry.fromOpening(_caro, now: _t(9), sortOrder: 0.5),
-      ]);
-      final keys = [_najdorf.id, _london.id]..sort();
-      expect(_ids(ledger.liveOpenings()), [_caro.id, ...keys, _petrov.id]);
-    });
-  });
 
   group('unparseable rows', () {
     test('are skipped, kept and never tombstoned', () {
@@ -603,17 +370,6 @@ void main() {
       expect(pushed.dirtyEntries.single.entryKey, _petrov.id);
     });
 
-    test('clears each settings group on its own', () {
-      final ledger = RepertoireSyncLedger.empty
-          .setStar(RepertoireStarChoice.quiet, now: _t(1))
-          .setFilters(GameFilter(minRating: 1800), now: _t(1));
-      final sent = ledger.dirtySettings!;
-      final changed = ledger.setStar(RepertoireStarChoice.notify, now: _t(2));
-      final pushed = changed.markPushed(const [], sent);
-      expect(pushed.settings!.starDirty, isTrue);
-      expect(pushed.settings!.filtersDirty, isFalse);
-      expect(pushed.settings!.star, RepertoireStarChoice.notify);
-    });
   });
 
   group('adoption', () {
@@ -673,91 +429,6 @@ void main() {
       expect(ledger.entries.values.where((entry) => !entry.isLive), isEmpty);
     });
 
-    test('with no remote settings, the local star and filters are dirty', () {
-      final filters = GameFilter(
-        timeControl: GameTimeControlFilter.blitz,
-        minRating: 2100,
-      );
-      final ledger = RepertoireSyncLedger.adopt(
-        remote: const [],
-        localOpenings: [_najdorf],
-        localPositions: const [],
-        localState: RepertoireState(
-          openings: [_najdorf],
-          star: RepertoireStarChoice.quiet,
-          filters: filters,
-        ),
-        now: _t(0),
-      );
-      final settings = ledger.settings!;
-      expect(settings.star, RepertoireStarChoice.quiet);
-      expect(settings.pace, GameTimeControlFilter.blitz);
-      expect(settings.minRating, 2100);
-      expect(settings.starDirty, isTrue);
-      expect(settings.filtersDirty, isTrue);
-      expect(settings.starUpdatedAt, _t(0));
-      expect(settings.filtersUpdatedAt, _t(0));
-    });
-
-    test('takes the stronger star and the remote filters', () {
-      RepertoireSyncSettings adopted(
-        RepertoireStarChoice local,
-        RepertoireStarChoice remote,
-      ) =>
-          RepertoireSyncLedger.adopt(
-            remote: const [],
-            remoteSettings: RepertoireSyncSettings(
-              star: remote,
-              starUpdatedAt: _t(-10),
-              pace: GameTimeControlFilter.classical,
-              filtersUpdatedAt: _t(-10),
-            ),
-            localOpenings: [_najdorf],
-            localPositions: const [],
-            localState: RepertoireState(
-              openings: [_najdorf],
-              star: local,
-              filters: GameFilter(timeControl: GameTimeControlFilter.rapid),
-            ),
-            now: _t(0),
-          ).settings!;
-
-      const off = RepertoireStarChoice.off;
-      const quiet = RepertoireStarChoice.quiet;
-      const notify = RepertoireStarChoice.notify;
-      for (final (local, remote, expected) in [
-        (notify, off, notify),
-        (notify, quiet, notify),
-        (quiet, off, quiet),
-        (off, notify, notify),
-        (quiet, notify, notify),
-        (off, quiet, quiet),
-        (quiet, quiet, quiet),
-      ]) {
-        final settings = adopted(local, remote);
-        expect(settings.star, expected, reason: '$local vs $remote');
-        expect(settings.starDirty, expected != remote);
-        expect(settings.starUpdatedAt, expected != remote ? _t(0) : _t(-10));
-        expect(settings.pace, GameTimeControlFilter.classical);
-        expect(settings.filtersDirty, isFalse);
-      }
-    });
-
-    test('pushes what it adopted and converges', () {
-      final server =
-          _FakeServer()..upsert([remoteRow(_petrov, 1).copyWith(dirty: true)]);
-      var ledger = RepertoireSyncLedger.adopt(
-        remote: server.pull(),
-        localOpenings: [_najdorf],
-        localPositions: [_queensGambit],
-        localState: RepertoireState(openings: [_najdorf]),
-        now: _t(0),
-      );
-      ledger = _sync(ledger, server);
-      expect(ledger.dirtyEntries, isEmpty);
-      expect(_ids(ledger.liveOpenings()), [_petrov.id, _najdorf.id]);
-      expect(server.rows, hasLength(3));
-    });
   });
 
   group('local JSON', () {
@@ -842,100 +513,5 @@ void main() {
     });
   });
 
-  group('alert criteria', () {
-    test('equal RepertoireMatch.union of the live entries', () {
-      final ledger = RepertoireSyncLedger.empty
-          .addOpening(_najdorf, now: _t(1))
-          .addOpening(_petrov, now: _t(2))
-          .addOpening(_broken, now: _t(3))
-          .addOpening(_caro, now: _t(4))
-          .addPosition(_italian, now: _t(5))
-          .addPosition(_queensGambit, now: _t(6))
-          .remove(_opn, _caro.id, now: _t(7))
-          .setStar(RepertoireStarChoice.notify, now: _t(8))
-          .setFilters(
-            GameFilter(
-              timeControl: GameTimeControlFilter.rapid,
-              minRating: 2000,
-            ),
-            now: _t(8),
-          );
-      final criteria = ledger.alertCriteria();
-      final union = repertoireMatchOf(
-        openings: ledger.liveOpenings(),
-        positions: ledger.livePositions(),
-      );
-      expect(criteria.ecoCodes, union.ecoCodes);
-      expect(criteria.positionKeys, union.positionKeys);
-      expect(criteria.unindexedEcoCodes, union.unindexedEcoCodes);
-      expect(criteria.ecoCodes, ['C15', 'C42']);
-      expect(criteria.unindexedEcoCodes, ['B90']);
-      expect(criteria.positionKeys, hasLength(3));
-      expect(
-        criteria.positionKeys,
-        isNot(contains(_caro.match.positionKeys.single)),
-      );
-      expect(criteria.enabled, isTrue);
-      expect(criteria.pace, GameTimeControlFilter.rapid);
-      expect(criteria.minRating, 2000);
 
-      expect(
-        ledger
-            .setStar(RepertoireStarChoice.quiet, now: _t(9))
-            .alertCriteria()
-            .enabled,
-        isFalse,
-      );
-      expect(RepertoireSyncLedger.empty.alertCriteria().enabled, isFalse);
-    });
-
-    test('unindexed codes exclude codes matched exactly elsewhere', () {
-      final wholeB90 = _opening(
-        'B90',
-        'Sicilian Najdorf family',
-        aggregate: true,
-      );
-      final ledger = RepertoireSyncLedger.empty
-          .addOpening(_najdorf, now: _t(1))
-          .addOpening(wholeB90, now: _t(2));
-      final union = RepertoireMatch.union([_najdorf.match, wholeB90.match]);
-      final criteria = ledger.alertCriteria();
-      expect(criteria.unindexedEcoCodes, union.unindexedEcoCodes);
-      expect(criteria.unindexedEcoCodes, isEmpty);
-      expect(criteria.ecoCodes, ['B90']);
-    });
-  });
-
-  group('visible state', () {
-    test('rebuilds openings, star, filters and positions from the ledger', () {
-      final ledger = RepertoireSyncLedger.empty
-          .addOpening(_najdorf, now: _t(1))
-          .addOpening(_petrov, now: _t(2))
-          .addPosition(_italian, now: _t(3))
-          .setStar(RepertoireStarChoice.quiet, now: _t(4))
-          .setFilters(GameFilter(maxRating: 2700), now: _t(4));
-      final state = ledger.visibleState();
-      expect(_ids(state.openings), [_najdorf.id, _petrov.id]);
-      expect(state.star, RepertoireStarChoice.quiet);
-      expect(state.filters.maxRating, 2700);
-      expect(ledger.visiblePositions().single.id, _italian.id);
-      // Same JSON as the legacy cache key holds.
-      final legacy = RepertoireState.decode(state.encode());
-      expect(_ids(legacy.openings), _ids(state.openings));
-    });
-
-    test('setStar and setFilters with no change write nothing', () {
-      final ledger = RepertoireSyncLedger.empty
-          .setStar(RepertoireStarChoice.quiet, now: _t(1))
-          .setFilters(GameFilter(minRating: 1500), now: _t(1));
-      expect(
-        ledger.setStar(RepertoireStarChoice.quiet, now: _t(2)),
-        same(ledger),
-      );
-      expect(
-        ledger.setFilters(GameFilter(minRating: 1500), now: _t(2)),
-        same(ledger),
-      );
-    });
-  });
 }

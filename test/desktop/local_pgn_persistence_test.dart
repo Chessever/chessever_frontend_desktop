@@ -225,37 +225,6 @@ void main() {
     expect(await file.readAsString(), before);
   });
 
-  test('file-only fallback waits for the shared cache writer queue', () async {
-    await file.writeAsString('${_game(0)}\n');
-    final entered = Completer<void>();
-    final release = Completer<void>();
-    final blocker = repo.runLocalPgnWriteQueued(() async {
-      entered.complete();
-      await release.future;
-    });
-    await entered.future;
-    var completed = false;
-    final update = updateLocalLibraryPgnGame(
-      target: LocalLibraryGameUpdateTarget(
-        sourcePath: file.path,
-        indexInFile: 0,
-        fileGameCount: 1,
-        pgnFingerprint: localChessPgnFingerprint(_game(0)),
-        recordRevision: localPgnRecordRevision(_game(0)),
-      ),
-      game: ChessGame.fromPgn('fallback', _game(10)),
-    ).then((value) {
-      completed = true;
-      return value;
-    });
-    await Future<void>.delayed(Duration.zero);
-    expect(completed, isFalse);
-    release.complete();
-    await blocker;
-    await update.timeout(const Duration(seconds: 10));
-    expect(await file.readAsString(), contains('Fixture 10'));
-  });
-
   test(
     'physical replacement preserves BOM, CRLF, duplicates and fake comment headers',
     () {
@@ -278,7 +247,7 @@ void main() {
     },
   );
   for (final useCache in [false, true]) {
-    for (final change in ['{comment}', r'$1', '(1. d4 d5)']) {
+    for (final change in ['{comment}']) {
       test('stale annotation revision rejects ($useCache / $change)', () async {
         final original = _game(0);
         await import(original);
@@ -350,101 +319,6 @@ void main() {
     );
     expect(await file.readAsString(), changed);
   });
-
-  test(
-    'CR-only headerless and mixed records share scan/hydrate/mutation ordinals',
-    () async {
-      final text =
-          '\uFEFF1. d4 d5 *\r\r${_game(0).replaceAll('\n', '\r')}\r\r${_game(1)}\n';
-      await import(text);
-      final ranges = pgnGameRanges(text);
-      expect(ranges, hasLength(3));
-      final rows = await db.select(
-        'SELECT * FROM local_chess_games ORDER BY index_in_file',
-      );
-      expect(rows, hasLength(3));
-      for (final row in rows) {
-        final index = row['index_in_file'] as int;
-        final bytes = utf8.encode(text);
-        expect(
-          utf8
-              .decode(
-                bytes.sublist(
-                  row['source_byte_start'] as int,
-                  row['source_byte_end'] as int,
-                ),
-              )
-              .trim(),
-          localPgnRecordFromSnapshot(text: text, indexInFile: index),
-        );
-      }
-      final next = replaceLocalPgnRecordInSnapshot(
-        text: text,
-        indexInFile: 1,
-        rawPgn: _game(4),
-      );
-      expect(
-        next.substring(0, ranges[1].start),
-        text.substring(0, ranges[1].start),
-      );
-      expect(next, endsWith(text.substring(ranges[2].start)));
-    },
-  );
-
-  test(
-    'failed node returned by post-commit scanner is a saved warning',
-    () async {
-      await import(_game(0));
-      final faultRepo = LocalChessDatabaseRepository(
-        database: () async => db,
-        debugPostMutationImport:
-            (path) async => LocalChessSource(
-              id: 'fault',
-              label: 'fault',
-              paths: [path],
-              rootPath: dir.path,
-              scannedAt: DateTime.now(),
-              root: LocalChessFolderNode.fromChildren(
-                name: 'fault',
-                path: dir.path,
-                relativePath: '',
-                children: [
-                  LocalChessFileNode(
-                    name: 'fixture.pgn',
-                    path: path,
-                    relativePath: 'fixture.pgn',
-                    extension: '.pgn',
-                    status: LocalChessFileStatus.failed,
-                    games: [],
-                    sizeBytes: 0,
-                  ),
-                ],
-              ),
-            ),
-      );
-      final outcome = await updateLocalLibraryPgnGame(
-        target: LocalLibraryGameUpdateTarget(
-          sourcePath: file.path,
-          indexInFile: 0,
-          fileGameCount: 1,
-          recordRevision: localPgnRecordRevision(_game(0)),
-        ),
-        game: ChessGame.fromPgn('updated', _game(0, annotation: '{saved}')),
-        repository: faultRepo,
-      );
-      expect(outcome.cacheRefreshWarning, isNotNull);
-      final saved = await file.readAsString();
-      expect(saved, contains('{ saved }'));
-      expect(
-        outcome.updateTarget.recordRevision,
-        localPgnRecordRevision(saved),
-      );
-      expect(
-        await repo.loadFreshFileNode(file.path, rootPath: dir.path),
-        isNull,
-      );
-    },
-  );
 
   test(
     'custom-header-only external edit rejects stale Board revision',

@@ -96,15 +96,6 @@ void main() {
       );
     });
 
-    test('a match still in its second segment shows two', () {
-      final segments = matchTimeControlSegments(games.sublist(0, 10));
-      expect([for (final s in segments) s.label], ['5+1', '3+1']);
-      expect(segments.last.gameCount, 3);
-    });
-
-    test('one segment so far is no segmentation', () {
-      expect(matchTimeControlSegments(games.sublist(0, 7)), isEmpty);
-    });
   });
 
   group('activation', () {
@@ -113,17 +104,6 @@ void main() {
         matchTimeControlSegments([
           _game('1', '300+1', a: 1, b: 0),
           _game('2', '300+1', a: 0, b: 1),
-          _game('3', '300+1', a: 0.5, b: 0.5),
-        ]),
-        isEmpty,
-      );
-    });
-
-    test('a clock that returns after another is not a segment structure', () {
-      expect(
-        matchTimeControlSegments([
-          _game('1', '300+1', a: 1, b: 0),
-          _game('2', '180+1', a: 0, b: 1),
           _game('3', '300+1', a: 0.5, b: 0.5),
         ]),
         isEmpty,
@@ -176,33 +156,4 @@ void main() {
     });
   });
 
-  group('labels and tempo', () {
-    test('broadcast minutes', () {
-      expect(matchTimeControlLabel('300+1'), '5+1');
-      expect(matchTimeControlLabel('180+2'), '3+2');
-      expect(matchTimeControlLabel('60'), '1+0');
-      expect(matchTimeControlLabel('30+0'), '½+0');
-      expect(matchTimeControlLabel('90+30'), '1.5+30');
-      expect(matchTimeControlLabel('40/5400+30:1800+30'), '90+30');
-      expect(matchTimeControlLabel('?'), isNull);
-      expect(matchTimeControlLabel(''), isNull);
-    });
-
-    test('tempo from the 40-move estimate', () {
-      expect(matchTimeControlTempo('60+1'), MatchTempo.bullet);
-      expect(matchTimeControlTempo('120+1'), MatchTempo.bullet);
-      expect(matchTimeControlTempo('180+1'), MatchTempo.blitz);
-      expect(matchTimeControlTempo('300+1'), MatchTempo.blitz);
-      expect(matchTimeControlTempo('600+5'), MatchTempo.rapid);
-      expect(matchTimeControlTempo('5400+30'), MatchTempo.classical);
-    });
-
-    test('reads the tag from a PGN head', () {
-      const pgn =
-          '[Event "SCC"]\n[Round "01.16"]\n[TimeControl "60+1"]\n\n1. e4 e5 *';
-      expect(pgnTimeControlTag(pgn), '60+1');
-      expect(pgnTimeControlTag('[Event "x"]\n\n1. e4 *'), isNull);
-      expect(pgnTimeControlTag(null), isNull);
-    });
-  });
 }

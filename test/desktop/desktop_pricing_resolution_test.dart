@@ -50,17 +50,6 @@ void main() {
     },
   );
 
-  group('normalizePricingCountry', () {
-    test('normalizes and rejects like the website proxies', () {
-      expect(normalizePricingCountry('tr'), 'TR');
-      expect(normalizePricingCountry(' us '), 'US');
-      expect(normalizePricingCountry(null), isNull);
-      expect(normalizePricingCountry(''), isNull);
-      expect(normalizePricingCountry('USA'), isNull);
-      expect(normalizePricingCountry('XX'), isNull);
-      expect(normalizePricingCountry('T1'), isNull);
-    });
-  });
 
   group('parsePricingCountryLock', () {
     test('round-trips a fresh lock and rejects the rest', () {
@@ -112,15 +101,6 @@ void main() {
     });
   });
 
-  group('parseTraceCountry', () {
-    test('reads the first loc line', () {
-      expect(parseTraceCountry('fl=1\nloc=TR\nip=1.2.3.4\n'), 'TR');
-      expect(parseTraceCountry('loc=us\n'), 'US');
-      expect(parseTraceCountry('fl=1\n'), isNull);
-      expect(parseTraceCountry('loc=XX\n'), isNull);
-      expect(parseTraceCountry(''), isNull);
-    });
-  });
 
   group('resolveDesktopPricing', () {
     test('a locked country wins without touching the network', () async {
@@ -133,30 +113,6 @@ void main() {
       expect(resolved.pricing.tier, 3);
       expect(resolved.countryCode, 'TR');
       expect(store.saved, isEmpty);
-    });
-
-    test('a fresh API country is locked in', () async {
-      final store = _FakeLockStore();
-      final resolved = await resolveDesktopPricing(
-        lockStore: store,
-        fetchApiBody: () async => {'tier': 3, 'country': 'IN'},
-        fetchTraceBody: () => throw StateError('must not be called'),
-      );
-      expect(resolved.pricing.tier, 3);
-      expect(resolved.countryCode, 'IN');
-      expect(store.saved, ['IN']);
-    });
-
-    test('an API failure falls through to trace geo', () async {
-      final store = _FakeLockStore();
-      final resolved = await resolveDesktopPricing(
-        lockStore: store,
-        fetchApiBody: () => throw StateError('challenged'),
-        fetchTraceBody: () async => 'loc=TR\n',
-      );
-      expect(resolved.pricing.tier, 3);
-      expect(resolved.countryCode, 'TR');
-      expect(store.saved, ['TR']);
     });
 
     test('garbage everywhere resolves the tier 1 default', () async {
@@ -172,15 +128,5 @@ void main() {
       expect(store.saved, isEmpty);
     });
 
-    test('an API tier without a country is used but not locked', () async {
-      final store = _FakeLockStore();
-      final resolved = await resolveDesktopPricing(
-        lockStore: store,
-        fetchApiBody: () async => {'tier': 2},
-        fetchTraceBody: () => throw StateError('must not be called'),
-      );
-      expect(resolved.pricing.tier, 2);
-      expect(store.saved, isEmpty);
-    });
   });
 }

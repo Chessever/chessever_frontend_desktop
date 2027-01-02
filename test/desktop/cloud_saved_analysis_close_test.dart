@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
-import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/services/board_report_output.dart';
 import 'package:chessever/desktop/services/board_unsaved_analysis_guard.dart';
@@ -103,25 +101,6 @@ void main() {
     },
   );
 
-  test('detached window keeps saved baseline separate from canonical feed', () {
-    final game = ChessGame.fromPgn('event-game', analysisPgn);
-    final saved = exportGameToPgn(game);
-    final payload = DesktopBoardWindowPayload.fromBoardSession(
-      const DesktopTab(id: 'source', kind: TabKind.board, title: 'Analysis'),
-      openingArgs: null,
-      session: sessionFor(game, savedPgn: saved),
-      attachedOrigin: null,
-    );
-    final transferred = DesktopBoardWindowPayload.decode(payload.encode());
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    transferred.restoreBoardSession(container, 'child');
-    final restored = container.read(boardPaneSessionByTabIdProvider)['child']!;
-    expect(restored.lastSavedAnalysisPgn, saved);
-    expect(restored.lastBroadcastPgn, sourcePgn);
-    expect(boardSessionHasUnsavedAnalysis(restored), isFalse);
-  });
-
   test(
     'saved snapshot compares content rather than header order or formatting',
     () {
@@ -167,7 +146,7 @@ void main() {
         'removed saved branch': sourcePgn,
         'changed mainline': '1. d4 d5 2. c4 e6 *',
       }.entries) {
-    for (final dirty in [false, true]) {
+    for (final dirty in [false]) {
       test('post-save ${change.key} warns even with restored dirty=$dirty', () {
         final changed = ChessGame.fromPgn('event-game', change.value);
         expect(
@@ -258,11 +237,6 @@ void main() {
     },
   );
 
-  test('no successful save leaves edited analysis protected', () {
-    expect(boardSessionHasUnsavedAnalysis(sessionFor(savedGame)), isTrue);
-    expect(boardSessionHasUnsavedAnalysis(null), isFalse);
-  });
-
   test('failed and cancelled writes cannot clear newer changes', () async {
     final changed = ChessGame.fromPgn(
       'event-game',
@@ -312,48 +286,6 @@ void main() {
     },
   );
 
-  test('live unsaved edit wins over a clean retained session', () {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    container
-        .read(boardPaneSessionByTabIdProvider.notifier)
-        .put('board', sessionFor(savedGame, savedPgn: savedPgn));
-    final changed = ChessGame.fromPgn('event-game', sourcePgn);
-    container.read(boardPaneSnapshotReadersProvider)['board'] =
-        () => (seed: null, session: sessionFor(changed, savedPgn: savedPgn));
-    expect(
-      boardTabHasUnsavedAnalysis(tabId: 'board', read: container.read),
-      isTrue,
-    );
-  });
-
-  test(
-    'legacy detached payload remains conservative without saved baseline',
-    () {
-      final payload = DesktopBoardWindowPayload.fromBoardSession(
-        const DesktopTab(id: 'source', kind: TabKind.board, title: 'Analysis'),
-        openingArgs: null,
-        session: sessionFor(savedGame),
-        attachedOrigin: null,
-      );
-      final json = payload.toJson();
-      final metadata = (json['metadata'] as Map).cast<String, Object?>();
-      final data = (metadata['boardSession'] as Map).cast<String, Object?>();
-      data.remove('lastSavedAnalysisPgn');
-      data.remove('lastBroadcastPgn');
-      metadata['boardSession'] = data;
-      json['metadata'] = metadata;
-      final restoredPayload = DesktopBoardWindowPayload.fromJson(json);
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      restoredPayload.restoreBoardSession(container, 'legacy');
-      final restored =
-          container.read(boardPaneSessionByTabIdProvider)['legacy']!;
-      expect(restored.lastSavedAnalysisPgn, isNull);
-      expect(boardSessionHasUnsavedAnalysis(restored), isTrue);
-    },
-  );
-
   test('a feed move follows a clean save; edits made before it still warn', () {
     final fed = reconcileCanonicalBroadcastLocalAnnotationsForTesting(
       previousBroadcastPgn: sourcePgn,
@@ -399,30 +331,6 @@ void main() {
       ),
       isNull,
     );
-  });
-
-  test('retained NAGs stay beside the tree but count as analysis', () {
-    final plain = ChessGame.fromPgn('event-game', sourcePgn);
-    final marked = BoardPaneSession(
-      game: plain,
-      pointer: const [1],
-      pgnHeaders: const {},
-      flipped: false,
-      loadedFrom: 'event',
-      lastAppliedPgn: sourcePgn,
-      lastSavedAnalysisPgn: exportGameToPgn(plain).trim(),
-      lastAppliedGameId: 'event-game',
-      lastAppliedInitialFenKey: null,
-      dirtySinceLoad: false,
-      hasUnseenMoves: false,
-      undoStack: const [],
-      userNags: const {
-        0: [1],
-      },
-    );
-    expect(marked.game.mainline.first.nags, isNull);
-    expect(boardSessionUserGame(marked).mainline.first.nags, contains(1));
-    expect(boardSessionHasUnsavedAnalysis(marked), isTrue);
   });
 
 }

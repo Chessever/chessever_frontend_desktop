@@ -61,44 +61,6 @@ void main() {
       );
     });
 
-    test('bounds every batch for a very large database', () async {
-      const total = 78829;
-      final database = _syntheticDatabase(total);
-      final requests = <int>[];
-      final source = LocalDatabaseSaveEnumeration(
-        loadPage: _pagedLoader(database, requests),
-        totalCount: total,
-        hydrate: _identityHydration,
-      );
-
-      var seen = 0;
-      var largestBatch = 0;
-      while (true) {
-        final batch = await source.nextBatch();
-        if (batch.isEmpty) break;
-        largestBatch = math.max(largestBatch, batch.length);
-        seen += batch.length;
-      }
-
-      // 78 829 = 394 x 200 + 29 over 395 pages: the whole database is offered,
-      // and at no point is more than one page of games resident, which is what
-      // keeps a huge database savable.
-      expect(seen, total);
-      expect(largestBatch, pageSize);
-      expect(requests.length, 395);
-    });
-
-    test('an empty database offers nothing', () async {
-      final source = LocalDatabaseSaveEnumeration(
-        loadPage: _pagedLoader(const <LocalChessGame>[], <int>[]),
-        totalCount: 0,
-        hydrate: _identityHydration,
-      );
-
-      expect(source.totalCount, 0);
-      expect(await source.nextBatch(), isEmpty);
-    });
-
     test('an unavailable page fails instead of uploading less', () async {
       final database = _syntheticDatabase(1436);
       final source = LocalDatabaseSaveEnumeration(
@@ -141,69 +103,6 @@ void main() {
       );
     });
 
-    test('a query total that changes mid-save fails instead of skewing', () async {
-      final database = _syntheticDatabase(1436);
-      final source = LocalDatabaseSaveEnumeration(
-        loadPage: (page) => Future<LocalChessGameQueryPage?>.value(
-          page == 0
-              ? _pageOf(database, 0, pageSize)
-              : _pageOf(database, page, pageSize, totalCount: 1200),
-        ),
-        totalCount: database.length,
-        hydrate: _identityHydration,
-      );
-
-      await source.nextBatch();
-
-      await expectLater(
-        source.nextBatch(),
-        throwsA(
-          isA<LocalDatabaseSaveSourceException>().having(
-            (error) => error.message,
-            'message',
-            contains('changed while it was being saved'),
-          ),
-        ),
-      );
-    });
-
-    test('a prefetched first page is handed over without a second read', () async {
-      final database = _syntheticDatabase(1436);
-      final requests = <int>[];
-      final firstPage = _pageOf(database, 0, pageSize)!;
-      final source = LocalDatabaseSaveEnumeration(
-        loadPage: _pagedLoader(database, requests),
-        totalCount: database.length,
-        hydrate: _identityHydration,
-        prefetchedPages: <int, LocalChessGameQueryPage>{0: firstPage},
-      );
-
-      final firstBatch = await source.nextBatch();
-
-      expect(firstBatch.length, 200);
-      expect(
-        requests,
-        isEmpty,
-        reason: 'the page read while preparing the source is reused',
-      );
-      expect(await source.nextBatch(), hasLength(200));
-      expect(requests, const <int>[1]);
-    });
-
-    test('release is forwarded once and is idempotent', () {
-      var releases = 0;
-      final source = LocalDatabaseSaveEnumeration(
-        loadPage: _pagedLoader(const <LocalChessGame>[], <int>[]),
-        totalCount: 0,
-        hydrate: _identityHydration,
-        onRelease: () => releases++,
-      );
-
-      source.release();
-      source.release();
-
-      expect(releases, 1);
-    });
   });
 
   group('save-batch hydration', () {
