@@ -932,6 +932,20 @@ class GamebaseRepository {
   /// every collection reads as before.
   bool _offersUnknownToServer = false;
 
+  /// Whether Toby requests may carry what came with Toby 2.3: the players, the
+  /// day, and the clocks of the live games list. A Gamebase from before refuses
+  /// them with a 400, so this is off at every start. The gamebase-proxy turns it
+  /// on and off with [tobyNewFieldsHeader], without an app release (see its
+  /// README).
+  bool get sendsTobyNewFields => _tobyNewFields && !_tobyNewFieldsRefused;
+  bool _tobyNewFields = false;
+  bool _tobyNewFieldsRefused = false;
+
+  /// Gamebase refused them after all: none until the next start.
+  void stopTobyNewFields() => _tobyNewFieldsRefused = true;
+
+  static const String tobyNewFieldsHeader = 'x-toby-player-fields';
+
   /// Sentinel base URL used when nothing is configured. Requests against it
   /// fail rather than reaching a baked-in upstream key.
   static const String unconfiguredBaseUrl =
@@ -1096,7 +1110,7 @@ class GamebaseRepository {
     CancelToken cancelToken, {
     bool recheckAccess = false,
   }) => _postToby(
-    '/api/next-move',
+    _tobyReadingPath,
     body,
     cancelToken,
     recheckAccess: recheckAccess,
@@ -1118,6 +1132,8 @@ class GamebaseRepository {
     recheckAccess: recheckAccess,
   );
 
+  static const String _tobyReadingPath = '/api/next-move';
+
   Future<GamebaseTobyReply> _postToby(
     String path,
     Map<String, Object?> body,
@@ -1137,6 +1153,9 @@ class GamebaseRepository {
           receiveTimeout: tobyReceiveTimeout,
         ),
       );
+      if (path == _tobyReadingPath) {
+        _tobyNewFields = response.headers.value(tobyNewFieldsHeader) == 'on';
+      }
       return (
         statusCode: response.statusCode,
         data: _tobyJson(response.data),

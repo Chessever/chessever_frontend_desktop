@@ -18,9 +18,9 @@ const userToken = `Bearer e30.${
 
 type Upstream = (input: string, init: RequestInit) => Promise<Response>;
 
-function proxy(upstream: Upstream) {
+function proxy(upstream: Upstream, extraEnv: Record<string, string> = {}) {
   return createGamebaseProxyHandler({
-    env: (name) => env[name],
+    env: (name) => extraEnv[name] ?? env[name],
     fetch: upstream,
   });
 }
@@ -94,6 +94,24 @@ Deno.test("next move relays Retry-After and keeps cache hits private", async () 
   equal(response.headers.has("access-control-max-age"), false);
   equal(response.headers.get("cache-control"), "private, no-store");
   equal((await response.json()).reason, "queued");
+});
+
+Deno.test("Toby's player fields pass through, and stay off until switched on", async () => {
+  const body = JSON.stringify({
+    version: 2,
+    game: { whiteFideId: "1503014", date: "2027-01-02" },
+  });
+  for (const on of [false, true]) {
+    let sent: unknown;
+    const response = await proxy((_url, init) => {
+      sent = init.body;
+      return Promise.resolve(new Response("{}"));
+    }, on ? { TOBY_PLAYER_FIELDS: "on" } : {})(
+      new Request(nextMove(), { body }),
+    );
+    equal(sent, body);
+    equal(response.headers.get("x-toby-player-fields"), on ? "on" : null);
+  }
 });
 
 Deno.test("video search forwards the member and keeps the answer private", async () => {

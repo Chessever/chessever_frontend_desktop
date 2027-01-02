@@ -6861,6 +6861,11 @@ class _BoardPaneContent extends HookConsumerWidget {
             site: tobyHeaders['Site'],
             event: tobyHeaders['Event'],
             clocks: clocksAtPosition(),
+            players: tobyGamePlayers(
+              tobyHeaders,
+              white: _tobySourcePlayer(sourceGame?.whitePlayer),
+              black: _tobySourcePlayer(sourceGame?.blackPlayer),
+            ),
           );
         },
       );
@@ -12422,6 +12427,9 @@ String? _firstClockDisplay(
 /// or assume a default.
 int? _tobyRating(int? sourceRating, String? pgnElo) =>
     tobyRating(sourceRating) ?? tobyRating(int.tryParse((pgnElo ?? '').trim()));
+
+TobySourcePlayer? _tobySourcePlayer(PlayerCard? player) =>
+    player == null ? null : (name: player.name, fideId: player.fideId);
 
 class _BoardArea extends ConsumerWidget {
   const _BoardArea({

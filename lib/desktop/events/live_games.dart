@@ -29,6 +29,7 @@ import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart'
     show GameStatus;
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/pgn_clock_utils.dart';
 import 'package:chessever/web/web_mount.dart';
 
 typedef _Row = Map<String, dynamic>;
@@ -558,6 +559,13 @@ class _Game extends HookConsumerWidget {
           blackRating: int.tryParse(headers['BlackElo'] ?? ''),
           site: headers['Site'],
           event: headers['Event'],
+          clocks: line.clocksAfter(
+            ply,
+            whiteToMove: fen.split(' ').elementAtOrNull(1) != 'b',
+            feed: cursor.value == null ? game : null,
+          ),
+          clocksAreNew: true,
+          players: tobyGamePlayers(headers),
         );
       },
     );
@@ -788,4 +796,25 @@ class LiveLine {
   Map<String, String> get headers => game.metadata.cast<String, String>();
   late final positions = [game.startingFen, for (final move in moves) move.fen];
   late final uci = [for (final move in moves) move.uci];
+
+  /// Both players' remaining time after [ply] moves: what the PGN recorded,
+  /// and the clocks of the [feed]'s row while its position is the one shown.
+  TobyClockSnapshot? clocksAfter(
+    int ply, {
+    required bool whiteToMove,
+    Map<String, dynamic>? feed,
+  }) {
+    int? millis(int? seconds) => seconds == null ? null : seconds * 1000;
+    int? recorded(int index) =>
+        index < 0
+            ? null
+            : millis(parsePgnClockToSeconds(moves[index].clockTime));
+    return tobyPostMoveClocks(
+      whiteToMove: whiteToMove,
+      moverMs: recorded(ply - 1),
+      opponentMs: recorded(ply - 2),
+      publishedWhiteMs: millis(feed?['last_clock_white'] as int?),
+      publishedBlackMs: millis(feed?['last_clock_black'] as int?),
+    );
+  }
 }

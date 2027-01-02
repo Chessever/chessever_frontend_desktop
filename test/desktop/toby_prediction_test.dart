@@ -258,6 +258,89 @@ void main() {
       },
     );
 
+    test('players and new clocks: their own key, and nothing of them while '
+        'switched off', () {
+      TobyRequest request({
+        String? startFen,
+        String? white = '1503014',
+        int? rating,
+        bool extras = true,
+      }) => TobyRequest(
+        startFen: startFen,
+        moves: const ['e2e4'],
+        whiteRating: 2840,
+        ratingOverride: rating,
+        clocks: extras ? (whiteMs: 60000, blackMs: 50000) : null,
+        clocksAreNew: extras,
+        players:
+            extras
+                ? (whiteFideId: white, blackFideId: null, date: '2027-01-02')
+                : null,
+      );
+      Map<String, Object?> body(TobyRequest request) =>
+          request.toBody(session: _session, have: TobyHave.none);
+
+      expect(body(request())['game'], {
+        ...body(request(extras: false))['game']! as Map,
+        'whiteFideId': '1503014',
+        'date': '2027-01-02',
+      });
+      expect(request().cacheKey, isNot(request(white: '2016192').cacheKey));
+
+      final off = request().withoutNewFields;
+      expect(body(off), body(request(extras: false)));
+      expect(off.cacheKey, request(extras: false).cacheKey);
+
+      // Not a what-if player's games, nor a game from a set-up position.
+      const bare = '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1';
+      for (final other in [request(rating: 1600), request(startFen: bare)]) {
+        expect((body(other)['game']! as Map).keys, isNot(contains('date')));
+        expect(
+          (body(other)['game']! as Map).keys,
+          isNot(contains('whiteFideId')),
+        );
+      }
+      // Clocks a board has always sent do not wait for the switch.
+      final board = TobyRequest(
+        moves: const ['e2e4'],
+        clocks: (whiteMs: 60000, blackMs: 50000),
+      );
+      expect(board.withoutNewFields, same(board));
+    });
+
+    test('a player is sent only when known for sure, with a full date', () {
+      const tags = {
+        'White': 'Carlsen, Magnus',
+        'Black': 'Somebody, New',
+        'WhiteFideId': '1503014',
+        'Date': '2027.01.02',
+      };
+      const carlsen = (
+        whiteFideId: '1503014',
+        blackFideId: null,
+        date: '2027-01-02',
+      );
+      expect(tobyGamePlayers(tags), carlsen);
+      expect(
+        tobyGamePlayers(
+          {...tags}..remove('WhiteFideId'),
+          white: (name: 'Magnus Carlsen', fideId: 1503014),
+          black: (name: 'Somebody, New', fideId: 0),
+        ),
+        carlsen,
+      );
+      for (final unsure in [
+        tobyGamePlayers({...tags, 'Date': '2027.01.??'}),
+        tobyGamePlayers({...tags, 'Date': '2027.02.30'}),
+        tobyGamePlayers({...tags, 'WhiteFideId': '0'}),
+        // The row names another id, or another game was pasted over it.
+        tobyGamePlayers(tags, white: (name: 'Carlsen', fideId: 2016192)),
+        tobyGamePlayers(tags, white: (name: 'Nakamura', fideId: 1503014)),
+      ]) {
+        expect(unsure, isNull);
+      }
+    });
+
     test('equal positions are equal keys, whatever the panel', () {
       final a = TobyRequest(moves: const ['e2e4'], whiteRating: 2500);
       final b = TobyRequest(moves: ['e2e4'], whiteRating: 2500);

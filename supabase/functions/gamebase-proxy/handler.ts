@@ -13,7 +13,7 @@ export const corsHeaders = {
   // Retry-After paces the clients' polling. Cache diagnostics that would tell
   // one reader what others looked at (X-Prediction-Cache) stay unexposed.
   "Access-Control-Expose-Headers":
-    "X-Game-Count, X-PGN-Cache, X-PGN-Snapshot, X-PGN-Filter-Version, X-PGN-Warm-Job, Retry-After, ETag, Content-Disposition",
+    "X-Game-Count, X-PGN-Cache, X-PGN-Snapshot, X-PGN-Filter-Version, X-PGN-Warm-Job, X-Toby-Player-Fields, Retry-After, ETag, Content-Disposition",
 };
 
 // Every authenticated browser request is preflighted. Letting the browser
@@ -186,6 +186,12 @@ export function createGamebaseProxyHandler(
     if (pgnWarmJob) responseHeaders.set("X-PGN-Warm-Job", pgnWarmJob);
     const retryAfter = upstream.headers.get("retry-after");
     if (retryAfter) responseHeaders.set("Retry-After", retryAfter);
+    // The apps send players and dates to Toby only while this says so.
+    if (
+      apiPath === "/api/next-move" && deps.env("TOBY_PLAYER_FIELDS") === "on"
+    ) {
+      responseHeaders.set("X-Toby-Player-Fields", "on");
+    }
     const etag = upstream.headers.get("etag");
     if (etag) responseHeaders.set("ETag", etag);
     const disposition = upstream.headers.get("content-disposition");

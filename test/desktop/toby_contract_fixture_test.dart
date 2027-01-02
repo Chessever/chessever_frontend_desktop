@@ -3,6 +3,7 @@
 // `{status, headers, body}`) go through the desktop repository (Dio) and the
 // reply interpreter into a TobyReading, and the body this client sends for a
 // sample board is checked against the shape Gamebase accepts.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -112,6 +113,7 @@ class _SequenceAdapter implements HttpClientAdapter {
 
   final List<Map<String, dynamic>> fixtures;
   final haves = <String>[];
+  final games = <Map<dynamic, dynamic>>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -120,6 +122,7 @@ class _SequenceAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) {
     haves.add((options.data as Map)['have'] as String);
+    games.add((options.data as Map)['game'] as Map);
     final fixture = fixtures[haves.length - 1];
     return _FixtureAdapter(fixture).fetch(options, null, cancelFuture);
   }
@@ -174,6 +177,69 @@ void main() {
     expect(
       tobyReadingCache.lookup(_sampleRequest().cacheKey),
       same(state.reading),
+    );
+  });
+
+  test('players wait for the proxy\'s switch, and a Gamebase that refuses '
+      'them is asked without', () async {
+    final answer = _fixture('final-200.json');
+    final switchedOn = {
+      ...answer,
+      'headers': {...answer['headers'] as Map, 'x-toby-player-fields': 'on'},
+    };
+    final adapter = _SequenceAdapter([
+      answer, // off
+      switchedOn, // asked without, answers "on"
+      switchedOn, // the first with players
+      {...answer, 'status': 400},
+      switchedOn, // the same position without them
+      switchedOn, // refused once: none until the next start
+    ]);
+    final container = ProviderContainer(
+      overrides: [
+        gamebaseRepositoryProvider.overrideWithValue(
+          GamebaseRepository(
+            Dio()..httpClientAdapter = adapter,
+            baseUrl: 'http://gamebase.test',
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    Future<void> read(int ply) async {
+      final provider = tobyReadingProvider(
+        TobyQuery(
+          request: TobyRequest(
+            moves: _sicilian.sublist(0, ply),
+            players: (
+              whiteFideId: '1503014',
+              blackFideId: null,
+              date: '2027-01-02',
+            ),
+          ),
+          session: newTobySession(),
+        ),
+      );
+      final done = Completer<void>();
+      final subscription = container.listen<TobyReadingState>(provider, (
+        _,
+        next,
+      ) {
+        if (next.status == TobyStatus.ready && !done.isCompleted) {
+          done.complete();
+        }
+      });
+      container.read(provider.notifier).askNow();
+      await done.future.timeout(const Duration(seconds: 5));
+      subscription.close();
+    }
+
+    for (var ply = 1; ply <= 5; ply++) {
+      await read(ply);
+    }
+    expect(
+      [for (final game in adapter.games) game.containsKey('whiteFideId')],
+      [false, false, true, true, false, false],
     );
   });
 

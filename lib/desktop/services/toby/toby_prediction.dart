@@ -215,6 +215,8 @@ class TobyRequest {
     this.baseTimeSeconds,
     this.incrementSeconds,
     this.clocks,
+    this.clocksAreNew = false,
+    this.players,
     this.ratingOverride,
     this.cadenceOverride,
   }) : assert(
@@ -260,6 +262,14 @@ class TobyRequest {
   /// Both remaining clock times at the requested position, in milliseconds.
   final TobyClockSnapshot? clocks;
 
+  /// Whether [clocks] come from a surface that sent none before Toby 2.3.
+  /// They then wait for [GamebaseRepository.sendsTobyNewFields], as
+  /// [players] do.
+  final bool clocksAreNew;
+
+  /// Who plays and when, so Toby can weigh in the player's earlier games.
+  final TobyGamePlayers? players;
+
   /// What-if: read the position as if both players were rated this.
   final int? ratingOverride;
 
@@ -276,9 +286,36 @@ class TobyRequest {
   /// without the panel's session and stage. Equal keys read the same.
   late final String cacheKey = jsonEncode(_positionBody());
 
+  /// Whether the body holds anything a Gamebase before Toby 2.3 would
+  /// refuse, or did not get from this surface.
+  bool get hasNewFields =>
+      _sentPlayers != null || (clocksAreNew && clocks != null);
+
+  /// The request exactly as it was before Toby 2.3.
+  TobyRequest get withoutNewFields =>
+      hasNewFields ? _copy(ratingOverride, cadenceOverride, old: true) : this;
+
+  /// A player's own games say nothing about a what-if rating, and Toby only
+  /// reads them in games from the normal start.
+  TobyGamePlayers? get _sentPlayers =>
+      startFen == null && ratingOverride == null ? players : null;
+
   TobyRequest copyWith({
     Object? ratingOverride = _keep,
     Object? cadenceOverride = _keep,
+  }) => _copy(
+    identical(ratingOverride, _keep)
+        ? this.ratingOverride
+        : ratingOverride as int?,
+    identical(cadenceOverride, _keep)
+        ? this.cadenceOverride
+        : cadenceOverride as TobyCadence?,
+  );
+
+  TobyRequest _copy(
+    int? ratingOverride,
+    TobyCadence? cadenceOverride, {
+    bool old = false,
   }) => TobyRequest(
     startFen: startFen,
     moves: moves,
@@ -290,15 +327,11 @@ class TobyRequest {
     event: event,
     baseTimeSeconds: baseTimeSeconds,
     incrementSeconds: incrementSeconds,
-    clocks: clocks,
-    ratingOverride:
-        identical(ratingOverride, _keep)
-            ? this.ratingOverride
-            : ratingOverride as int?,
-    cadenceOverride:
-        identical(cadenceOverride, _keep)
-            ? this.cadenceOverride
-            : cadenceOverride as TobyCadence?,
+    clocks: old && clocksAreNew ? null : clocks,
+    clocksAreNew: clocksAreNew,
+    players: old ? null : players,
+    ratingOverride: ratingOverride,
+    cadenceOverride: cadenceOverride,
   );
 
   /// The request body for one poll from the panel [session].
@@ -327,6 +360,11 @@ class TobyRequest {
       'event': event,
       if (baseTimeSeconds != null) 'baseTimeSeconds': baseTimeSeconds,
       if (incrementSeconds != null) 'incrementSeconds': incrementSeconds,
+      if (_sentPlayers case final players?) ...{
+        if (players.whiteFideId != null) 'whiteFideId': players.whiteFideId,
+        if (players.blackFideId != null) 'blackFideId': players.blackFideId,
+        'date': players.date,
+      },
     },
     if (clocks case final snapshot?)
       'clocks': {'whiteMs': snapshot.whiteMs, 'blackMs': snapshot.blackMs},
@@ -369,6 +407,67 @@ class TobyRequest {
 }
 
 typedef TobyClockSnapshot = ({int whiteMs, int blackMs});
+
+/// The players' FIDE ids, as digits, and the day of the game (`2027-01-02`).
+/// Gamebase reads only games from before that day, so a game never predicts
+/// itself.
+typedef TobyGamePlayers =
+    ({String? whiteFideId, String? blackFideId, String date});
+
+/// What the source row of a game says about one side.
+typedef TobySourcePlayer = ({String name, int? fideId});
+
+/// The players of a game, from its PGN [headers] and its source row. Null
+/// without a full date or any sure id.
+///
+/// An id is never looked up from a name. It also counts as unknown when the
+/// row and the PGN disagree: on the id, or on the name, as they do once
+/// another game is pasted into the board of a broadcast game.
+TobyGamePlayers? tobyGamePlayers(
+  Map<String, Object?> headers, {
+  TobySourcePlayer? white,
+  TobySourcePlayer? black,
+}) {
+  final date = _isoDay(headers['Date']) ?? _isoDay(headers['UTCDate']);
+  if (date == null) return null;
+  final whiteId = _sureFideId(headers['White'], headers['WhiteFideId'], white);
+  final blackId = _sureFideId(headers['Black'], headers['BlackFideId'], black);
+  if (whiteId == null && blackId == null) return null;
+  return (whiteFideId: whiteId, blackFideId: blackId, date: date);
+}
+
+String? _sureFideId(Object? name, Object? tag, TobySourcePlayer? source) {
+  int? known(int? id) => id == null || id <= 0 ? null : id;
+  final pgn = known(int.tryParse('${tag ?? ''}'.trim()));
+  final row = known(source?.fideId);
+  if (pgn != null && row != null && pgn != row) return null;
+  final pgnName = _nameWords('${name ?? ''}');
+  final rowName = _nameWords(source?.name ?? '');
+  if (pgnName.isNotEmpty &&
+      rowName.isNotEmpty &&
+      pgnName.intersection(rowName).isEmpty) {
+    return null;
+  }
+  return (row ?? pgn)?.toString();
+}
+
+Set<String> _nameWords(String name) => {
+  for (final word in name.toLowerCase().split(RegExp(r'[\s,.]+')))
+    if (word.length > 1) word,
+};
+
+/// `2027.01.02` as `2027-01-02`; null for `2027.??.??` or no real day.
+String? _isoDay(Object? tag) {
+  final match = RegExp(
+    r'^(\d{4})\.(\d{2})\.(\d{2})$',
+  ).firstMatch('${tag ?? ''}'.trim());
+  if (match == null) return null;
+  final day = '${match[1]}-${match[2]}-${match[3]}';
+  final parsed = DateTime.tryParse('${day}T00:00:00Z');
+  return parsed != null && parsed.toIso8601String().startsWith(day)
+      ? day
+      : null;
+}
 
 /// The last mover's recorded post-move clock and the other player's clock.
 /// A matching live feed can fill missing entries. Keep a recorded period
@@ -1130,7 +1229,7 @@ class TobyReadingNotifier
     if (!ref.watch(tobyEnabledProvider)) {
       return const TobyReadingState(TobyStatus.notApplicable);
     }
-    final cached = tobyReadingCache.lookup(query.request.cacheKey);
+    final cached = tobyReadingCache.lookup(_allowed(query.request).cacheKey);
     if (cached != null) return TobyReadingState.ready(cached);
     if (!query.request.isSupported) {
       return const TobyReadingState(TobyStatus.notApplicable);
@@ -1138,6 +1237,13 @@ class TobyReadingNotifier
     unawaited(_poll(++_run, settle: true));
     return const TobyReadingState(TobyStatus.thinking);
   }
+
+  /// [request] as Gamebase takes it at the moment. Read, not watched: a switch
+  /// counts from the next position, and never asks about this one again.
+  TobyRequest _allowed(TobyRequest request) =>
+      ref.read(gamebaseRepositoryProvider).sendsTobyNewFields
+          ? request
+          : request.withoutNewFields;
 
   /// Sends the first request now instead of after the settle delay: the
   /// reader just opened the panel, so there is no navigation to wait out.
@@ -1180,7 +1286,7 @@ class TobyReadingNotifier
       if (!live()) return;
     }
     final repository = ref.read(gamebaseRepositoryProvider);
-    final request = arg.request;
+    var request = _allowed(arg.request);
     _budget = Timer(tobyPositionBudget, () => _giveUp(run));
     var have = state.reading == null ? TobyHave.none : TobyHave.network;
     var failures = 0;
@@ -1189,14 +1295,27 @@ class TobyReadingNotifier
     while (live()) {
       final cancelToken = CancelToken();
       _inFlight = cancelToken;
+      final sentNewFields = repository.sendsTobyNewFields;
       final reply = await repository.getTobyReading(
         request.toBody(session: arg.session, have: have),
         cancelToken,
         recheckAccess: recheckAccess,
       );
+      final refused = reply.statusCode == 400 && request.hasNewFields;
+      if (refused) repository.stopTobyNewFields();
+      // The switch moves together with Toby's version, so the readings kept
+      // from before it go.
+      if (repository.sendsTobyNewFields != sentNewFields) {
+        tobyReadingCache.clear();
+      }
       if (!live()) return;
       _inFlight = null;
       recheckAccess = false;
+      if (refused) {
+        // A Gamebase from before them: ask as before, at once.
+        request = request.withoutNewFields;
+        continue;
+      }
       switch (interpretTobyReply(reply)) {
         case TobyReplyReading(:final reading) when reading.isFinal:
           tobyReadingCache.store(request.cacheKey, reading);
