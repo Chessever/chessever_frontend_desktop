@@ -308,6 +308,80 @@ void main() {
       expect(board.withoutNewFields, same(board));
     });
 
+    test('whose rating it is: said by the source, sent for online games only, '
+        'and not while switched off', () {
+      // A broadcast of a chess.com event, as our cloud keeps it.
+      const broadcast = {
+        'Site': 'Chess.com',
+        'Event': '2026 Titled Tuesday Blitz December 29',
+        'WhiteElo': '2810',
+        'SourceGameUrl': 'https://www.chess.com/game/live/185266589463',
+      };
+      const own = {
+        'Site': 'Chess.com',
+        'Event': 'Live Chess',
+        'WhiteElo': '2810',
+        'Link': 'https://www.chess.com/game/live/123',
+      };
+      const lichess = {
+        'Site': 'https://lichess.org/AbCd1234',
+        'Event': 'Rated Blitz game',
+        'WhiteElo': '2810',
+        'WhiteRatingDiff': '+4',
+      };
+      TobyRating white(
+        Map<String, String> tags, {
+        int? row,
+        bool cloud = false,
+      }) => tobyRatingOf(
+        tags,
+        side: Side.white,
+        rowRating: row,
+        rowIsCloud: cloud,
+      );
+      expect(white(broadcast, row: 2805, cloud: true), (
+        rating: 2805,
+        kind: TobyRatingKind.fide,
+      ));
+      expect(white(own).kind, TobyRatingKind.chessCom);
+      expect(white(own, row: 2810).kind, TobyRatingKind.chessCom);
+      expect(white(lichess).kind, TobyRatingKind.lichess);
+      for (final unsaid in [
+        white(broadcast),
+        white(broadcast, row: 0, cloud: true),
+        white({...lichess}..remove('WhiteRatingDiff')),
+        // Not the number the site's tags hold.
+        white(own, row: 2500),
+      ]) {
+        expect(unsaid.rating, isNotNull);
+        expect(unsaid.kind, isNull);
+      }
+
+      TobyRequest request({String site = 'Chess.com', int? whatIf}) =>
+          TobyRequest(
+            moves: const ['e2e4'],
+            whiteRating: 2805,
+            whiteRatingKind: TobyRatingKind.fide,
+            blackRatingKind: TobyRatingKind.fide,
+            site: site,
+            ratingOverride: whatIf,
+          );
+      Map<dynamic, dynamic> game(TobyRequest request) =>
+          request.toBody(session: _session, have: TobyHave.none)['game']!
+              as Map;
+      expect(game(request())['whiteRatingKind'], 'fide');
+      // Black has no rating to speak of.
+      expect(game(request()).containsKey('blackRatingKind'), isFalse);
+      for (final without in [
+        request(site: 'Wijk aan Zee'),
+        request(whatIf: 1600),
+        request().withoutNewFields,
+      ]) {
+        expect(game(without).containsKey('whiteRatingKind'), isFalse);
+        expect(without.hasNewFields, isFalse);
+      }
+    });
+
     test('a player is sent only when known for sure, with a full date', () {
       const tags = {
         'White': 'Carlsen, Magnus',

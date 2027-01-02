@@ -557,6 +557,9 @@ class _Game extends HookConsumerWidget {
           timeControl: headers['TimeControl'],
           whiteRating: int.tryParse(headers['WhiteElo'] ?? ''),
           blackRating: int.tryParse(headers['BlackElo'] ?? ''),
+          // The feed's PGNs are our cloud's, whose Elo tags are FIDE's.
+          whiteRatingKind: TobyRatingKind.fide,
+          blackRatingKind: TobyRatingKind.fide,
           site: headers['Site'],
           event: headers['Event'],
           clocks: line.clocksAfter(

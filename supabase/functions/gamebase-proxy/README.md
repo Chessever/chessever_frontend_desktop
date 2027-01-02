@@ -127,11 +127,11 @@ bearer whether the answer is theirs to see. The function relays `Retry-After`
 (exposed to browsers) so clients pace their polls, and never relays or exposes
 `X-Prediction-Cache`, which would tell one reader what others looked at.
 
-The apps send players, dates and the live games list's clocks to Toby only
+The apps send players, dates, the kinds of ratings and the live games list's clocks to Toby only
 while an answer of `/api/next-move` carries `X-Toby-Player-Fields: on`. That is
 the switch for Toby 2.3, without an app release. Turn it on only once Gamebase
-accepts `game.whiteFideId`, `game.blackFideId` and `game.date`, and runs Toby
-2.3; off again with `supabase secrets unset TOBY_PLAYER_FIELDS`:
+accepts `game.whiteFideId`, `game.blackFideId`, `game.date`,
+`game.whiteRatingKind` and `game.blackRatingKind`, and runs Toby 2.3; off again with `supabase secrets unset TOBY_PLAYER_FIELDS`:
 
 ```bash
 supabase secrets set TOBY_PLAYER_FIELDS=on --project-ref oelbsuggrzyqwzmvidju

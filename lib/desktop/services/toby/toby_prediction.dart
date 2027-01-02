@@ -208,6 +208,8 @@ class TobyRequest {
     required List<String> moves,
     int? whiteRating,
     int? blackRating,
+    this.whiteRatingKind,
+    this.blackRatingKind,
     String? timeControl,
     String? category,
     String? site,
@@ -242,6 +244,10 @@ class TobyRequest {
   /// The players' ratings as the game knows them. Null when unknown.
   final int? whiteRating;
   final int? blackRating;
+
+  /// Whose ratings the two are. Null when the source does not say.
+  final TobyRatingKind? whiteRatingKind;
+  final TobyRatingKind? blackRatingKind;
 
   /// The PGN `TimeControl` tag, verbatim.
   final String? timeControl;
@@ -289,7 +295,10 @@ class TobyRequest {
   /// Whether the body holds anything a Gamebase before Toby 2.3 would
   /// refuse, or did not get from this surface.
   bool get hasNewFields =>
-      _sentPlayers != null || (clocksAreNew && clocks != null);
+      _sentPlayers != null ||
+      _sentKind(whiteRating, whiteRatingKind) != null ||
+      _sentKind(blackRating, blackRatingKind) != null ||
+      (clocksAreNew && clocks != null);
 
   /// The request exactly as it was before Toby 2.3.
   TobyRequest get withoutNewFields =>
@@ -299,6 +308,15 @@ class TobyRequest {
   /// reads them in games from the normal start.
   TobyGamePlayers? get _sentPlayers =>
       startFen == null && ratingOverride == null ? players : null;
+
+  /// Only a game played online leaves open whose rating it quotes, and a
+  /// what-if rating replaces both.
+  TobyRatingKind? _sentKind(int? rating, TobyRatingKind? kind) =>
+      rating != null &&
+              ratingOverride == null &&
+              _onlineSite(site, event) != null
+          ? kind
+          : null;
 
   TobyRequest copyWith({
     Object? ratingOverride = _keep,
@@ -321,6 +339,8 @@ class TobyRequest {
     moves: moves,
     whiteRating: whiteRating,
     blackRating: blackRating,
+    whiteRatingKind: old ? null : whiteRatingKind,
+    blackRatingKind: old ? null : blackRatingKind,
     timeControl: timeControl,
     category: category,
     site: site,
@@ -360,6 +380,10 @@ class TobyRequest {
       'event': event,
       if (baseTimeSeconds != null) 'baseTimeSeconds': baseTimeSeconds,
       if (incrementSeconds != null) 'incrementSeconds': incrementSeconds,
+      if (_sentKind(whiteRating, whiteRatingKind) case final kind?)
+        'whiteRatingKind': kind.wire,
+      if (_sentKind(blackRating, blackRatingKind) case final kind?)
+        'blackRatingKind': kind.wire,
       if (_sentPlayers case final players?) ...{
         if (players.whiteFideId != null) 'whiteFideId': players.whiteFideId,
         if (players.blackFideId != null) 'blackFideId': players.blackFideId,
@@ -502,6 +526,64 @@ TobyClockSnapshot? tobyPostMoveClocks({
 /// side or assumes a default.
 int? tobyRating(int? rating) =>
     rating == null || rating <= 0 || rating > tobyMaxRating ? null : rating;
+
+/// Whose rating a number is. A broadcast of a chess.com event quotes FIDE
+/// ratings and a game downloaded from chess.com its own, so the place a game
+/// was played at does not tell.
+enum TobyRatingKind {
+  fide('fide'),
+  chessCom('chess.com'),
+  lichess('lichess');
+
+  const TobyRatingKind(this.wire);
+
+  /// The value Gamebase speaks.
+  final String wire;
+}
+
+/// A rating and whose it is, null when the source does not say.
+typedef TobyRating = ({int? rating, TobyRatingKind? kind});
+
+/// One side's rating from a game's source row ([rowRating]), else from its PGN
+/// [headers].
+///
+/// A row of our cloud ([rowIsCloud]) always holds FIDE's rating: the one of
+/// chess.com is kept apart, for showing (`Player.onlineRating`). A PGN says it
+/// only where the site itself wrote the tags.
+TobyRating tobyRatingOf(
+  Map<String, Object?> headers, {
+  required Side side,
+  int? rowRating,
+  bool rowIsCloud = false,
+}) {
+  final name = side == Side.white ? 'White' : 'Black';
+  final row = tobyRating(rowRating);
+  if (row != null && rowIsCloud) {
+    return (rating: row, kind: TobyRatingKind.fide);
+  }
+  String tag(String key) => '${headers[key] ?? ''}'.trim();
+  final pgn = tobyRating(int.tryParse(tag('${name}Elo')));
+  if (row != null && row != pgn) return (rating: row, kind: null);
+  if (pgn == null) return (rating: null, kind: null);
+  TobyRatingKind? kind;
+  if (_chessComGame.hasMatch(tag('Link'))) {
+    // An account's download links its game so. A broadcast of a chess.com
+    // event does not: it names the game in `SourceGameUrl`.
+    kind = TobyRatingKind.chessCom;
+  } else if (_lichessGame.hasMatch(tag('Site')) &&
+      tag('${name}RatingDiff').isNotEmpty) {
+    // Rated on Lichess, unlike an over-the-board game imported there.
+    kind = TobyRatingKind.lichess;
+  }
+  return (rating: pgn, kind: kind);
+}
+
+final _chessComGame = RegExp(
+  r'^https?://(?:www\.)?chess\.com/game/(?:live|daily)/\d+',
+);
+final _lichessGame = RegExp(
+  r'^https?://lichess\.org/[A-Za-z0-9]{8}(?:[/?#]|$)',
+);
 
 /// Win, draw and loss chances in White's and Black's terms. The three add
 /// up to one.
@@ -873,6 +955,7 @@ class TobyReading {
     required this.otherMoveCount,
     this.positionWdl,
     this.inputs,
+    this.release,
     this.allOutcomes,
   });
 
@@ -892,6 +975,9 @@ class TobyReading {
 
   /// The inputs Toby used. Null when Gamebase did not report them.
   final TobyInputs? inputs;
+
+  /// The Toby that made this reading ("2.3"). Null when Gamebase did not say.
+  final String? release;
 
   /// EVERY move the payload sent with an outcome, taken before [candidates]
   /// is cut to 24, in the payload's order of likelihood. Null for a reading
@@ -985,6 +1071,10 @@ class TobyReading {
       otherProbability: other,
       otherMoveCount: otherCount,
       inputs: TobyInputs.fromJson(json['inputs']),
+      release: switch (json['tobyRelease']) {
+        final String release when release.isNotEmpty => release,
+        _ => null,
+      },
       allOutcomes: List<TobyMoveOutcome>.unmodifiable(outcomes),
     );
   }
@@ -1163,7 +1253,8 @@ class TobyQuery {
   int get hashCode => Object.hash(request, session);
 }
 
-/// Final readings by [TobyRequest.cacheKey], least recently used first.
+/// Final readings by [TobyRequest.cacheKey], least recently used first, all of
+/// one Toby release.
 class TobyReadingCache {
   TobyReadingCache(this.capacity);
 
@@ -1172,6 +1263,16 @@ class TobyReadingCache {
       LinkedHashMap<String, TobyReading>();
 
   int get length => _entries.length;
+
+  String? _release;
+
+  /// Drops the readings of every other Toby once an answer names [release].
+  /// An answer that names none says nothing about the others.
+  void follow(String? release) {
+    if (release == null || release == _release) return;
+    _release = release;
+    _entries.clear();
+  }
 
   TobyReading? lookup(String key) {
     final reading = _entries.remove(key);
@@ -1188,7 +1289,10 @@ class TobyReadingCache {
     }
   }
 
-  void clear() => _entries.clear();
+  void clear() {
+    _entries.clear();
+    _release = null;
+  }
 }
 
 /// Shared by every panel in this window.
@@ -1295,7 +1399,6 @@ class TobyReadingNotifier
     while (live()) {
       final cancelToken = CancelToken();
       _inFlight = cancelToken;
-      final sentNewFields = repository.sendsTobyNewFields;
       final reply = await repository.getTobyReading(
         request.toBody(session: arg.session, have: have),
         cancelToken,
@@ -1303,10 +1406,9 @@ class TobyReadingNotifier
       );
       final refused = reply.statusCode == 400 && request.hasNewFields;
       if (refused) repository.stopTobyNewFields();
-      // The switch moves together with Toby's version, so the readings kept
-      // from before it go.
-      if (repository.sendsTobyNewFields != sentNewFields) {
-        tobyReadingCache.clear();
+      final outcome = interpretTobyReply(reply);
+      if (outcome case TobyReplyReading(:final reading)) {
+        tobyReadingCache.follow(reading.release);
       }
       if (!live()) return;
       _inFlight = null;
@@ -1316,7 +1418,7 @@ class TobyReadingNotifier
         request = request.withoutNewFields;
         continue;
       }
-      switch (interpretTobyReply(reply)) {
+      switch (outcome) {
         case TobyReplyReading(:final reading) when reading.isFinal:
           tobyReadingCache.store(request.cacheKey, reading);
           _finish(TobyReadingState.ready(reading));

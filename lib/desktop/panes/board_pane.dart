@@ -6845,17 +6845,21 @@ class _BoardPaneContent extends HookConsumerWidget {
             moves: lineUcis,
           );
           if (line == null) return null;
+          TobyRating rated(Side side, PlayerCard? player) => tobyRatingOf(
+            tobyHeaders,
+            side: side,
+            rowRating: player?.rating,
+            rowIsCloud: sourceGame?.source == GameSource.supabase,
+          );
+          final white = rated(Side.white, sourceGame?.whitePlayer);
+          final black = rated(Side.black, sourceGame?.blackPlayer);
           return TobyRequest(
             startFen: line.startFen,
             moves: line.moves,
-            whiteRating: _tobyRating(
-              sourceGame?.whitePlayer.rating,
-              tobyHeaders['WhiteElo'],
-            ),
-            blackRating: _tobyRating(
-              sourceGame?.blackPlayer.rating,
-              tobyHeaders['BlackElo'],
-            ),
+            whiteRating: white.rating,
+            blackRating: black.rating,
+            whiteRatingKind: white.kind,
+            blackRatingKind: black.kind,
             timeControl: tobyHeaders['TimeControl'],
             category: sourceGame?.timeControl,
             site: tobyHeaders['Site'],

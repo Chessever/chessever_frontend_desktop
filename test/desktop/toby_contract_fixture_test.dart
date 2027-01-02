@@ -131,6 +131,49 @@ class _SequenceAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Asks [adapter] about the position after so many moves, as one panel after
+/// another would, until its final reading is there.
+Future<void> Function(int ply) _reader(HttpClientAdapter adapter) {
+  final container = ProviderContainer(
+    overrides: [
+      gamebaseRepositoryProvider.overrideWithValue(
+        GamebaseRepository(
+          Dio()..httpClientAdapter = adapter,
+          baseUrl: 'http://gamebase.test',
+        ),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  return (ply) async {
+    final provider = tobyReadingProvider(
+      TobyQuery(
+        request: TobyRequest(
+          moves: _sicilian.sublist(0, ply),
+          players: (
+            whiteFideId: '1503014',
+            blackFideId: null,
+            date: '2027-01-02',
+          ),
+        ),
+        session: newTobySession(),
+      ),
+    );
+    final done = Completer<void>();
+    final subscription = container.listen<TobyReadingState>(provider, (
+      _,
+      next,
+    ) {
+      if (next.status == TobyStatus.ready && !done.isCompleted) {
+        done.complete();
+      }
+    }, fireImmediately: true);
+    container.read(provider.notifier).askNow();
+    await done.future.timeout(const Duration(seconds: 5));
+    subscription.close();
+  };
+}
+
 void main() {
   setUp(tobyReadingCache.clear);
 
@@ -195,45 +238,7 @@ void main() {
       switchedOn, // the same position without them
       switchedOn, // refused once: none until the next start
     ]);
-    final container = ProviderContainer(
-      overrides: [
-        gamebaseRepositoryProvider.overrideWithValue(
-          GamebaseRepository(
-            Dio()..httpClientAdapter = adapter,
-            baseUrl: 'http://gamebase.test',
-          ),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    Future<void> read(int ply) async {
-      final provider = tobyReadingProvider(
-        TobyQuery(
-          request: TobyRequest(
-            moves: _sicilian.sublist(0, ply),
-            players: (
-              whiteFideId: '1503014',
-              blackFideId: null,
-              date: '2027-01-02',
-            ),
-          ),
-          session: newTobySession(),
-        ),
-      );
-      final done = Completer<void>();
-      final subscription = container.listen<TobyReadingState>(provider, (
-        _,
-        next,
-      ) {
-        if (next.status == TobyStatus.ready && !done.isCompleted) {
-          done.complete();
-        }
-      });
-      container.read(provider.notifier).askNow();
-      await done.future.timeout(const Duration(seconds: 5));
-      subscription.close();
-    }
-
+    final read = _reader(adapter);
     for (var ply = 1; ply <= 5; ply++) {
       await read(ply);
     }
@@ -241,6 +246,31 @@ void main() {
       [for (final game in adapter.games) game.containsKey('whiteFideId')],
       [false, false, true, true, false, false],
     );
+  });
+
+  test('a new Toby release drops the readings of the other, in both '
+      'directions; an answer without one drops nothing', () async {
+    final answer = _fixture('final-200.json');
+    Map<String, dynamic> from(String release) => {
+      ...answer,
+      'body': {...answer['body'] as Map, 'tobyRelease': release},
+    };
+    final adapter = _SequenceAdapter([
+      from('2.0'),
+      answer, // names none
+      from('2.3'),
+      from('2.3'),
+      from('2.0'),
+      from('2.0'),
+    ]);
+    final read = _reader(adapter);
+    final asked = <int>[];
+    // Each position, and how many requests were out after it.
+    for (final ply in [1, 2, 1, 3, 1, 1, 4, 3, 4]) {
+      await read(ply);
+      asked.add(adapter.haves.length);
+    }
+    expect(asked, [1, 2, 2, 3, 4, 4, 5, 6, 6]);
   });
 
   test('200 final fixture -> final TobyReading', () async {
