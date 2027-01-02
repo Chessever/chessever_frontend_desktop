@@ -17,6 +17,7 @@ ChessEver's desktop app (macOS Silicon and Intel, Windows, Linux, plus a Mac App
 - Write a test only for what costs users money, access or data and is hard to see by opening the app: payments and Premium access, sign-in, saved games and sync, links and public routes, live games with their clocks and results, shared chess rules and the review classifier, answers that released versions depend on, the updater.
 - Such a test is a plain, fast `test()` in an existing file, with fake time. When in doubt leave it out, and delete one that no longer guards such a risk.
 - Before a push run `scripts/quick_tests.sh`: the whole suite, under a minute. Green means push and merge; do not wait for GitHub. GitHub runs the same script after a merge to `main`, and whoever merged last fixes a red one.
+- Once before a release, never on a push, run `scripts/e2e.mjs` on the web build (usage at its top): the site opens, an account is taken up, a live game opens, Premium shows its plans. It opens no window and buys nothing.
 - All tests share two processes, so a test resets the globals it changes.
 - Never run mutation loops or "prove it fails on old code" reruns.
 - GitHub does not run the tests in `supabase/functions/`. After a change there run `deno test --no-check --allow-read --allow-env --allow-net=127.0.0.1 <folder>` in it.
