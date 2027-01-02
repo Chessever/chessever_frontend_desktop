@@ -20,7 +20,7 @@ used alone for rating math. The full rule is in the phone repo's
 - Games carry `fideTimeControl` and `sectionName` beside `timeControlText`, on
   `Games` (JSON and disk cache) and `GamesTourModel`. Every select embedding
   `tours` asks for `fide_tc:info->>fideTC`, `fide_tc_legacy:info->>fideTc` and
-  `section_name:name` (`test/repository/supabase/game_section_select_test.dart`).
+  `section_name:name`.
 - Unlike the phone, both fields are part of `GamesTourModel ==`, so a row
   cached by an older build does not pass for its replacement. `_sameListGame`,
   the Games tab change check, `standingsGamesSignature` and the list's safety
@@ -47,8 +47,7 @@ used alone for rating math. The full rule is in the phone repo's
   set of start numbers. A partial round still requires matching numbers.
 - Est. perf. is the linear estimate shared with chessever.com, not FIDE's
   table, so it differs from the phone by a few points.
-- Tests: `test/desktop/player_score_card_rating_list_test.dart`,
-  `test/standings/`, `test/games_fide_time_control_test.dart`.
+- Tests: `test/standings/`, `test/games_fide_time_control_test.dart`.
 
 ## Event names: a pairing label is never the event
 
@@ -64,8 +63,7 @@ snapshot that PGN.
   Championship: Final").
 - Display goes through `savedGameEventName`. Writers repairing a stored Event
   use `savedGameTournamentName` and keep the round in `Round`.
-- Never print a raw `['Event']` from a saved, liked or library game. Tests:
-  `test/library_game_event_test.dart`.
+- Never print a raw `['Event']` from a saved, liked or library game.
 
 ## Consultation pairs
 
@@ -104,5 +102,4 @@ id, title or rating. `tours.info.consultationPairs` names the members:
 - Known gaps (raw side string shown): a board tab's stored `title`, and rail
   rows restored into a popped-out window before refresh.
 - Tests: `test/fixtures/consultation_pairs_y4zMp0Kj.json`,
-  `test/desktop/consultation_pairs_test.dart`,
-  `consultation_pairs_wiring_test.dart`.
+  `test/desktop/consultation_pairs_test.dart`.

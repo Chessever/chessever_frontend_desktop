@@ -112,7 +112,7 @@ third-place match inside Finals.
   Final and Third place; columns follow where winners play next; the camera
   opens fit to width, never below 0.72x.
 - Tests: `test/tour_detail_knockout_stage_order_test.dart`,
-  `test/screens/tour_detail/bracket/turkish_championship_2026_test.dart`.
+  `test/screens/tour_detail/bracket/`.
 
 ## Confirmed match finals before the next pairing exists
 
