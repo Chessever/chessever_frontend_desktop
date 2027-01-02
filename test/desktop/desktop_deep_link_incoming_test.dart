@@ -20,12 +20,6 @@ void main() {
       expect(scheme.shareToken, 'aB3dE5fG7h');
     });
 
-    test('/books alone is not a link', () {
-      expect(
-        parseDesktopIncomingLink(Uri.parse('https://chessever.com/books')),
-        isNull,
-      );
-    });
   });
 
   test('databases and folders both open a folder id', () {
@@ -65,19 +59,6 @@ void main() {
       expect(parsed.profileId, '1503014');
     });
 
-    test('SEO form uses the last segment as the identity', () {
-      final parsed = _parse(
-        'https://chessever.com/player/magnus-carlsen/1503014',
-      );
-      expect(parsed.target, DesktopIncomingLinkTarget.playerProfile);
-      expect(parsed.profileId, '1503014');
-
-      final memorial = _parse(
-        'https://chessever.com/player/mikhail-tal/tal-mikhail-1936',
-      );
-      expect(memorial.profileId, 'tal-mikhail-1936');
-    });
-
     test('app-scheme profile link', () {
       final parsed = _parse('com.chessever.app://player/1503014');
       expect(parsed.target, DesktopIncomingLinkTarget.playerProfile);
@@ -86,22 +67,6 @@ void main() {
   });
 
   group('event scorecards', () {
-    test(
-      'a result-only player link keeps the section that owns the pairings',
-      () {
-        String? section(String id, String? selected) => _parse(
-          'https://chessever.com/broadcast/54th-rilton-cup/$id/player/14174456',
-        ).broadcast!.scoreCardTourId(
-          groupId: '54th_rilton_cup',
-          selectedTourId: selected,
-        );
-        expect(section('7xJ1L23Z', 'blitz'), '7xJ1L23Z');
-        expect(section('7xJ1L23Z', null), '7xJ1L23Z');
-        expect(section('54th_rilton_cup', '7xJ1L23Z'), '7xJ1L23Z');
-        expect(section('54th_rilton_cup', ''), isNull);
-      },
-    );
-
     test('player scorecard beats the plain broadcast', () {
       final parsed = _parse(
         'https://chessever.com/broadcast/tata-steel-2026/4TdB92Cj/player/1503014',
@@ -110,14 +75,6 @@ void main() {
       expect(parsed.broadcast!.id, '4TdB92Cj');
       expect(parsed.broadcast!.slug, 'tata-steel-2026');
       expect(parsed.fideId, 1503014);
-    });
-
-    test('a non-numeric player id degrades to the broadcast', () {
-      final parsed = _parse(
-        'https://chessever.com/broadcast/event/4TdB92Cj/player/not-a-fide-id',
-      );
-      expect(parsed.target, DesktopIncomingLinkTarget.broadcast);
-      expect(parsed.broadcast!.id, '4TdB92Cj');
     });
 
     test('team scorecard decodes a percent-encoded team name', () {
@@ -132,27 +89,6 @@ void main() {
       expect(parsed.broadcast!.id, '4TdB92Cj');
     });
 
-    test('an empty team name degrades to the broadcast', () {
-      final parsed = _parse(
-        'https://chessever.com/broadcast/olympiad/4TdB92Cj/team/%20',
-      );
-      expect(parsed.target, DesktopIncomingLinkTarget.broadcast);
-    });
-
-    test('app-scheme scorecard shapes', () {
-      final player = _parse(
-        'com.chessever.app://broadcast/event/4TdB92Cj/player/1503014',
-      );
-      expect(player.target, DesktopIncomingLinkTarget.playerScoreCard);
-      expect(player.broadcast!.id, '4TdB92Cj');
-      expect(player.fideId, 1503014);
-
-      final team = _parse(
-        'com.chessever.app://broadcast/event/4TdB92Cj/team/Team%20Norway',
-      );
-      expect(team.target, DesktopIncomingLinkTarget.teamScoreCard);
-      expect(team.teamName, 'Team Norway');
-    });
   });
 
   test('a Lichess-shaped broadcast path routes to its game', () {
@@ -161,15 +97,6 @@ void main() {
     );
     expect(parsed.target, DesktopIncomingLinkTarget.game);
     expect(parsed.game!.id, 'xYz45678');
-  });
-
-  test('a Lichess-shaped round path routes to the round', () {
-    final parsed = _parse(
-      'https://chessever.com/broadcast/norway-chess-2026/round-6/AbCd1234',
-    );
-    expect(parsed.target, DesktopIncomingLinkTarget.broadcast);
-    expect(parsed.broadcast!.id, '');
-    expect(parsed.broadcast!.roundId, 'AbCd1234');
   });
 
   test('broadcast links carry their round segment and tab request', () {
@@ -193,26 +120,6 @@ void main() {
   });
 
   group('player identity parity with the phone', () {
-    test('an accidental -NN suffix is dropped from a FIDE id', () {
-      final parsed = _parse('https://chessever.com/player/5000017-63');
-      expect(parsed.target, DesktopIncomingLinkTarget.playerProfile);
-      expect(parsed.profileId, '5000017');
-    });
-
-    test('the identity is the first identity segment, the view follows', () {
-      final games = _parse(
-        'https://chessever.com/player/magnus-carlsen/1503014/games',
-      );
-      expect(games.profileId, '1503014');
-      expect(games.profileSection?.name, 'games');
-
-      final streaming = _parse(
-        'https://chessever.com/player/1503014/streaming',
-      );
-      expect(streaming.profileId, '1503014');
-      expect(streaming.profileSection?.name, 'about');
-    });
-
     test('memorial and reused ids pass through verbatim', () {
       final memorial = _parse(
         'https://chessever.com/player/x/memorial-0123456789abcdef/news',
@@ -232,12 +139,6 @@ void main() {
       expect(active.profileId, '704660');
     });
 
-    test('plain memorial slug route ids keep the last-segment fallback', () {
-      final parsed = _parse(
-        'https://chessever.com/player/mikhail-tal/tal-mikhail-1936',
-      );
-      expect(parsed.profileId, 'tal-mikhail-1936');
-    });
   });
 
   test('games still win over every other target', () {

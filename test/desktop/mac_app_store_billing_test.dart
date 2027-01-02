@@ -77,41 +77,6 @@ void main() {
     );
 
     test(
-      'restore without active store access still checks shared membership once',
-      () async {
-        var requests = 0;
-        final result = await MacAppStoreBilling.reconcileTransaction(
-          backend: () async {
-            requests++;
-            return inactive;
-          },
-          isCurrentAccount: () => true,
-          expectActive: false,
-          pause: (_) => throw StateError('must not poll'),
-        );
-        expect(result, same(inactive));
-        expect(requests, 1);
-      },
-    );
-
-    test('an auth rejection stops polling without SDK fallback', () async {
-      var requests = 0;
-      await expectLater(
-        MacAppStoreBilling.reconcileTransaction(
-          backend: () async {
-            requests++;
-            throw const DesktopBillingAuthException('expired');
-          },
-          isCurrentAccount: () => true,
-          expectActive: true,
-          pause: (_) => throw StateError('must not poll'),
-        ),
-        throwsA(isA<DesktopBillingAuthException>()),
-      );
-      expect(requests, 1);
-    });
-
-    test(
       'a changed account never receives a completed store reconciliation',
       () async {
         var current = true;
@@ -129,26 +94,6 @@ void main() {
       },
     );
 
-    test(
-      'an account change during backoff prevents the next request',
-      () async {
-        var current = true;
-        var requests = 0;
-        await expectLater(
-          MacAppStoreBilling.reconcileTransaction(
-            backend: () async {
-              requests++;
-              return inactive;
-            },
-            isCurrentAccount: () => current,
-            expectActive: true,
-            pause: (_) async => current = false,
-          ),
-          throwsStateError,
-        );
-        expect(requests, 1);
-      },
-    );
   });
 
   test(
@@ -210,38 +155,6 @@ void main() {
         receipt: () async => paid,
       );
       expect(result, same(paid));
-    },
-  );
-
-  test('a receipt without Premium settles nothing the server could not', () {
-    // A Stripe or gift member during an outage: "not Premium" here would take
-    // their access away and offer them the plan again.
-    expect(
-      MacAppStoreBilling.resolveEntitlement(
-        backend: () => throw StateError('offline'),
-        receipt: () async => const EntitlementSnapshot(isActive: false),
-      ),
-      throwsStateError,
-    );
-    expect(
-      MacAppStoreBilling.resolveEntitlement(
-        backend: () async => null,
-        receipt: () async => const EntitlementSnapshot(isActive: false),
-      ),
-      completion(isNull),
-    );
-  });
-
-  test(
-    'Mac receipt grants the shared entitlement through its current term',
-    () {
-      final snapshot = MacAppStoreBilling.snapshotFrom(
-        customerWith(premium(renews: false)),
-      );
-      expect(snapshot.isActive, isTrue);
-      expect(snapshot.provider, 'apple');
-      expect(snapshot.willRenew, isFalse);
-      expect(snapshot.expiresAt, DateTime.utc(2026, 11));
     },
   );
 

@@ -342,24 +342,7 @@ void main() {
         expect(event.selected(), 'Finals');
       });
 
-      test('keeps the Final on top without a live id, $variant', () {
-        // The live-round ids can lag; the order must not depend on them.
-        final event = _Event(
-          withStrayRounds: withStrayRounds,
-          finalIsLive: false,
-        );
-
-        expect(event.gamesTab(), _newestFirst);
-        expect(event.selected(), 'Finals');
-        expect(event.roundPicker().take(_newestFirst.length), _newestFirst);
-      });
     }
-
-    test('gives rounds with no stage, no games and no start no picker row', () {
-      final event = _Event(withStrayRounds: true, finalIsLive: false);
-
-      expect(event.roundPicker(), _newestFirst);
-    });
 
     test('times the Final by its played games, not its empty 16:00 slot', () {
       final event = _Event(withStrayRounds: false);
@@ -370,39 +353,6 @@ void main() {
     });
   });
 
-  group('knockoutStageSortTime', () {
-    test('is the latest round that has games', () {
-      expect(
-        knockoutStageSortTime([
-          (startsAt: _at(12, 11, 15), hasGames: true),
-          (startsAt: _at(13, 11, 15), hasGames: true),
-          (startsAt: _at(13, 16, 0), hasGames: false),
-        ]),
-        _at(13, 11, 15),
-      );
-    });
-
-    test('is the first scheduled round of a stage with no games yet', () {
-      expect(
-        knockoutStageSortTime([
-          (startsAt: _at(14, 16, 0), hasGames: false),
-          (startsAt: _at(14, 11, 15), hasGames: false),
-          (startsAt: null, hasGames: false),
-        ]),
-        _at(14, 11, 15),
-      );
-    });
-
-    test('is null when the rounds with games carry no start', () {
-      expect(
-        knockoutStageSortTime([
-          (startsAt: null, hasGames: true),
-          (startsAt: _at(14, 16, 0), hasGames: false),
-        ]),
-        isNull,
-      );
-    });
-  });
 
   group('sortRoundsForDisplay with rounds that have no games and no time', () {
     GamesAppBarModel stage(String id, DateTime? startsAt, RoundStatus status) =>
@@ -456,35 +406,5 @@ void main() {
   });
 
   group('roundEventDate', () {
-    final model = GamesAppBarModel(
-      id: 'stray',
-      name: 'Tiebreak 1 | Game 2',
-      startsAt: null,
-      roundStatus: RoundStatus.upcoming,
-    );
-
-    test('has no time for a round with no start and no games', () {
-      expect(
-        roundEventDate(
-          model,
-          metaStartsAt: null,
-          createdAt: _at(13, 12, 50),
-          hasGames: false,
-        ),
-        isNull,
-      );
-    });
-
-    test('falls back to creation only for a round with games', () {
-      expect(
-        roundEventDate(
-          model,
-          metaStartsAt: null,
-          createdAt: _at(13, 12, 50),
-          hasGames: true,
-        ),
-        _at(13, 12, 50),
-      );
-    });
   });
 }

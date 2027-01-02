@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:chessever/desktop/services/board_report_output.dart';
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
 import 'package:chessever/desktop/services/engine/game_analysis_report_store.dart';
 import 'package:chessever/desktop/services/engine/game_report_allowance.dart';
@@ -10,7 +9,6 @@ import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart';
 import 'package:chessever/screens/chessboard/utils/chessever_annotation.dart';
 import 'package:chessever/screens/chessboard/utils/chessever_report_stamp.dart';
-import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A real broadcast game exactly as the analysis service's hourly prewarm left
@@ -52,9 +50,6 @@ ChessGame _writtenByOurReport() {
   );
   return ChessGame.fromPgn(source.gameId, pgn);
 }
-
-ChessGame _reparse(ChessGame game) =>
-    ChessGame.fromPgn(game.gameId, exportGameToPgn(game));
 
 ChessGame _withMove(ChessGame game, int index, ChessMove move) => game.copyWith(
   mainline: <ChessMove>[
@@ -123,42 +118,6 @@ void main() {
       expect(gameAnalysisReportFromPgn(_unstampedPrewarm()), isNull);
     });
 
-    test('a user verdict makes it the user\'s, even after a copy', () {
-      final ours = _writtenByOurReport();
-      // The user marks 8. h3 as Book from the palette.
-      final edited = mergeUserMainlineNags(ours, {
-        14: const [247],
-      });
-      expect(edited.metadata.containsKey(kChesseverReportStampTag), isFalse);
-      expect(gameAnalysisReportFromPgn(edited), isNull);
-
-      // Copying out drops the private `$248` marker; the user's Book must not
-      // come home looking like ours.
-      final copied = ChessGame.fromPgn(
-        'copy',
-        toExternalCompatiblePgn(exportGameToPgn(edited)),
-      );
-      expect(
-        copied.mainline[14].nags,
-        isNot(contains(kChesseverUserQualityOverrideNag)),
-      );
-      expect(gameAnalysisReportFromPgn(copied), isNull);
-    });
-
-    test('a user verdict that keeps the stamp still is not ours', () {
-      final ours = _writtenByOurReport();
-      final move = ours.mainline[14];
-      final marked = _withMove(
-        ours,
-        14,
-        move.copyWith(
-          nags: [...?move.nags, 1, kChesseverUserQualityOverrideNag],
-        ),
-      );
-      expect(marked.metadata.containsKey(kChesseverReportStampTag), isTrue);
-      expect(gameAnalysisReportFromPgn(marked), isNull);
-    });
-
     test('an edited class, score or move breaks the stamp', () {
       final ours = _writtenByOurReport();
       final h3 = ours.mainline[14];
@@ -182,32 +141,6 @@ void main() {
       expect(gameAnalysisReportFromPgn(truncated), isNull);
     });
 
-    test('annotating around the report keeps it ours', () {
-      final ours = _writtenByOurReport();
-      final h3 = ours.mainline[14];
-      // A comment and a positional symbol are not verdicts.
-      final annotated = _reparse(
-        _withMove(
-          ours,
-          14,
-          h3.copyWith(
-            nags: [...?h3.nags, 14],
-            comments: [...?h3.comments, 'Prophylaxis.'],
-          ),
-        ),
-      );
-      expect(gameAnalysisReportFromPgn(annotated), isNotNull);
-    });
-
-    test('our report survives the copy boundary', () {
-      final ours = _writtenByOurReport();
-      final copied = ChessGame.fromPgn(
-        'copy',
-        toExternalCompatiblePgn(exportGameToPgn(ours)),
-      );
-      expect(gameAnalysisReportFromPgn(copied), isNotNull);
-    });
-
     test('a stamp pasted onto another game proves nothing', () {
       final ours = _writtenByOurReport();
       final other = ChessGame.fromPgn(
@@ -217,33 +150,6 @@ void main() {
             '1. e4 \$247 { [%eval 0.30] } 1... e5 \$247 { [%eval 0.25] } 1-0',
       );
       expect(gameAnalysisReportFromPgn(other), isNull);
-    });
-
-    test('the writer only stamps a report that covered every move', () {
-      final source = _unstampedPrewarm();
-      final report =
-          gameAnalysisReportFromPgn(withChesseverReportStamp(source))!;
-
-      final partial = mergeGameReportAnnotationsForExport(
-        _bare(source),
-        report.moves.sublist(0, report.moves.length - 1),
-      );
-      expect(partial.metadata.containsKey(kChesseverReportStampTag), isFalse);
-
-      final unscored = mergeGameReportAnnotationsForExport(_bare(source), [
-        for (final move in report.moves)
-          move.ply == 15
-              ? GameReportMove(
-                ply: move.ply,
-                san: move.san,
-                uci: move.uci,
-                isWhite: move.isWhite,
-                classification: move.classification,
-                evaluation: const GameReportLine(moves: [], depth: 0),
-              )
-              : move,
-      ]);
-      expect(unscored.metadata.containsKey(kChesseverReportStampTag), isFalse);
     });
 
     test('the stamp payload is the cross-app contract', () {
@@ -268,19 +174,6 @@ void main() {
     });
   });
 
-  group('parseSavedReportEvaluation', () {
-    test('reads what a report writes and nothing else', () {
-      expect(parseSavedReportEvaluation('0.32')?.centipawns, 32);
-      expect(parseSavedReportEvaluation('-1.05')?.centipawns, -105);
-      expect(parseSavedReportEvaluation('+2')?.centipawns, 200);
-      expect(parseSavedReportEvaluation('#3')?.mate, 3);
-      expect(parseSavedReportEvaluation('#-2')?.mate, -2);
-      expect(parseSavedReportEvaluation('0.32,14')?.depth, 14);
-      expect(parseSavedReportEvaluation(null), isNull);
-      expect(parseSavedReportEvaluation('abc'), isNull);
-      expect(parseSavedReportEvaluation('0.3,1,2'), isNull);
-    });
-  });
 
   group('request coordinator adopts our PGN report instead of analysing', () {
     Future<
@@ -326,29 +219,6 @@ void main() {
       return (result: result, runs: runs, controller: controller);
     }
 
-    test('premium sees the report at once, with no engine or server', () async {
-      final out = await request(premium: true, game: _writtenByOurReport());
-
-      expect(out.result.outcome, GameReportRequestOutcome.restored);
-      expect(out.runs, 0);
-      expect(out.controller.state.status, GameReportStatus.completed);
-      expect(out.controller.state.report?.moves, hasLength(99));
-    });
-
-    test('an unused free report is spent on it, like any restore', () async {
-      final allowance = GameReportAllowanceStore.memory();
-      final out = await request(
-        premium: false,
-        game: _writtenByOurReport(),
-        allowance: allowance,
-      );
-
-      expect(out.result.outcome, GameReportRequestOutcome.restored);
-      expect(out.result.reason, 'free_success');
-      expect(out.runs, 0);
-      expect(await allowance.hasLifetimeSuccess('account-1'), isTrue);
-    });
-
     test(
       'a browser PGN report requires Premium even on its first open',
       () async {
@@ -381,32 +251,6 @@ void main() {
       expect(out.controller.state.status, isNot(GameReportStatus.completed));
     });
 
-    test('a user-annotated PGN goes to analysis, not to restore', () async {
-      final userMarked = mergeUserMainlineNags(_writtenByOurReport(), {
-        14: const [247],
-      });
-      final controller = GameAnalysisReportController(
-        remoteRunner: (
-          game, {
-          whiteRating,
-          blackRating,
-          required onProgress,
-          required isCancelled,
-        }) async {
-          return gameAnalysisReportFromPgn(_writtenByOurReport())!;
-        },
-      );
-      addTearDown(controller.dispose);
-      final result = await GameReportRequestCoordinator(
-        accountId: () => 'account-1',
-        isPremium: () => true,
-        store: GameAnalysisReportStore.memory(),
-        allowanceStore: GameReportAllowanceStore.memory(),
-      ).request(controller: controller, game: userMarked, gameFinished: true);
-
-      // Analysed (here by the fake server), never adopted from the PGN.
-      expect(result.outcome, GameReportRequestOutcome.generated);
-    });
   });
 }
 

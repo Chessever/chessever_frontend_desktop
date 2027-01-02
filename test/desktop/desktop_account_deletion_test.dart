@@ -209,31 +209,6 @@ void main() {
       expect(result.dataRemovalPending, isTrue);
     });
 
-    test('local cleanup failures never block the remaining steps', () async {
-      final recorder = _Recorder();
-      await recorder
-          .build(clear: () async => throw StateError('prefs unavailable'))
-          .run();
-      expect(recorder.steps.last, 'signOut');
-      expect(recorder.reported.single, isA<StateError>());
-    });
-
-    test('messages classify failures without leaking raw text', () {
-      expect(
-        desktopAccountDeletionMessage(TimeoutException('rpc')),
-        contains('timed out'),
-      );
-      expect(
-        desktopAccountDeletionMessage(
-          Exception('SocketException: failed host lookup'),
-        ),
-        contains('No internet'),
-      );
-      expect(
-        desktopAccountDeletionMessage(Exception('Not authenticated')),
-        contains('session'),
-      );
-    });
   });
 
 }

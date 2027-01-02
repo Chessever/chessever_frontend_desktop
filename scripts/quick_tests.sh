@@ -5,10 +5,11 @@
 #   scripts/quick_tests.sh                    everything
 #   scripts/quick_tests.sh test/a_test.dart   just these Dart files
 #
-# Flutter compiles every test file on its own, about 2.5 s each. So the files are
-# imported into two generated entry points and compiled once. Files that start
-# Flutter's test binding, Supabase or the app database stay apart from the plain
-# ones, because those live as long as the process.
+# Flutter compiles every test file on its own, and half of them import the whole
+# app. So the files are imported into three generated entry points: the app is
+# compiled once, and three processes run the tests. Files that start Flutter's
+# test binding, Supabase or the app database stay apart from the plain ones,
+# because those live as long as the process.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 [[ -f .dart_tool/package_config.json ]] || flutter pub get
@@ -39,9 +40,12 @@ entry() { # name, files
 shared='ensureInitialized\(|Supabase\.initialize\(|AppDatabase\.'
 all="$(git ls-files -co --exclude-standard 'test/*_test.dart' | while read -r f; do [[ ! -f "$f" ]] || echo "$f"; done)"
 entry app $(grep -lE "$shared" $all)
-entry plain $(grep -LE "$shared" $all)
+# Largest first and dealt in turn, which makes two halves of similar length.
+plain="$(ls -S $(grep -LE "$shared" $all))"
+entry plain_1 $(awk 'NR % 2' <<< "$plain")
+entry plain_2 $(awk 'NR % 2 == 0' <<< "$plain")
 failed=0
-if ! flutter test --no-pub --concurrency=2 --reporter=failures-only "$folder"/*_test.dart > "$log" 2>&1; then
+if ! flutter test --no-pub --concurrency=3 --reporter=failures-only "$folder"/*_test.dart > "$log" 2>&1; then
   failed=1
   grep -F -A 15 ' [E]' "$log" || tail -n 40 "$log"
 fi

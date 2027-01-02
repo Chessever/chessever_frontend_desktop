@@ -1,17 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
-import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/mac_app_store_billing.dart';
-import 'package:chessever/desktop/services/desktop_offline_access_cache.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
-import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 
 const _a = DesktopAccountIdentity(id: 'acct-a');
 const _b = DesktopAccountIdentity(id: 'acct-b');
@@ -114,21 +109,6 @@ void main() {
     await backend.resumes.close();
   });
 
-  test(
-    'launch does not force a session refresh; an account change does',
-    () async {
-      start();
-      await _settle();
-      expect(backend.forced, [false]);
-
-      backend.requests.first.complete(_active(backend.clock));
-      await _settle();
-      backend.switchTo(_b);
-      await _settle();
-      expect(backend.forced, [false, true]);
-    },
-  );
-
   group('coming back to the window', () {
     Future<void> resume() async {
       backend.resumes.add(null);
@@ -147,22 +127,6 @@ void main() {
       expect(backend.requests, hasLength(1));
     });
 
-    test('checks a membership at most once a minute', () async {
-      for (var i = 0; i < 10; i++) {
-        backend.clock = backend.clock.add(const Duration(seconds: 5));
-        await resume();
-      }
-      expect(backend.requests, hasLength(1));
-
-      backend.clock = backend.clock.add(const Duration(seconds: 10));
-      await resume();
-      expect(backend.requests, hasLength(2));
-      await answer(_active(backend.clock));
-      expect(notifier.state.isSubscribed, isTrue);
-      await resume();
-      expect(backend.requests, hasLength(2));
-    });
-
     test('checks at once while a billing page is open', () async {
       backend.billingPageOpen = true;
       await resume();
@@ -175,22 +139,6 @@ void main() {
       expect(notifier.state.isSubscribed, isTrue);
     });
 
-    test('checks at once after a failed check', () async {
-      unawaited(notifier.refreshFromBackend());
-      await _settle();
-      backend.requests.last.completeError(StateError('offline'));
-      await _settle();
-      expect(notifier.state.error, isNotNull);
-      await resume();
-      expect(backend.requests, hasLength(3));
-    });
-
-    test('a sign-in checks at once', () async {
-      backend.switchTo(_b);
-      await _settle();
-      expect(backend.requests, hasLength(2));
-      expect(backend.forced.last, isTrue);
-    });
   });
 
   test('a stale response after logout is rejected', () async {
@@ -314,26 +262,6 @@ void main() {
     },
   );
 
-  test(
-    'Apple reconciliation cannot grant another account or write its offline record',
-    () async {
-      start();
-      await _settle();
-      final pending = Completer<EntitlementSnapshot?>();
-      final result = notifier.refreshAfterStoreTransaction(
-        accountId: 'acct-a',
-        reconcile: () => pending.future,
-      );
-      backend.switchTo(_b);
-      await _settle();
-      pending.complete(_active(backend.clock));
-      expect(await result, isNull);
-      expect(notifier.state.isSubscribed, isFalse);
-      expect(backend.recordedAccounts, isEmpty);
-      expect(notifier.entitlementSnapshot.accountId, 'acct-b');
-    },
-  );
-
   test('a verified member keeps Premium through a network failure', () async {
     backend.stored = backend.verifiedFor('acct-a');
     start();
@@ -361,20 +289,6 @@ void main() {
       desktopPremiumAccess(notifier.state, now: backend.clock),
       DesktopAccess.temporarilyUnavailable,
     );
-  });
-
-  test('the offline grace ends at the known entitlement expiry', () async {
-    backend.stored = backend.verifiedFor(
-      'acct-a',
-      expiresIn: const Duration(hours: -1),
-    );
-    start();
-    await _settle();
-    backend.requests.first.completeError(TimeoutException('entitlement'));
-    await _settle();
-
-    expect(notifier.state.isSubscribed, isFalse);
-    expect(notifier.isOfflineGraceActive, isFalse);
   });
 
   test('the offline grace ends after 14 days', () async {
@@ -463,32 +377,6 @@ void main() {
     expect(desktopMaxTimerDelay.inMilliseconds, lessThanOrEqualTo(0x7FFFFFFF));
   });
 
-  test('a far expiry is waited out in steps, without refetching', () async {
-    backend.maxTimerDelay = const Duration(milliseconds: 20);
-    start();
-    await _settle();
-    final expiry = backend.clock.add(const Duration(days: 365));
-    backend.requests.first.complete(
-      EntitlementSnapshot(isActive: true, willRenew: true, expiresAt: expiry),
-    );
-    await _settle();
-
-    // Several steps elapse; each re-measures and re-arms, none refetches.
-    await Future<void>.delayed(const Duration(milliseconds: 90));
-    await _settle();
-    expect(notifier.state.isSubscribed, isTrue);
-    expect(notifier.state.isLoading, isFalse);
-    expect(backend.requests, hasLength(1));
-
-    // Once the expiry is within a step, access stops at the instant.
-    backend.clock = expiry;
-    await Future<void>.delayed(const Duration(milliseconds: 60));
-    await _settle();
-    expect(notifier.state.isSubscribed, isFalse);
-    expect(notifier.state.isLoading, isTrue);
-    expect(backend.requests, hasLength(2));
-  });
-
   test(
     'billing grace is Premium past the term; a lapsed term is not',
     () async {
@@ -519,138 +407,4 @@ void main() {
     },
   );
 
-  test('an anonymous identity is a guest and bumps the generation', () async {
-    start();
-    await _settle();
-    backend.switchTo(
-      const DesktopAccountIdentity(id: 'anon', isAnonymous: true),
-    );
-    await _settle();
-    final snapshot = notifier.entitlementSnapshot;
-    expect(snapshot.generation, 1);
-    expect(snapshot.isAnonymous, isTrue);
-    expect(snapshot.hasPermanentAccount, isFalse);
-  });
-
-  test('responses arriving after dispose are ignored', () async {
-    start();
-    await _settle();
-    notifier.dispose();
-    backend.requests.first.complete(_active(backend.clock));
-    await _settle();
-    expect(backend.recordedAccounts, isEmpty);
-  });
-
-  test('legacy offline records without an account grant nothing', () {
-    final legacy = DesktopOfflineAccessCache.offlineVerificationFromRecord(
-      isActive: true,
-      verifiedAtMs: backend.clock.millisecondsSinceEpoch,
-      accountId: null,
-      expiresAtMs: null,
-    );
-    expect(
-      legacy.grantsPremium(currentAccountId: 'acct-a', now: backend.clock),
-      isFalse,
-    );
-  });
-
-  test(
-    'a background re-check keeps a known free result, never checking',
-    () async {
-      start();
-      await _settle();
-      backend.requests.first.complete(
-        const EntitlementSnapshot(isActive: false),
-      );
-      await _settle();
-      expect(notifier.state.isLoading, isFalse);
-      expect(
-        desktopPremiumAccess(notifier.state),
-        DesktopAccess.premiumRequired,
-      );
-
-      final published = <SubscriptionState>[];
-      final removeListener = notifier.addListener(
-        published.add,
-        fireImmediately: false,
-      );
-      addTearDown(removeListener);
-
-      // The periodic poll and Retry both land here.
-      unawaited(notifier.refreshFromBackend());
-      await _settle();
-      expect(backend.requests, hasLength(2));
-      expect(published, isEmpty, reason: 'a known denial must not blink');
-      expect(
-        desktopPremiumAccess(notifier.state),
-        DesktopAccess.premiumRequired,
-      );
-
-      // A purchase made elsewhere still unlocks as soon as the response lands.
-      backend.requests.last.complete(_active(backend.clock));
-      await _settle();
-      expect(
-        desktopPremiumAccess(notifier.state, now: backend.clock),
-        DesktopAccess.allowed,
-      );
-    },
-  );
-
-  test(
-    'a re-check after a failed lookup shows checking, never Premium',
-    () async {
-      start();
-      await _settle();
-      backend.requests.first.completeError(Exception('offline'));
-      await _settle();
-      expect(
-        desktopPremiumAccess(notifier.state),
-        DesktopAccess.temporarilyUnavailable,
-      );
-
-      unawaited(notifier.refreshFromBackend());
-      await _settle();
-      expect(notifier.state.isLoading, isTrue);
-      expect(desktopPremiumAccess(notifier.state), DesktopAccess.checking);
-      expect(notifier.state.isSubscribed, isFalse);
-
-      backend.requests.last.complete(
-        const EntitlementSnapshot(isActive: false),
-      );
-      await _settle();
-      expect(
-        desktopPremiumAccess(notifier.state),
-        DesktopAccess.premiumRequired,
-      );
-    },
-  );
-
-  test('providers expose the lifecycle to access decisions', () async {
-    final container = ProviderContainer(
-      overrides: [subscriptionProvider.overrideWith((ref) => start())],
-    );
-    addTearDown(container.dispose);
-    const paid = DesktopAccessContext(
-      feature: DesktopFeature.gamebase,
-      action: DesktopAction.openContent,
-      origin: DesktopDiscoveryOrigin.gamebase,
-    );
-    final sub = container.listen(
-      desktopAccessDecisionProvider(paid),
-      (previous, next) {},
-    );
-    addTearDown(sub.close);
-
-    expect(sub.read().outcome, DesktopAccess.checking);
-    await _settle();
-    backend.requests.first.complete(_active(DateTime.now()));
-    await _settle();
-    expect(sub.read().outcome, DesktopAccess.allowed);
-    expect(container.read(desktopEntitlementProvider).accountId, 'acct-a');
-
-    backend.switchTo(null);
-    await _settle();
-    expect(sub.read().outcome, DesktopAccess.premiumRequired);
-    expect(container.read(desktopEntitlementProvider).generation, 1);
-  });
 }

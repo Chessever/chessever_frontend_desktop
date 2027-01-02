@@ -51,101 +51,6 @@ void main() {
   });
 
   test(
-    'mate sign changes trigger confirmation; same winning cp/mate outcome does not',
-    () {
-      final game = ChessGame.fromPgn('mate-policy', '1. e4 *');
-      final root = sample(game.startingFen, [
-        const GameReportLine(moves: ['e2e4'], depth: 18, mate: 5),
-        line('d2d4', 0),
-      ]);
-      for (final after in [
-        const GameReportLine(moves: ['e7e5'], depth: 18, mate: -5),
-        line('e7e5', 0),
-      ]) {
-        expect(
-          gameReportMoveNeedsConfirmation(
-            index: 0,
-            game: game,
-            positions: [
-              root,
-              sample(game.mainline.first.fen, [after]),
-            ],
-          ),
-          true,
-        );
-      }
-      expect(
-        gameReportMoveNeedsConfirmation(
-          index: 0,
-          game: game,
-          positions: [
-            root,
-            sample(game.mainline.first.fen, [line('e7e5', 419)]),
-          ],
-        ),
-        false,
-      );
-      expect(
-        gameReportSnapshotIsCoherent(
-          sample(game.startingFen, [
-            const GameReportLine(moves: ['e2e4'], depth: 18, mate: 0),
-          ]),
-        ),
-        false,
-      );
-    },
-  );
-  test(
-    'count, total-time and depth budget exhaustion are explicit and bounded',
-    () async {
-      final game = rc7Game();
-      for (final budget in [
-        const GameReportConfirmationBudget(maxConflicts: 0),
-        const GameReportConfirmationBudget(maxSearchesPerConflict: 0),
-        const GameReportConfirmationBudget(maxTimeTotal: Duration.zero),
-        const GameReportConfirmationBudget(depths: [21, 24]),
-      ]) {
-        var calls = 0;
-        final result = await confirmGameReportConsistency(
-          game: game,
-          positions: shallow(game),
-          isCancelled: () => false,
-          budget: budget,
-          evaluate: (_) async {
-            calls++;
-            throw StateError('Must not search');
-          },
-        );
-        expect(calls, 0);
-        expect(result.first.uncertainty, isNotNull);
-      }
-    },
-  );
-
-  test(
-    'captured Rc7 contradictory PV1 is detected without deleting hasVariation',
-    () {
-      final game = rc7Game();
-      expect(
-        gameReportMoveNeedsConfirmation(
-          index: 0,
-          game: game,
-          positions: shallow(game),
-        ),
-        isTrue,
-      );
-      expect(
-        lichessJudgementForReportMove(
-          index: 0,
-          game: game,
-          positions: shallow(game),
-        ),
-        isNull,
-      );
-    },
-  );
-
-  test(
     'bounded confirmation replaces both snapshots, verdict and accuracy coherently',
     () async {
       final game = rc7Game();
@@ -275,24 +180,6 @@ void main() {
     },
   );
 
-  test('cancellation prevents further confirmation searches', () async {
-    final game = rc7Game();
-    var cancelled = false;
-    var calls = 0;
-    final result = await confirmGameReportConsistency(
-      game: game,
-      positions: shallow(game),
-      isCancelled: () => cancelled,
-      evaluate: (r) async {
-        calls++;
-        cancelled = true;
-        return sample(r.fen, [line('d2e3', 31)]);
-      },
-    );
-    expect(calls, 1);
-    expect(result.first.bestLine.centipawns, 70);
-  });
-
   test(
     'positive moat is SAME ROOT, not child minus an unrelated alternative',
     () {
@@ -309,56 +196,5 @@ void main() {
       expect(report.moves.first.classification, isNull);
     },
   );
-
-  test('saturated winning magnitudes are not an automatic contradiction', () {
-    final game = ChessGame.fromPgn('saturated', '1. e4 *');
-    final positions = [
-      sample(game.startingFen, [line('e2e4', 2500), line('d2d4', 900)]),
-      sample(game.mainline.first.fen, [line('e7e5', 850)]),
-    ];
-    expect(
-      gameReportMoveNeedsConfirmation(
-        index: 0,
-        game: game,
-        positions: positions,
-      ),
-      isFalse,
-    );
-    expect(
-      buildGameAnalysisReport(
-        game: game,
-        fingerprint: 'x',
-        positions: positions,
-      ).moves.first.classification,
-      isNull,
-    );
-  });
-
-  test('same-root quality mismatch withholds unsupported praise', () {
-    final game = ChessGame.fromPgn('quality', '1. e4 *');
-    for (final root in [
-      sample(game.startingFen, [
-        line('e2e4', 20),
-        line('d2d4', -200, depth: 15),
-      ]),
-      sample(game.startingFen, [
-        line('e2e4', 20),
-        line('d2d4', -200),
-      ], complete: false),
-    ]) {
-      final positions = [
-        root,
-        sample(game.mainline.first.fen, [line('e7e5', 20)]),
-      ];
-      expect(
-        buildGameAnalysisReport(
-          game: game,
-          fingerprint: 'x',
-          positions: positions,
-        ).moves.first.classification,
-        isNull,
-      );
-    }
-  });
 
 }

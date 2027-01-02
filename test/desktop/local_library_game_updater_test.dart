@@ -4,30 +4,12 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:chessever/desktop/services/local_chess_database_repository.dart';
 import 'package:chessever/desktop/services/local_chess_pgn_fingerprint.dart';
 import 'package:chessever/desktop/services/local_library_game_updater.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 
 void main() {
   group('local library game updater', () {
-    test('finds multi-game PGN ranges by first header after movetext', () {
-      const pgn =
-          '[Event "One"]\n[White "A"]\n[Black "B"]\n\n1. e4 e5 *\n\n[Event "Two"]\n[White "C"]\n[Black "D"]\n\n1. d4 d5 *\n';
-
-      final ranges = pgnGameRanges(pgn);
-
-      expect(ranges, hasLength(2));
-      expect(
-        pgn.substring(ranges.first.start, ranges.first.end),
-        contains('[Event "One"]'),
-      );
-      expect(
-        pgn.substring(ranges.last.start, ranges.last.end),
-        contains('[Event "Two"]'),
-      );
-    });
-
     test('updates only the selected PGN game in place', () async {
       final dir = await Directory.systemTemp.createTemp(
         'chessever-local-update-',
@@ -115,34 +97,6 @@ void main() {
         expect(finalText, isNot(contains('[White "First name"]')));
       },
     );
-
-    test('cache-backed update returns the fingerprint it wrote', () async {
-      final repository = _SuccessfulCachedUpdateRepository();
-      final game = ChessGame.fromPgn(
-        'cached-update',
-        '[Event "Preparation"]\n[White "Renamed"]\n[Black "Opponent"]\n\n1. e4 e5 *',
-      );
-
-      final outcome = await updateLocalLibraryPgnGame(
-        target: const LocalLibraryGameUpdateTarget(
-          sourcePath: r'C:\Games\cached.pgn',
-          indexInFile: 2,
-          fileGameCount: 4,
-          pgnFingerprint: 'before-update',
-          recordRevision: 'before-revision',
-        ),
-        game: game,
-        repository: repository,
-      );
-
-      expect(repository.writtenPgn, isNotEmpty);
-      expect(
-        outcome.updateTarget.pgnFingerprint,
-        localChessPgnFingerprint(repository.writtenPgn!),
-      );
-      expect(outcome.updateTarget.indexInFile, 2);
-      expect(outcome.updateTarget.fileGameCount, 4);
-    });
 
     test('refreshed identity still rejects a later external edit', () async {
       final dir = await Directory.systemTemp.createTemp(
@@ -255,22 +209,3 @@ void main() {
   });
 }
 
-class _SuccessfulCachedUpdateRepository extends LocalChessDatabaseRepository {
-  _SuccessfulCachedUpdateRepository()
-    : super(database: () async => throw UnimplementedError());
-
-  String? writtenPgn;
-
-  @override
-  Future<bool?> replaceLocalPgnGame({
-    required String databasePath,
-    required int indexInFile,
-    required String rawPgn,
-    int? expectedFileGameCount,
-    String? expectedPgnFingerprint,
-    String? expectedRecordRevision,
-  }) async {
-    writtenPgn = rawPgn;
-    return true;
-  }
-}

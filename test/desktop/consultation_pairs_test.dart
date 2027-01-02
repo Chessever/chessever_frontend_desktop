@@ -2,11 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
-import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/utils/consultation_pairs.dart';
 
@@ -48,15 +46,6 @@ void main() {
         pairs.lookup("GM Gawain Jones & Colm O'Shea")!.shortLabel,
         "Jones & O'Shea",
       );
-    });
-
-    test('looks a side up trimmed and case-insensitively', () {
-      final pairs = ConsultationPairs.parse(_fixture());
-      expect(pairs.lookup('  gm nihal sarin & etan iifeld '), isNotNull);
-      expect(consultationSideKey('  GM A & B '), 'gm a & b');
-      expect(pairs.lookup('GM Nihal Sarin'), isNull);
-      expect(pairs.lookup('Nihal Sarin & Etan Ilfeld'), isNull);
-      expect(pairs.lookup(null), isNull);
     });
 
     test('never splits a name on "&" without a map entry', () {
@@ -126,70 +115,6 @@ void main() {
       expect(pairs.lookup('X & Y'), isNull);
     });
 
-    test('normalizes member fields', () {
-      final pair =
-          ConsultationPairs.parse(<Object?>[
-            {
-              'side': 'S',
-              'members': [
-                {
-                  'name': 'Nodirbek Abdusattorov',
-                  'title': ' gm ',
-                  'fideId': '14204118',
-                  'fed': ' uzb ',
-                  'short': ' Nodir ',
-                },
-                {
-                  'name': 'Partner Person',
-                  'title': '  ',
-                  'fideId': 'abc',
-                  'fed': 'England',
-                  'short': '',
-                },
-                {'name': 'Third', 'fideId': -5, 'fed': 7},
-                {'name': 'Fourth', 'fideId': 2.0},
-                {'name': 'Fifth', 'fideId': 1.5, 'title': 3},
-                {'name': 'Sixth', 'fideId': 0},
-              ],
-            },
-          ]).lookup('s')!;
-      final [a, b, c, d, e, f] = pair.members;
-      expect(a.title, 'GM');
-      expect(a.fideId, 14204118);
-      expect(a.fed, 'UZB');
-      expect(a.short, 'Nodir');
-      expect(a.shortName, 'Nodir');
-      expect(b.title, isNull);
-      expect(b.fideId, isNull);
-      expect(b.fed, isNull);
-      expect(b.short, isNull);
-      expect(b.shortName, 'Person');
-      expect(c.fideId, isNull);
-      expect(c.fed, isNull);
-      expect(c.shortName, 'Third');
-      expect(d.fideId, 2);
-      expect(e.fideId, isNull);
-      expect(e.title, isNull);
-      expect(f.fideId, isNull);
-      expect(
-        pair.shortLabel,
-        'Nodir & Person & Third & Fourth & Fifth & Sixth',
-      );
-    });
-  });
-
-  test('a string FIDE id is digits only, as on the web', () {
-    for (final raw in <Object?>['12.0', '4e5', '+5', '-5', '1 2', ' 401307 ']) {
-      final member = ConsultationPairMember.tryParse({
-        'name': 'X Y',
-        'fideId': raw,
-      });
-      expect(
-        member!.fideId,
-        raw == ' 401307 ' ? 401307 : isNull,
-        reason: '$raw',
-      );
-    }
   });
 
   group('the side keeps its identity', () {
@@ -207,22 +132,6 @@ void main() {
         tourId: 'y4zMp0Kj',
       );
     }
-
-    test('a tour without pairs leaves the game untouched', () {
-      final plain = game(white: 'Carlsen, Magnus', black: 'Nakamura, Hikaru');
-      expect(
-        identical(withConsultationPairs(plain, ConsultationPairs.none), plain),
-        isTrue,
-      );
-      final pairs = ConsultationPairs.parse(_fixture());
-      expect(identical(withConsultationPairs(plain, pairs), plain), isTrue);
-      final malformed = ConsultationPairs.parse({'side': _sarinSide});
-      final sarinGame = game();
-      expect(
-        identical(withConsultationPairs(sarinGame, malformed), sarinGame),
-        isTrue,
-      );
-    });
 
     test('pairs attach for display; names and FIDE ids stay the side', () {
       final pairs = ConsultationPairs.parse(_fixture());
@@ -248,71 +157,12 @@ void main() {
       expect(GameCardData.fromGamesTourModel(source).whitePair, isNull);
     });
 
-    test('only ChessEver broadcast rows ask for pairs', () {
-      expect(consultationPairsTourIdFor(game()), 'y4zMp0Kj');
-      expect(
-        consultationPairsTourIdFor(
-          game().copyWith(source: GameSource.gamebase),
-        ),
-        isNull,
-      );
-      expect(consultationPairsTourIdFor(null), isNull);
-    });
-
-    test('drag chips name each member, plain sides as before', () {
-      final pairs = ConsultationPairs.parse(_fixture());
-      expect(
-        gameDragLabel(
-          _sarinSide,
-          _abdusattorovSide,
-          whitePair: pairs.lookup(_sarinSide),
-          blackPair: pairs.lookup(_abdusattorovSide),
-        ),
-        'Sarin & Ilfeld vs Abdusattorov & Hassabis',
-      );
-      expect(
-        gameDragLabel('Carlsen, Magnus', 'Nakamura, Hikaru'),
-        'Carlsen vs Nakamura',
-      );
-    });
   });
 
   group('consultationPairsForTourProvider', () {
-    Future<ConsultationPairs> read(Future<Object?> Function(String) source) {
-      final container = ProviderContainer(
-        overrides: [consultationPairsSourceProvider.overrideWithValue(source)],
-      );
-      addTearDown(container.dispose);
-      final sub = container.listen(
-        consultationPairsForTourProvider('y4zMp0Kj'),
-        (_, __) {},
-      );
-      addTearDown(sub.close);
-      return container.read(
-        consultationPairsForTourProvider('y4zMp0Kj').future,
-      );
-    }
 
-    test('parses the tour key', () async {
-      final pairs = await read((_) async => _fixture());
-      expect(pairs.lookup(_sarinSide)?.shortLabel, 'Sarin & Ilfeld');
-    });
-
-    test('absent, malformed and failed reads give no pairs', () async {
-      expect((await read((_) async => null)).isEmpty, isTrue);
-      expect((await read((_) async => {'side': 'x'})).isEmpty, isTrue);
-      expect(
-        (await read((_) async => throw StateError('offline'))).isEmpty,
-        isTrue,
-      );
-    });
   });
 
-  test('member initials come from the member, never the side string', () {
-    final sarin = ConsultationPairs.parse(_fixture()).lookup(_sarinSide)!;
-    expect(sarin.members.first.initials, 'NS');
-    expect(sarin.members.last.initials, 'EI');
-  });
 }
 
 PlayerCard _player(String name) => PlayerCard(

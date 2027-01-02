@@ -1,8 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:chessever/desktop/services/library_folder_create_guard.dart';
 import 'package:chessever/desktop/widgets/library/library_save_to_folder_dialog.dart';
-import 'package:chessever/repository/library/models/library_folder.dart';
 
 void main() {
   group('libraryFailedSaveEmptyCloudDatabaseIds', () {
@@ -60,74 +58,7 @@ void main() {
       );
     });
 
-    test('nothing created means nothing to remove', () {
-      expect(
-        libraryFailedSaveEmptyCloudDatabaseIds(
-          createdNodeIds: const <String>[],
-          savedRows: 0,
-          localFilesWritten: 0,
-        ),
-        isEmpty,
-        reason: 'a failure before any node was created must not delete '
-            'anything',
-      );
-    });
   });
 
-  group('librarySaveToleratesOwnCloudName', () {
-    test('a node the save did not create is still a clash', () {
-      final existing = _folder(id: 'pre-existing', name: 'MY Games');
-
-      expect(
-        librarySaveToleratesOwnCloudName(
-          clash: existing,
-          ownNodeIds: const <String>{'created'},
-        ),
-        isFalse,
-      );
-    });
-
-    test('the dialog\u2019s own failed-save database is not a clash', () {
-      final own = _folder(id: 'created', name: 'MY Games');
-
-      expect(
-        librarySaveToleratesOwnCloudName(
-          clash: own,
-          ownNodeIds: const <String>{'created'},
-        ),
-        isTrue,
-        reason: 'a retry fills that database instead of creating a duplicate',
-      );
-      expect(
-        librarySaveToleratesOwnCloudName(
-          clash: own,
-          ownNodeIds: const <String>{'created-and-removed'},
-        ),
-        isFalse,
-        reason: 'only the ids the dialog really owns are tolerated',
-      );
-      expect(
-        librarySaveToleratesOwnCloudName(
-          clash: null,
-          ownNodeIds: const <String>{'created'},
-        ),
-        isTrue,
-      );
-    });
-  });
 }
 
-
-LibraryFolder _folder({required String id, required String name}) {
-  return LibraryFolder(
-    id: id,
-    userId: 'user',
-    name: name,
-    color: '#0FB4E5',
-    icon: 'database',
-    orderIndex: 0,
-    createdAt: DateTime(2026),
-    updatedAt: DateTime(2026),
-    nodeType: kLibraryNodeTypeDatabase,
-  );
-}

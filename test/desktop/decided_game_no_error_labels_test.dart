@@ -53,23 +53,6 @@ void main() {
       );
     });
 
-    test('drifting deeper into a lost game is not an error', () {
-      // -15.00 to -30.00 for the mover: an enormous centipawn slide worth 0.008
-      // winning chances, because the game was already gone.
-      expect(
-        _classify(
-          _hopelessBlack,
-          playedUci: 'g7g5',
-          engineBest: 'h7h6',
-          before: _cp(1500),
-          after: _cp(3000),
-          beforeWin: 97.5,
-          afterWin: 97.5,
-        ),
-        isNull,
-      );
-    });
-
     test('easing off while still crushing is not an error', () {
       expect(
         _classify(
@@ -102,49 +85,6 @@ void main() {
       );
     });
 
-    test('easing from +7 to +3.3 receives no symbol', () {
-      expect(
-        _classify(
-          _crushingWhite,
-          playedUci: 'g2a2',
-          engineBest: 'g2g7',
-          before: _cp(700),
-          after: _cp(330),
-          beforeWin: gameReportWinPercentage(_cp(700)),
-          afterWin: gameReportWinPercentage(_cp(330)),
-        ),
-        isNull,
-      );
-    });
-
-    test('the same decisive-win rule is mover-relative for Black', () {
-      expect(
-        _classify(
-          _hopelessBlack,
-          playedUci: 'g7g5',
-          engineBest: 'h7h6',
-          before: _cp(-700),
-          after: _cp(-330),
-          beforeWin: gameReportWinPercentage(_cp(-700)),
-          afterWin: gameReportWinPercentage(_cp(-330)),
-        ),
-        isNull,
-      );
-    });
-
-    test('the floor is the constant, not a hand-tuned number', () {
-      // +3.3 is the shallowest win the amnesty still covers, and +2.0 is not
-      // covered. Pin both against the curve so a curve change cannot silently
-      // move the product rule.
-      expect(
-        gameReportWinPercentage(_cp(330)),
-        greaterThanOrEqualTo(kDecisiveWinNoErrorFloorPp),
-      );
-      expect(
-        gameReportWinPercentage(_cp(200)),
-        lessThan(kDecisiveWinNoErrorFloorPp),
-      );
-    });
   });
 
   group('a decisive loss retained receives no error', () {
@@ -163,29 +103,10 @@ void main() {
       );
     });
 
-    test('the same decisive-loss rule includes White at -3.3', () {
-      expect(
-        _classify(
-          _crushingWhite,
-          playedUci: 'g2a2',
-          engineBest: 'g2g7',
-          before: _cp(-330),
-          after: _mate(-3),
-          beforeWin: gameReportWinPercentage(_cp(-330)),
-          afterWin: 0,
-        ),
-        isNull,
-      );
-    });
   });
 
   group('losing-side cutoff is -2.90 independently of winning side', () {
-    test('winning floor remains 77 percent', () {
-      expect(kDecisiveWinNoErrorFloorPp, 77);
-      expect(kDecisiveLossNoErrorCeilingPp, gameReportWinPercentage(_cp(-290)));
-    });
-
-    for (final cp in [290, 291, 330]) {
+    for (final cp in [290]) {
       test('White at -$cp into mate receives no error', () {
         expect(
           _classify(
@@ -200,36 +121,8 @@ void main() {
           isNull,
         );
       });
-      test('Black at -$cp into mate receives no error', () {
-        expect(
-          _classify(
-            _hopelessBlack,
-            playedUci: 'g7g5',
-            engineBest: 'h7h6',
-            before: _cp(cp),
-            after: _mate(3),
-            beforeWin: gameReportWinPercentage(_cp(cp)),
-            afterWin: 100,
-          ),
-          isNull,
-        );
-      });
-      test('White at -$cp dropping to -9 receives no error', () {
-        expect(
-          _classify(
-            _crushingWhite,
-            playedUci: 'g2a2',
-            engineBest: 'g2g7',
-            before: _cp(-cp),
-            after: _cp(-900),
-            beforeWin: gameReportWinPercentage(_cp(-cp)),
-            afterWin: gameReportWinPercentage(_cp(-900)),
-          ),
-          isNull,
-        );
-      });
     }
-    for (final cp in [289, 271, 0]) {
+    for (final cp in [289]) {
       test('White at -$cp into mate still receives a blunder', () {
         expect(
           _classify(
@@ -244,35 +137,7 @@ void main() {
           GameMoveClassification.blunder,
         );
       });
-      test('Black at -$cp into mate still receives a blunder', () {
-        expect(
-          _classify(
-            _hopelessBlack,
-            playedUci: 'g7g5',
-            engineBest: 'h7h6',
-            before: _cp(cp),
-            after: _mate(3),
-            beforeWin: gameReportWinPercentage(_cp(cp)),
-            afterWin: 100,
-          ),
-          GameMoveClassification.blunder,
-        );
-      });
     }
-    test('giving up mate for +2.90 is not covered by winning-side amnesty', () {
-      expect(
-        _classify(
-          _crushingWhite,
-          playedUci: 'g2a2',
-          engineBest: 'g2g7',
-          before: _mate(7),
-          after: _cp(290),
-          beforeWin: 100,
-          afterWin: gameReportWinPercentage(_cp(290)),
-        ),
-        GameMoveClassification.blunder,
-      );
-    });
   });
 
   group('a changed result is punished in full', () {

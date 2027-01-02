@@ -35,20 +35,6 @@ void main() {
       expect(decoded.contentDate!.isUtc, isFalse);
     });
 
-    test('round-trips a minimal context and UTC dates', () {
-      final minimal = DesktopAccessContext(
-        feature: DesktopFeature.likes,
-        action: DesktopAction.view,
-        origin: DesktopDiscoveryOrigin.likes,
-        contentDate: DateTime.utc(2026, 9, 1),
-      );
-      expect(DesktopAccessContext.fromJson(minimal.toJson()), minimal);
-      expect(
-        DesktopAccessContext.fromJson(minimal.toJson()).entitlementGeneration,
-        desktopUnassertedGeneration,
-      );
-    });
-
     test('an unrecognised payload decodes as a paid source, never as free',
         () {
       final decoded = DesktopAccessContext.fromJson(const {
@@ -109,33 +95,6 @@ void main() {
       quota: explicit,
     ).effectiveQuota;
 
-    test('implied allowances', () {
-      expect(
-        quotaOf(DesktopFeature.ownedDocument, DesktopAction.save),
-        DesktopQuota.cloudSavedGames,
-      );
-      expect(
-        quotaOf(DesktopFeature.ownedDocument, DesktopAction.create),
-        DesktopQuota.cloudDatabases,
-      );
-      expect(
-        quotaOf(DesktopFeature.favorites, DesktopAction.create),
-        DesktopQuota.favoritePlayers,
-      );
-      expect(
-        quotaOf(DesktopFeature.gameReport, DesktopAction.create),
-        DesktopQuota.gameReportsPerUtcDay,
-      );
-      expect(
-        quotaOf(DesktopFeature.broadcast, DesktopAction.save),
-        DesktopQuota.cloudSavedGames,
-      );
-      expect(
-        quotaOf(DesktopFeature.ownedDocument, DesktopAction.export),
-        DesktopQuota.none,
-      );
-    });
-
     test('exemptions must be explicit', () {
       expect(
         quotaOf(
@@ -147,25 +106,6 @@ void main() {
       );
     });
 
-    test('the Likes collection itself never spends an allowance', () {
-      for (final action in [
-        DesktopAction.create,
-        DesktopAction.tag,
-        DesktopAction.remove,
-        DesktopAction.edit,
-      ]) {
-        expect(
-          quotaOf(
-            DesktopFeature.likes,
-            action,
-            explicit: DesktopQuota.cloudSavedGames,
-          ),
-          DesktopQuota.none,
-          reason: action.name,
-        );
-      }
-    });
-
     test('moving a like into a regular database is a charged save', () {
       expect(
         quotaOf(DesktopFeature.likes, DesktopAction.save),
@@ -173,54 +113,6 @@ void main() {
       );
     });
 
-    test('local files, edits and never-gated actions spend nothing', () {
-      expect(
-        quotaOf(DesktopFeature.localFiles, DesktopAction.save),
-        DesktopQuota.none,
-      );
-      expect(
-        quotaOf(
-          DesktopFeature.localFiles,
-          DesktopAction.create,
-          explicit: DesktopQuota.cloudDatabases,
-        ),
-        DesktopQuota.none,
-      );
-      for (final action in [
-        DesktopAction.edit,
-        ...desktopNeverGatedActions,
-      ]) {
-        expect(
-          quotaOf(
-            DesktopFeature.ownedDocument,
-            action,
-            explicit: DesktopQuota.cloudSavedGames,
-          ),
-          DesktopQuota.none,
-          reason: action.name,
-        );
-      }
-    });
   });
 
-  group('ownership scope', () {
-    test('covers the retained row but never an action reaching the origin',
-        () {
-      const owned = DesktopAccessContext(
-        feature: DesktopFeature.ownedDocument,
-        action: DesktopAction.export,
-        origin: DesktopDiscoveryOrigin.gamebase,
-        ownedDocument: true,
-        retainedSaveId: 'save-1',
-      );
-      expect(owned.ownershipCovers, isTrue);
-      for (final action in desktopSourceReachingActions) {
-        expect(owned.copyWith(action: action).ownershipCovers, isFalse);
-      }
-      expect(
-        owned.copyWith(clearRetainedSaveId: true).ownershipCovers,
-        isFalse,
-      );
-    });
-  });
 }

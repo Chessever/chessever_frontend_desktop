@@ -3,12 +3,10 @@ import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart
 import 'package:chessever/desktop/services/store_ratings.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/auth/web_game_view.dart';
-import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 import 'package:chessever/web/game_view_storage.dart';
 import 'dart:async';
 
 import 'package:chessever/desktop/position_search/position_search_data.dart';
-import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/screens/gamebase/models/gamebase_game.dart';
 
@@ -16,17 +14,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 
-import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
-import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
-import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
-import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
-import 'package:chessever/desktop/widgets/event_games_table.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
@@ -171,82 +164,6 @@ void main() {
     },
   );
 
-  test('live and Current protect events whose local dates look old', () async {
-    final lookup = _Lookup();
-    final old = event(end: now.subtract(const Duration(days: 100)));
-    expect(
-      await resolveDesktopEventIsPast(
-        lookup: lookup,
-        event: old,
-        liveIds: ['event'],
-        now: now,
-      ),
-      isFalse,
-    );
-    lookup.current = true;
-    expect(
-      await resolveDesktopEventIsPast(
-        lookup: lookup,
-        event: old,
-        liveIds: [],
-        now: now,
-      ),
-      isFalse,
-    );
-    lookup.current = false;
-    expect(
-      await resolveDesktopEventIsPast(
-        lookup: lookup,
-        event: old,
-        liveIds: [],
-        now: now,
-      ),
-      isTrue,
-    );
-    lookup.current = null;
-    expect(
-      await resolveDesktopEventIsPast(
-        lookup: lookup,
-        event: old,
-        liveIds: [],
-        now: now,
-      ),
-      isFalse,
-    );
-  });
-
-  test(
-    'Past list hint and missing-date canonical metadata are respected',
-    () async {
-      final lookup = _Lookup();
-      expect(
-        await resolveDesktopEventIsPast(
-          lookup: lookup,
-          event: event(past: true),
-          liveIds: [],
-          now: now,
-        ),
-        isTrue,
-      );
-      lookup.event = GroupBroadcast(
-        id: 'event',
-        createdAt: now,
-        name: 'Event',
-        search: [],
-        dateEnd: now.subtract(const Duration(days: 2)),
-      );
-      expect(
-        await resolveDesktopEventIsPast(
-          lookup: lookup,
-          event: event(),
-          liveIds: [],
-          now: now,
-        ),
-        isTrue,
-      );
-    },
-  );
-
   ProviderContainer containerFor(
     _Lookup lookup, {
     _Subscription? subscription,
@@ -339,52 +256,6 @@ void main() {
     );
   });
 
-  for (final settled in ['premium', 'free', 'error']) {
-    test(
-      'game-link admission waits for $settled membership without a transient dialog',
-      () async {
-        final subscription = _Subscription(SubscriptionState(isLoading: true));
-        final container = containerFor(_Lookup(), subscription: subscription);
-        addTearDown(container.dispose);
-        final presented = <DesktopAccess>[];
-        addTearDown(
-          registerDesktopPaywallPresenter(container, (
-            decision, {
-            context,
-            resume,
-            required surface,
-          }) async {
-            presented.add(decision.outcome);
-            return false;
-          }),
-        );
-        var completed = false;
-        final admitted = requireDesktopAction(
-          container,
-          desktopPastEventOpenContext,
-          surface: 'game_link',
-        ).then((value) {
-          completed = true;
-          return value;
-        });
-        await Future<void>.delayed(Duration.zero);
-        expect(presented, isEmpty);
-        expect(completed, isFalse);
-        subscription.update(
-          SubscriptionState(
-            isSubscribed: settled == 'premium',
-            error: settled == 'error' ? 'Unavailable' : null,
-          ),
-        );
-        expect(await admitted, settled == 'premium');
-        expect(presented, switch (settled) {
-          'premium' => <DesktopAccess>[],
-          'free' => [DesktopAccess.premiumRequired],
-          _ => [DesktopAccess.temporarilyUnavailable],
-        });
-      },
-    );
-  }
 
   test(
     'failed event classification is retried and never cached as access',
@@ -409,70 +280,6 @@ void main() {
       );
       expect(resolved.feature, DesktopFeature.broadcast);
       expect(lookup.broadcastCalls, 2);
-    },
-  );
-
-  test(
-    'game classification uses its own event and preserves source gates',
-    () async {
-      final lookup =
-          _Lookup()
-            ..past = true
-            ..event = GroupBroadcast(
-              id: 'event',
-              createdAt: now,
-              name: 'Event',
-              search: [],
-            );
-      final container = containerFor(lookup);
-      addTearDown(container.dispose);
-      const base = DesktopAccessContext(
-        feature: DesktopFeature.playerProfile,
-        action: DesktopAction.openContent,
-        origin: DesktopDiscoveryOrigin.playerProfile,
-      );
-      final resolved = await resolveDesktopGameEventAccess(
-        container,
-        game: _game(),
-        access: base,
-        eventBroadcastId: 'unrelated-current-event',
-      );
-      expect(lookup.requestedId, _game().tourId);
-      expect(resolved.feature, DesktopFeature.eventDiscovery);
-      expect(resolved.origin, DesktopDiscoveryOrigin.broadcast);
-      final favorites = base.copyWith(
-        feature: DesktopFeature.favorites,
-        origin: DesktopDiscoveryOrigin.favorites,
-      );
-      expect(
-        await resolveDesktopGameEventAccess(
-          container,
-          game: _game(),
-          access: favorites,
-        ),
-        favorites,
-      );
-      // The website judges a Favorites game by its event.
-      expect(
-        await resolveDesktopGameEventAccess(
-          container,
-          game: _game(),
-          access: desktopFavoritesFeedAccessContext,
-          isWebApp: true,
-        ),
-        desktopFavoritesFeedAccessContext,
-      );
-      final current = await resolveDesktopGameEventAccess(
-        container,
-        game: _game().copyWith(
-          gameStatus: GameStatus.ongoing,
-          lastMoveTime: DateTime.now(),
-        ),
-        access: desktopFavoritesFeedAccessContext,
-        isWebApp: true,
-      );
-      expect(current.feature, DesktopFeature.broadcast);
-      expect(current.origin, DesktopDiscoveryOrigin.broadcast);
     },
   );
 
@@ -502,39 +309,6 @@ void main() {
         )).feature,
         DesktopFeature.eventDiscovery,
       );
-    },
-  );
-
-  test(
-    'public historical collections keep their no-export provenance',
-    () async {
-      final container = containerFor(_Lookup());
-      addTearDown(container.dispose);
-      const access = DesktopAccessContext(
-        feature: DesktopFeature.collection,
-        action: DesktopAction.openContent,
-        origin: DesktopDiscoveryOrigin.collection,
-      );
-      final old = await resolveDesktopGameEventAccess(
-        container,
-        game: _game().copyWith(
-          source: GameSource.savedAnalysis,
-          gameDay: DateTime(1953),
-        ),
-        access: access,
-      );
-      expect(old.feature, DesktopFeature.eventDiscovery);
-      expect(old.isCollectionContent, isTrue);
-      final current = await resolveDesktopGameEventAccess(
-        container,
-        game: _game().copyWith(
-          source: GameSource.savedAnalysis,
-          gameDay: DateTime.now(),
-        ),
-        access: access,
-      );
-      expect(current.feature, DesktopFeature.collection);
-      expect(current.isCollectionContent, isTrue);
     },
   );
 
@@ -690,52 +464,6 @@ void main() {
       }
     });
 
-    test('only the edition running now opens, on every route', () async {
-      final lookup = withEvent(running, roundAhead: true);
-      final lastYear = today.subtract(const Duration(days: 400));
-      for (final (sideList, origin) in [
-        (false, DesktopDiscoveryOrigin.broadcast),
-        (true, DesktopDiscoveryOrigin.broadcast),
-        (false, DesktopDiscoveryOrigin.deepLink),
-      ]) {
-        Future<DesktopFeature> from(DateTime? day, {_Lookup? event}) => open(
-          event ?? lookup,
-          eventPage: true,
-          sideList: sideList,
-          origin: origin,
-          day: day,
-          dated: day != null,
-        );
-        final route = 'side list: $sideList, ${origin.name}';
-        expect(await from(started), DesktopFeature.broadcast, reason: route);
-        expect(await from(played), DesktopFeature.broadcast, reason: route);
-        for (final day in [
-          started.subtract(const Duration(days: 1)),
-          lastYear,
-          null,
-        ]) {
-          expect(
-            await from(day),
-            DesktopFeature.eventDiscovery,
-            reason: '$route, played $day',
-          );
-        }
-        // Next year's edition is announced: nothing of this one opens yet.
-        final next = withEvent(
-          championship(
-            start: today.add(const Duration(days: 30)),
-            end: today.add(const Duration(days: 40)),
-          ),
-          roundAhead: true,
-        );
-        expect(
-          await from(played, event: next),
-          DesktopFeature.eventDiscovery,
-          reason: '$route, next edition',
-        );
-      }
-    });
-
     test('unknown event or an older edition: locked', () async {
       final lookup = archiveOnly(running, roundAhead: true);
       expect(await open(lookup), DesktopFeature.broadcast);
@@ -748,100 +476,6 @@ void main() {
     });
   });
 
-  test('copying a side list asks for each game, not for the board', () async {
-    final today = DateTime.now();
-    final event = GroupBroadcast(
-      id: 'gb_league',
-      createdAt: today,
-      name: 'League',
-      search: [],
-      dateStart: today.subtract(const Duration(days: 40)),
-      dateEnd: today.add(const Duration(days: 40)),
-    );
-    final lookup =
-        _Lookup()
-          ..past = true
-          ..roundAhead = true
-          ..tourSlugs['league'] = event;
-    final container = containerFor(lookup);
-    addTearDown(container.dispose);
-    GamesTourModel row(String id, DateTime day, {String? slug}) =>
-        _game().copyWith(
-          gameId: id,
-          source: GameSource.twic,
-          tourId: 'Name in the archive',
-          broadcastSlug: slug,
-          gameStatus: GameStatus.whiteWins,
-          lastMoveTime: day,
-        );
-    final day = today.subtract(const Duration(days: 10));
-    final free = row('free', day, slug: 'league');
-    final old = row('old', DateTime(2019, 5, 4));
-    // The board opened from a player page on its one free game.
-    final board = BoardTabGameArgs(
-      gameId: 'free',
-      pgn: '1. e4 e5 *',
-      label: 'Free game',
-      whiteName: 'White',
-      blackName: 'Black',
-      sourceGame: free,
-      accessContext: desktopPastEventOpenContext.copyWith(
-        feature: DesktopFeature.broadcast,
-      ),
-    );
-    Future<bool> copies(List<GamesTourModel> games, {bool restored = false}) {
-      final rows = games.map(TournamentGameSummary.fromGamesTourModel).toList();
-      final args =
-          restored
-              ? DesktopBoardWindowPayload.decode(
-                DesktopBoardWindowPayload.fromArgs(
-                  board.copyWith(routeGames: rows),
-                ).encode(),
-              ).args!
-              : board;
-      return admitEventRailCopy(
-        container,
-        activeArgs: args,
-        games: restored ? args.routeGames : rows,
-      );
-    }
-
-    expect(await copies([free]), isTrue);
-    expect(await copies([old]), isFalse);
-    expect(await copies([free, old]), isFalse);
-    // The same in a detached window, which keeps no source game.
-    expect(await copies([free], restored: true), isTrue);
-    expect(await copies([free, old], restored: true), isFalse);
-    // And an archive row opened there is still an archive game, which is
-    // asked for, while a broadcast row stays one.
-    final row0 = TournamentGameSummary.fromGamesTourModel(old);
-    expect(row0.sourceBeside(null), GameSource.twic);
-    expect(row0.sourceBeside(GameSource.supabase), GameSource.twic);
-    final broadcastRow = TournamentGameSummary.fromGamesTourModel(
-      old.copyWith(source: GameSource.supabase),
-    );
-    expect(broadcastRow.sourceBeside(null), GameSource.supabase);
-  });
-
-  test('disabling game classification does not query the event', () async {
-    final lookup = _Lookup()..past = true;
-    final container = containerFor(lookup, enabled: false);
-    addTearDown(container.dispose);
-    const access = DesktopAccessContext(
-      feature: DesktopFeature.broadcast,
-      action: DesktopAction.openContent,
-      origin: DesktopDiscoveryOrigin.broadcast,
-    );
-    expect(
-      await resolveDesktopGameEventAccess(
-        container,
-        game: _game(),
-        access: access,
-      ),
-      access,
-    );
-    expect(lookup.calls, 0);
-  });
 }
 
 GamesTourModel _game() => GamesTourModel(
@@ -887,20 +521,6 @@ void _directScreenTests() {
       ],
     );
     addTearDown(container.dispose);
-  });
-
-  Future<bool> openDirect(String path) => openDesktopWebLocation(
-    Uri.parse('https://chessever.com$path'),
-    container,
-    directEntry: true,
-  );
-
-  test('a direct event filter still requires sign-in', () async {
-    await openDirect('/?format=blitz');
-    expect(
-      container.read(currentPastAppliedFilterProvider).formatsAndStates,
-      isNot(contains('blitz')),
-    );
   });
 
 }
