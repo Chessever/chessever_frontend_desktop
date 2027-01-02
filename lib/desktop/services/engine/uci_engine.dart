@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:chessever/desktop/services/engine/stockfish_version.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/microsoft_store.dart';
 import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/desktop/services/engine/direct_line_process.dart';
 import 'package:chessever/web/web_engine_process_stub.dart'
@@ -410,6 +411,21 @@ Future<String?> findStockfishBinary() async {
       ),
     );
     return await helper.exists() ? helper.path : null;
+  }
+  if (isMicrosoftStore) {
+    // Started inside the package: the Store checked these files, and Windows in
+    // S mode refuses a program that the app wrote to disk itself.
+    final engine = File(
+      microsoftStoreBundledPath(const [
+        'data',
+        'flutter_assets',
+        'assets',
+        'engine',
+        'windows',
+        'stockfish.exe',
+      ]),
+    );
+    return await engine.exists() ? engine.path : null;
   }
   // 1. Bundled asset.
   final bundled = await _ensureBundledBinary();

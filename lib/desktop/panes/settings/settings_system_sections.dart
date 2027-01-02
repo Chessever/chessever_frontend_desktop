@@ -10,6 +10,7 @@ import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/desktop_updater.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/microsoft_store.dart';
 import 'package:chessever/desktop/services/mobile_store_links.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
@@ -53,9 +54,9 @@ void openSettingsLink(BuildContext context, String href) {
 // ─── Updates ─────────────────────────────────────────────────────────────────
 
 /// Whether this build installs its own updates (website desktop builds).
-/// The browser always loads the latest deploy and the store edition updates
-/// through the App Store.
-bool get settingsShowsUpdates => !kIsWeb && !isMacAppStore;
+/// The browser always loads the latest deploy, and the store editions update
+/// through their store.
+bool get settingsShowsUpdates => !kIsWeb && !isMacAppStore && !isMicrosoftStore;
 
 /// The updater's state, through a seam tests and previews can replace.
 final settingsUpdateStateProvider = Provider<DesktopUpdateState>(
@@ -451,7 +452,19 @@ class SettingsImportantLinks extends StatelessWidget {
   /// The store edition sells no gifts, offers no other downloads and does not
   /// open the website.
   static List<(String, List<(String, String)>)> get shownGroups =>
-      kIsWeb || !isMacAppStore
+      !kIsWeb && isMicrosoftStore
+          ? [
+            for (final (title, links) in groups)
+              if (title != _downloadsTitle)
+                (
+                  title,
+                  [
+                    for (final link in links)
+                      if (!microsoftStoreHidesHref(link.$2)) link,
+                  ],
+                ),
+          ]
+          : kIsWeb || !isMacAppStore
           ? groups
           : [
             for (final (title, links) in groups)

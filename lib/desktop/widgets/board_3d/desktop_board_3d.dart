@@ -14,6 +14,7 @@ import 'package:chessever/web/shims/window_manager.dart';
 
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/microsoft_store.dart';
 import 'package:chessever/desktop/state/board_annotations.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
@@ -30,8 +31,9 @@ import 'board_3d_studio_controls.dart';
 enum BoardPresentation { flat, threeD }
 
 /// Whether the board may follow the reader's head through the camera. The Mac
-/// App Store edition has no camera entitlement, so it never offers this.
-bool get board3DUsesCamera => kIsWeb || !isMacAppStore;
+/// App Store edition has no camera entitlement and the Microsoft Store edition
+/// declares no camera, so neither offers this.
+bool get board3DUsesCamera => kIsWeb || !(isMacAppStore || isMicrosoftStore);
 
 enum _BoardViewOption { flat, threeD, immersive }
 

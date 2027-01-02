@@ -2,6 +2,12 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#ifdef CHESSEVER_MICROSOFT_STORE
+#include <appmodel.h>
+
+#include <string>
+#endif
+
 #include <utility>
 #include <vector>
 
@@ -14,6 +20,25 @@ namespace {
 constexpr wchar_t kChessEverWindowTitle[] = L"ChessEver Development";
 #else
 constexpr wchar_t kChessEverWindowTitle[] = L"ChessEver";
+#endif
+
+#ifdef CHESSEVER_MICROSOFT_STORE
+// Keep the web views' files in the package's own folder, so that removing the
+// app removes them. WebView2 reads this variable before any other setting.
+void UsePackageWebViewFolder() {
+  wchar_t family[PACKAGE_FAMILY_NAME_MAX_LENGTH + 1] = {};
+  UINT32 family_length = ARRAYSIZE(family);
+  wchar_t local[MAX_PATH] = {};
+  const DWORD local_length =
+      ::GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+  if (::GetCurrentPackageFamilyName(&family_length, family) != ERROR_SUCCESS ||
+      local_length == 0 || local_length >= MAX_PATH) {
+    return;
+  }
+  const std::wstring folder = std::wstring(local) + L"\\Packages\\" + family +
+                              L"\\LocalCache\\WebView";
+  ::SetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", folder.c_str());
+}
 #endif
 
 int RunFlutterApplication(std::vector<std::string> command_line_arguments) {
@@ -46,6 +71,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
     CreateAndAttachConsole();
   }
+
+#ifdef CHESSEVER_MICROSOFT_STORE
+  UsePackageWebViewFolder();
+#endif
 
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.

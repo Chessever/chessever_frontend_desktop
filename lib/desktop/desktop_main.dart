@@ -25,6 +25,8 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 // Runs on window_manager's nativeapi-backed legacy bridge.
 // ignore_for_file: deprecated_member_use
@@ -56,6 +58,7 @@ import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/services/mac_sandbox_file_picker.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/microsoft_store.dart';
 import 'package:chessever/desktop/services/stale_native_asset_cleanup.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/services/auth/desktop_apple_credential_lifecycle.dart';
@@ -274,9 +277,16 @@ Future<void> _desktopMainWithSentry({
   }
 
   try {
+    // Native crash files go beside the app's data. The default is the current
+    // folder, which for a packaged app is a system folder it cannot write to.
+    final nativeCrashDirectory =
+        isMicrosoftStore
+            ? p.join((await getApplicationSupportDirectory()).path, 'crashes')
+            : null;
     await SentryFlutter.init(
       (options) {
         options.dsn = sentryDsn;
+        options.nativeDatabasePath = nativeCrashDirectory;
         options.environment = kReleaseMode ? 'production' : 'debug';
         options.sendDefaultPii = true;
 

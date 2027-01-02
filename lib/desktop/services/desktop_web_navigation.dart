@@ -25,6 +25,7 @@ import 'package:chessever/desktop/news/news_providers.dart'
         desktopNewsFeedProvider,
         desktopNewsSelectedArticleIdProvider;
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/microsoft_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/store_edition_pages.dart';
@@ -436,7 +437,14 @@ Future<bool> _openWorkspaceLocation(
     return true;
   }
   if (SitePage.ofPath(path) case final linked?) {
-    final page = !kIsWeb && isMacAppStore ? storeEditionPage(linked) : linked;
+    final page =
+        kIsWeb
+            ? linked
+            : isMacAppStore
+            ? storeEditionPage(linked)
+            : isMicrosoftStore
+            ? microsoftStorePage(linked)
+            : linked;
     final tabId = openSitePage(
       container.read(desktopSitePageByTabIdProvider.notifier),
       container.read(desktopTabsProvider.notifier),

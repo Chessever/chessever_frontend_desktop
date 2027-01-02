@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/microsoft_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 
 /// Website pages the Mac App Store edition does not carry: they offer other
@@ -30,13 +31,52 @@ bool storeEditionHidesHref(String href) {
   return storeEditionHiddenPages.contains(page);
 }
 
+/// Website pages the Microsoft Store edition does not carry: they exist to
+/// offer our installers and apps outside that store (Store Policies 10.1.5).
+const Set<SitePage> microsoftStoreHiddenPages = {
+  SitePage.apps,
+  SitePage.desktop,
+  SitePage.mobile,
+  SitePage.download,
+  SitePage.tui,
+};
+
+SitePage microsoftStorePage(SitePage page) =>
+    microsoftStoreHiddenPages.contains(page) ? SitePage.about : page;
+
+/// Whether the Microsoft Store edition leaves out a link to [href], written
+/// the way the website copy writes it.
+bool microsoftStoreHidesHref(String href) {
+  final uri = Uri.https('chessever.com').resolve(href);
+  if (microsoftStoreHides(uri)) return true;
+  final page = isChesseverHost(uri.host) ? SitePage.ofPath(uri.path) : null;
+  return microsoftStoreHiddenPages.contains(page);
+}
+
+final Map<SitePage, SitePageDocument> _microsoftPages = {};
+
+/// [document] as the Microsoft Store edition shows it: the website's page
+/// without its download links. The legal pages stay whole.
+SitePageDocument microsoftStoreDocument(SitePageDocument document) =>
+    _microsoftPages[document.page] ??= switch (document.page) {
+      SitePage.terms || SitePage.privacy => document,
+      _ => _withoutOtherEditions(
+        document,
+        hidesHref: microsoftStoreHidesHref,
+        otherPlatforms: null,
+      ),
+    };
+
 /// One copy per page: [SitePageView] starts again when its document changes.
 final Map<SitePage, SitePageDocument> _storePages = {};
 
 /// [document] as the store edition shows it. The Privacy Policy stays whole.
 SitePageDocument storeEditionDocument(SitePageDocument document) =>
     _storePages[document.page] ??= switch (document.page) {
-      SitePage.about || SitePage.faq => _withoutOtherEditions(document),
+      SitePage.about || SitePage.faq => _withoutOtherEditions(
+        document,
+        otherPlatforms: _otherPlatforms,
+      ),
       SitePage.premium => _premium(document),
       SitePage.terms => _terms(document),
       _ => document,
@@ -55,11 +95,15 @@ SitePageDocument _copy(SitePageDocument from, List<SitePageBlock> blocks) =>
 const _otherEditionSections = {'download', 'community'};
 final _otherPlatforms = RegExp('Android|Google Play|Windows|Linux');
 
-SitePageDocument _withoutOtherEditions(SitePageDocument document) {
+SitePageDocument _withoutOtherEditions(
+  SitePageDocument document, {
+  bool Function(String href) hidesHref = storeEditionHidesHref,
+  RegExp? otherPlatforms,
+}) {
   bool shown(List<SiteSpan> spans) => spans.every(
     (span) =>
-        !_otherPlatforms.hasMatch(span.text) &&
-        (span.href == null || !storeEditionHidesHref(span.href!)),
+        !(otherPlatforms?.hasMatch(span.text) ?? false) &&
+        (span.href == null || !hidesHref(span.href!)),
   );
   final blocks = <SitePageBlock>[];
   var skipping = false;
@@ -72,14 +116,14 @@ SitePageDocument _withoutOtherEditions(SitePageDocument document) {
       case SiteCallToAction(:final href):
         if (href.startsWith('#') &&
                 _otherEditionSections.contains(href.substring(1)) ||
-            storeEditionHidesHref(href)) {
+            hidesHref(href)) {
           continue;
         }
         blocks.add(block);
       case SiteLinks(:final items, :final title):
         final kept = [
           for (final link in items)
-            if (!storeEditionHidesHref(link.href)) link,
+            if (!hidesHref(link.href)) link,
         ];
         if (kept.isNotEmpty) blocks.add(SiteLinks(kept, title: title));
       case SiteFaqs(:final items):

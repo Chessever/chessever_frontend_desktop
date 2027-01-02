@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/microsoft_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/store_edition_pages.dart';
 import 'package:chessever/desktop/site_pages/content/about.dart';
@@ -20,6 +21,9 @@ import 'package:chessever/desktop/site_pages/content/landing_pages.dart';
 
 /// The page's copy as this edition shows it.
 SitePageDocument sitePageDocument(SitePage page) {
+  if (!kIsWeb && isMicrosoftStore) {
+    return microsoftStoreDocument(_websitePage(microsoftStorePage(page)));
+  }
   if (kIsWeb || !isMacAppStore) return _websitePage(page);
   return storeEditionDocument(_websitePage(storeEditionPage(page)));
 }
