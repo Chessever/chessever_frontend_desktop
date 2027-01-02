@@ -45,7 +45,7 @@ plain="$(ls -S $(grep -LE "$shared" $all))"
 entry plain_1 $(awk 'NR % 2' <<< "$plain")
 entry plain_2 $(awk 'NR % 2 == 0' <<< "$plain")
 failed=0
-if ! flutter test --no-pub --concurrency=3 --reporter=failures-only "$folder"/*_test.dart > "$log" 2>&1; then
+if ! flutter test --no-pub --no-test-assets --concurrency=3 --reporter=failures-only "$folder"/*_test.dart > "$log" 2>&1; then
   failed=1
   grep -F -A 15 ' [E]' "$log" || tail -n 40 "$log"
 fi
@@ -55,4 +55,4 @@ if ! wait "$worker"; then
 fi
 ((failed)) && { echo "FAIL (full output: $log)"; exit 1; }
 tail -n 1 "$log"
-echo "PASS in $SECONDS s"
+echo "PASS in $SECONDS s$(grep -qs 'shared Mac queue' "$log" && echo ', after waiting for another test run on this Mac')"
